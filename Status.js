@@ -12,7 +12,8 @@ function line(service, t, clock) {
   // Something else set the temperature (Omarchy's Night Light, usually): say
   // so, and when Locus takes over again, rather than what Locus would show.
   if (service.elsewhere) {
-    var until = service.plan && service.plan.until ? service.plan.until : 0
+    // When Locus takes over by itself: the plan's next real on/off flip.
+    var until = service.elsewhereUntil || 0
     if (service.elsewhereOff)
       return until ? t("status.elsewhereOffUntil").arg(clock(until)) : t("status.elsewhereOff")
     return until ? t("status.elsewhereUntil").arg(service.actualTemp).arg(clock(until))

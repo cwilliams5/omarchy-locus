@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.Commons
+import qs.Commons as Commons
 import "Model.js" as Model
 import "Registry.js" as Registry
 
@@ -26,15 +27,22 @@ Item {
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
     // Dimming lives in hyprsunset's gamma, which nothing else resets: removing
-    // or disabling Locus at night mustn't leave the screen dim.
-    if (gammaSent !== null && gammaSent !== Model.FULL_GAMMA)
+    // or disabling Locus at night mustn't leave the screen dim. Keyed off what
+    // Locus did (dimmedByUs), not the last known value, which a failed change
+    // or a profile switch leaves unknown.
+    if (dimmedByUs)
       Quickshell.execDetached(["hyprctl", "hyprsunset", "gamma", String(Model.FULL_GAMMA)])
-    // Nor deep red: the shader would stay until the next config reload.
-    if (shaderStep > 0) Quickshell.execDetached([shaderScript, "0"])
+    // Nor deep red: the shader would stay until the next config reload. Also
+    // when a run that puts it on is still under way.
+    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)) Quickshell.execDetached([shaderScript, "0"])
     // Nor warm, if the tint is ours (one set by Omarchy's toggle is left alone).
-    // A plugin update reloads Locus too; the new one puts the tint back at once.
-    if (!externalHold && applyTarget > 0 && applyTarget < Model.FRESH_TEMP)
+    // A plugin update reloads Locus too: the note in Registry.js tells the new
+    // instance that the neutral screen it finds is this cleanup, not a hand,
+    // so it puts the tint back instead of calling it "turned off elsewhere".
+    if (!externalHold && applyTarget > 0 && applyTarget < Model.FRESH_TEMP) {
+      Registry.clearedAt = Date.now()
       Quickshell.execDetached(["sh", "-c", "hyprctl hyprsunset temperature 6500 && hyprctl hyprsunset identity"])
+    }
   }
 
   readonly property int minTemp: Model.MIN_TEMP
@@ -60,8 +68,14 @@ Item {
 
   // The icon asks for the panel through here; Panel.qml answers.
   signal panelToggleRequested(var window)
-  // The icon holds the bar's hover peek open while this is true.
-  property bool panelOpen: false
+  // How many panels are open (each monitor's bar has its own). The icon holds
+  // the bar's hover peek open while one is; a preview ends when the last closes.
+  property int openPanels: 0
+  readonly property bool panelOpen: openPanels > 0
+  function panelOpened(opened) {
+    openPanels = Math.max(0, openPanels + (opened ? 1 : -1))
+    if (openPanels === 0) endPreview()
+  }
 
   property var settings: Model.normalizeSettings(null)
   property bool settingsLoaded: false
@@ -89,36 +103,52 @@ Item {
   // Each file's keys Locus doesn't know (a newer version's, a note), written back with it.
   property var settingsExtra: ({})
   property var stateExtra: ({})
-  // What's wrong with each file ("" when fine): text that isn't a JSON object.
-  // While a file has one, nothing is saved to it, so a typo in a hand edit
-  // can't turn into the defaults on the next click. Running, Locus keeps the
-  // settings it last read; at start-up, with nothing good read yet, it does
-  // nothing until the file is fixed (Model.readHalf).
+  // What's wrong with each file ("" when fine), as Model.readHalf's code:
+  // invalidJson, notObject, badValues (with the keys), or unreadable (the
+  // file can't be opened). While a file has one, nothing is saved to it, so a
+  // typo in a hand edit can't turn into the defaults on the next click.
+  // Running, Locus keeps the settings it last read; at start-up, with nothing
+  // good read yet, it does nothing until the file is fixed.
   property string settingsFileProblem: ""
   property string stateFileProblem: ""
+  property var settingsFileKeys: []
+  property var stateFileKeys: []
   // The last save of each file failed (read-only?): memory went back to the
   // file, and this says so until a save works.
-  property string settingsSaveProblem: ""
-  property string stateSaveProblem: ""
+  property bool settingsSaveProblem: false
+  property bool stateSaveProblem: false
   // A file read empty while running: an editor saving in place empties it for
   // a moment, so look again before filling it from memory.
   property bool settingsEmptyPending: false
   property bool stateEmptyPending: false
   property bool reattaching: false
   // For the panel, the status command and the notification: "" when fine.
+  // In the panel's language (i18n/en.json).
   readonly property string settingsProblem: {
     var files = []
-    if (settingsFileProblem !== "") files.push("locus.json " + settingsFileProblem)
-    if (stateFileProblem !== "") files.push("locus-state.json " + stateFileProblem)
+    if (settingsFileProblem !== "") files.push(fileProblemText("locus.json", settingsFileProblem, settingsFileKeys))
+    if (stateFileProblem !== "") files.push(fileProblemText("locus-state.json", stateFileProblem, stateFileKeys))
     if (files.length > 0)
-      return files.join("; ") + (settingsLoaded ? ". Changes to it aren't saved until it's fixed." : ". Locus waits until it's fixed.")
+      return strings.t(settingsLoaded ? "problem.notSaved" : "problem.waits").arg(files.join("; "))
     var saves = []
-    if (settingsSaveProblem !== "") saves.push("locus.json " + settingsSaveProblem)
-    if (stateSaveProblem !== "") saves.push("locus-state.json " + stateSaveProblem)
-    return saves.length > 0 ? saves.join("; ") + "." : ""
+    if (settingsSaveProblem) saves.push(strings.t("problem.saveFailed").arg("locus.json"))
+    if (stateSaveProblem) saves.push(strings.t("problem.saveFailed").arg("locus-state.json"))
+    return saves.join("; ")
   }
+
+  function fileProblemText(file, code, keys) {
+    if (code === "invalidJson") return strings.t("problem.invalidJson").arg(file)
+    if (code === "notObject") return strings.t("problem.notObject").arg(file)
+    if (code === "badValues") return strings.t("problem.badValues").arg(file).arg(keys.join(", "))
+    return strings.t("problem.unreadable").arg(file)
+  }
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   property bool directoryReady: false
   property bool settingsSecured: false
+  // Sundown's settings are copied only on the first setup run of a session,
+  // never when a deleted file is made again (it brought old coordinates back).
+  property bool importAllowed: true
 
   property var weather: null
   property string zone: ""
@@ -163,6 +193,23 @@ Item {
   // off (anything from 6000K up reads as off, as Omarchy's toggle reads it).
   readonly property bool elsewhere: externalHold && actualTemp !== null
   readonly property bool elsewhereOff: elsewhere && actualTemp >= Model.FRESH_TEMP
+  // When Locus takes over from an outside change by itself: the plan's next
+  // real on/off flip (Model.planFlipAt), 0 for never. Worked out on each check.
+  property real elsewhereUntil: 0
+  onExternalHoldChanged: elsewhereUntil = externalHold ? Model.planFlipAt(settings, location, Date.now()) : 0
+  // A preview started while something else held the screen: what to put back
+  // when it ends, instead of Locus's own level.
+  property var previewOutside: null
+  // Whether the screen should be warm, as of the last look (want: the plan and
+  // no paused app in front). lastPlanOn is the plan alone; only its changes
+  // end an outside hold, a paused app coming or going doesn't.
+  property var lastWant: null
+  // Locus sent a gamma under 100 that it hasn't put back, for the teardown.
+  property bool dimmedByUs: false
+  // A freshly started hyprsunset (6000K) seen while Locus wants the screen
+  // neutral: Omarchy's toggle may have just started it to set its own value,
+  // so Locus waits a moment before clearing it.
+  property real freshSeenAt: 0
   // switchTo fades for itself, so tick() leaves the screen alone meanwhile.
   property bool switching: false
   property int fadeFrom: 0
@@ -191,6 +238,9 @@ Item {
   }
   property var sunsetQueue: []
   property var sunsetCurrent: null
+  // The request the hyprctl process is answering, so a late answer isn't taken
+  // for the next request's.
+  property var sunsetProcessFor: null
   // The last look found hyprsunset not running (no socket, or a stale one).
   // That's normal: Omarchy starts it on demand, and Locus only when it needs
   // a tint. While it's down and not needed, Locus stops looking and watches
@@ -378,10 +428,19 @@ Item {
     updateSettings(Model.modePatch(settings, value))
   }
 
-  // Locus on or off. Either way any hold ends, and the screen fades to match.
+  // Whether Locus acts on the screen at all: while it's on, a hold of its own
+  // is running, or a preview shows. Off, it leaves hyprsunset alone: no putting
+  // back after a hyprsunset.conf switch or a fresh hyprsunset, no gamma.
+  function inCharge() {
+    return settings.enabled || settings.override !== null || previewing
+  }
+
+  // Locus on or off. Either way any hold ends, and the screen fades to match,
+  // except that off leaves a tint set elsewhere alone, as removing Locus does
+  // (End hold clears it).
   function setEnabled(on) {
     if (!settingsLoaded) return
-    switchTo(Model.enablePatch(on))
+    switchTo(Model.enablePatch(on), !on && externalHold)
   }
 
   // A hold from the panel or the command line: "off" or "on" for some minutes,
@@ -394,34 +453,46 @@ Item {
   }
 
   // Saves a change to Locus on/off or a hold, then fades to where it leaves the screen.
-  function switchTo(patch) {
-    if (!settingsLoaded || Model.patchBlocked(patch, { settings: settingsFileProblem !== "", state: stateFileProblem !== "" })) {
+  function switchTo(patch, leaveOutside) {
+    if (!settingsLoaded) return false
+    // Read the files first, so a problem found now refuses the switch before
+    // anything on screen changes.
+    refreshFromDisk()
+    if (Model.patchBlocked(patch, { settings: settingsFileProblem !== "", state: stateFileProblem !== "" })) {
       console.warn("locus: not saved: " + settingsProblem)
       return false
     }
-    previewTimer.stop()
-    previewing = false
-    externalHold = false
     switching = true
     var saved = updateSettings(patch)
     switching = false
     if (!saved) return false
-    lastPlanOn = wantOn()
+    previewTimer.stop()
+    previewing = false
+    previewOutside = null
+    lastPlanOn = plan.on
+    lastWant = wantOn()
     // Also covers a switch that already matched the plan, like after the menu's toggle.
     var level = currentLevel()
     lastLevel = level
+    if (leaveOutside) return true
+    externalHold = false
     fadeTo(level)
     return true
   }
 
+  // Shows a temperature for a while (previewMilliseconds), then puts back what
+  // was there. Showing what the schedule shows anyway (the slider's saved
+  // value at night) needs no preview. Anything else always ends: at night at
+  // rest it once didn't, and a previewed 2000K stayed until morning.
   function preview(kelvin) {
     if (!settingsLoaded) return
     var clamped = Model.clampTemp(kelvin)
     fadeTimer.stop()
-    // In mid-ramp a preview has to end too, or the next step would snap it back early.
-    if (plan.on && currentLevel() === Model.restingKelvin(settings, location, Date.now())) {
+    if (clamped === currentLevel() && !externalHold) {
       previewing = false
+      previewTimer.stop()
     } else {
+      if (!previewing && externalHold) previewOutside = actualTemp
       previewing = true
       previewTimer.restart()
     }
@@ -432,8 +503,14 @@ Item {
   // mode this also ends the milder temperature, keeping the hold's end.
   function setTemperature(kelvin) {
     var clamped = Model.clampTemp(kelvin)
-    if (!updateSettings(Model.temperaturePatch(settings, location, clamped, Date.now()))) return
+    // Refused (a settings file with a problem): the slider's preview ends now,
+    // so the screen doesn't keep a temperature that wasn't saved.
+    if (!updateSettings(Model.temperaturePatch(settings, location, clamped, Date.now()))) {
+      endPreview()
+      return
+    }
     externalHold = false
+    previewOutside = null
     preview(clamped)
   }
 
@@ -612,8 +689,16 @@ Item {
     if (!previewing) return
     previewTimer.stop()
     previewing = false
-    externalHold = false
     lastLevel = currentLevel()
+    // Started over a tint set elsewhere: put that back, and keep leaving it alone.
+    if (previewOutside !== null) {
+      var outside = previewOutside
+      previewOutside = null
+      apply(outside)
+      externalHold = true
+      return
+    }
+    externalHold = false
     apply(lastLevel)
   }
 
@@ -680,6 +765,9 @@ Item {
   function syncGamma() {
     // A hyprsunset that isn't running has nothing to set, and starts at 100.
     if (actualTemp === null) return
+    // Off, Locus doesn't touch a gamma it didn't set (a hyprsunset.conf
+    // profile's), but still puts back its own dimming as it turns off.
+    if (!inCharge() && !dimmedByUs) return
     var want = wantedGamma()
     if (want === gammaSent) return
     if (gammaBusy) {
@@ -692,6 +780,7 @@ Item {
       root.gammaBusy = false
       // A failed change is tried again at the next check.
       root.gammaSent = reply === "ok" ? root.gammaRunValue : null
+      if (reply === "ok") root.dimmedByUs = root.gammaRunValue !== Model.FULL_GAMMA
       if (!root.gammaQueued) return
       root.gammaQueued = false
       root.syncGamma()
@@ -721,6 +810,7 @@ Item {
   function sunsetStarted() {
     if (!sunsetDown) return
     sunsetDown = false
+    console.log("locus: hyprsunset started; looking")
     tick()
   }
 
@@ -733,6 +823,7 @@ Item {
 
   function sunsetFinish(reply) {
     sunsetTimeout.stop()
+    sunsetWatchdog.stop()
     var current = sunsetCurrent
     sunsetCurrent = null
     if (sunsetSocket.connected) sunsetSocket.connected = false
@@ -746,8 +837,22 @@ Item {
     if (sunsetSocket.connected) sunsetSocket.connected = false
     if (!sunsetCurrent || sunsetCurrent.viaHyprctl) return
     sunsetCurrent.viaHyprctl = true
-    sunsetProcess.command = ["hyprctl", "hyprsunset"].concat(sunsetCurrent.args)
+    // hyprctl waits forever on a socket that accepts and never answers (a hung
+    // hyprsunset), and one request that never finished stopped every later
+    // look and send. So: a 3 s limit, a watchdog in case the process never
+    // even starts, and an answer that comes after giving up is dropped.
+    sunsetProcessFor = sunsetCurrent
+    sunsetProcess.command = ["timeout", "3", "hyprctl", "hyprsunset"].concat(sunsetCurrent.args)
     sunsetProcess.running = true
+    sunsetWatchdog.restart()
+  }
+
+  function sunsetGiveUp() {
+    if (!sunsetProcessFor || sunsetCurrent !== sunsetProcessFor) return
+    console.warn("locus: hyprctl hyprsunset didn't answer; giving up on that request")
+    sunsetProcessFor = null
+    sunsetProcess.running = false
+    sunsetFinish("")
   }
 
   function startProbe() {
@@ -761,9 +866,19 @@ Item {
   function tick() {
     if (!settingsLoaded || !locationChecked) return
     var now = Date.now()
-    if (settings.override && now >= settings.override.until) {
-      updateSettings(Model.holdEndPatch(settings.override, settings, location), true)
+    // Just reloaded (an update, a file touched): the old instance's cleanup
+    // runs detached. Look only once it has landed, so it can't undo the tint
+    // this instance puts back.
+    var sinceCleared = now - Registry.clearedAt
+    if (lastPlanOn === null && sinceCleared >= 0 && sinceCleared < 1500) {
+      checkTimer.interval = Math.max(100, 1550 - sinceCleared)
+      checkTimer.restart()
       return
+    }
+    if (settings.override && now >= settings.override.until) {
+      // An automatic change: applied in memory even when a file can't be saved.
+      // If it isn't (not loaded yet), carry on rather than retry every check.
+      if (updateSettings(Model.holdEndPatch(settings.override, settings, location), true)) return
     }
 
     // Asleep for a while, so this may be somewhere new.
@@ -782,6 +897,7 @@ Item {
     }
     plan = Model.desiredState(settings, location, now)
     status = Model.statusAt(settings, location, now)
+    elsewhereUntil = externalHold ? Model.planFlipAt(settings, location, now) : 0
     var scheduled = Model.scheduleOn(settings, location, now)
     var command = Model.scheduleCommand(settings, lastScheduleOn, scheduled)
     lastScheduleOn = scheduled
@@ -803,17 +919,44 @@ Item {
   function step() {
     if (switching || applyBusy || queuedTarget) return
     var level = currentLevel()
+    var planOn = plan.on
     var want = wantOn()
-    if (lastPlanOn !== want) {
-      // No fade the first time, or a restart at night would sweep up from nothing.
-      var first = lastPlanOn === null
-      lastPlanOn = want
+    if (lastPlanOn === null) {
+      // The first look after a start or a reload. What's on screen is Locus's
+      // own when it agrees with the plan on warm or not (a shell restart keeps
+      // the tint), or when this is its own cleanup from a reload; otherwise
+      // something else set it, and it's left alone like any outside change.
+      // (It used to be overwritten every time, Omarchy's 4000K included.)
+      lastPlanOn = planOn
+      lastWant = want
+      lastLevel = level
+      var cleared = Date.now() - Registry.clearedAt < 60000
+      var shownWarm = actualTemp !== null && actualTemp < Model.FRESH_TEMP
+      if (actualTemp !== null && shownWarm !== want && !cleared) {
+        externalHold = true
+      } else if (inCharge()) {
+        // No fade the first time, or a restart at night would sweep up from nothing.
+        externalHold = false
+        apply(level)
+      }
+    } else if (lastPlanOn !== planOn) {
+      // The schedule's own change, or a hold's: it ends an outside hold.
+      lastPlanOn = planOn
+      lastWant = want
       lastLevel = level
       externalHold = false
       previewTimer.stop()
       previewing = false
-      if (first) apply(level)
-      else fadeTo(level)
+      previewOutside = null
+      fadeTo(level)
+    } else if (lastWant !== want) {
+      // A paused app came or went: follow it, unless something else holds the
+      // screen (pausing used to end that hold, and leaving the app re-tinted).
+      lastWant = want
+      if (!externalHold && !previewing) {
+        lastLevel = level
+        fadeTo(level)
+      }
     } else if (!externalHold && !previewing && !fadeTimer.running
                && Model.isVisibleStep(lastLevel, level, Model.restingKelvin(settings, location, Date.now()))) {
       // A fade's next step goes straight on; a bigger jump, like waking up in the
@@ -887,13 +1030,14 @@ Item {
   // to -1), and once at start to clear a leftover. Not on every check: a run
   // costs about 80 ms and a dozen processes.
   function syncShader() {
-    if (!applyTarget) return
+    // Nothing applied yet: only the start-up clear of a leftover (step -1 to 0).
+    if (!applyTarget && shaderStep !== -1) return
     // Queued even at 0: the run in progress may be putting the shader on.
     if (shaderProcess.running) {
       shaderQueued = true
       return
     }
-    var step = externalHold ? 0 : Model.extraWarmStep(applyTarget)
+    var step = externalHold || !applyTarget ? 0 : Model.extraWarmStep(applyTarget)
     // Only when it changes: a config reload (which drops the shader) sets
     // shaderStep back to -1 (see the configreloaded event below).
     if (step === shaderStep) return
@@ -921,9 +1065,15 @@ Item {
     if (reported === null) {
       actualTemp = null
       gammaSent = Model.FULL_GAMMA
+      dimmedByUs = false
+      freshSeenAt = 0
       if (currentLevel() !== Model.OFF_TEMP || previewing) {
-        // Not running, and needed. Starting it only when needed keeps days free of it.
-        if (now - lastStartAttempt > 10000) {
+        // Not running, and needed. Starting it only when needed keeps days free
+        // of it. Every 10 s and a look a second while it starts; if it still
+        // isn't up after 30 tries, every 5 minutes at the usual pace (rule 2),
+        // not all night.
+        var gap = applyAttempts > 30 ? 300000 : 10000
+        if (Math.abs(now - lastStartAttempt) > gap) {
           lastStartAttempt = now
           Quickshell.execDetached(["uwsm-app", "--", "hyprsunset"])
         }
@@ -931,12 +1081,13 @@ Item {
         applyTarget = previewing ? applyTarget : currentLevel()
         applyAttempts++
         if (applyAttempts % 5 === 0 && applyAttempts <= 30) runApply()
-        checkSoon()
+        if (applyAttempts <= 30) checkSoon()
       } else {
         // Off and not needed: nothing to send, but remember where things stand
         // so the next scheduled change fades instead of jumping.
         applySettled = true
-        lastPlanOn = wantOn()
+        lastPlanOn = plan.on
+        lastWant = wantOn()
         lastLevel = Model.OFF_TEMP
       }
       return
@@ -948,10 +1099,27 @@ Item {
     if (reported === Model.FRESH_TEMP) {
       // hyprsunset just restarted, or an identity profile in hyprsunset.conf
       // (Omarchy's 07:00 one) cleared it: either way, put the schedule back.
-      // Both leave gamma at full brightness.
+      // Both leave gamma at full brightness. Not while Locus is off: then
+      // it's none of Locus's business.
+      gammaSent = Model.FULL_GAMMA
+      dimmedByUs = false
+      if (!inCharge()) {
+        freshSeenAt = 0
+        step()
+        return
+      }
+      // Wanting it neutral, wait a moment: Omarchy's toggle starts hyprsunset
+      // and then sets its own temperature, which clearing at once would race.
+      if (currentLevel() === Model.OFF_TEMP && !previewing) {
+        if (!freshSeenAt) freshSeenAt = now
+        if (Math.abs(now - freshSeenAt) < 1500) {
+          checkSoon()
+          return
+        }
+      }
+      freshSeenAt = 0
       fadeTimer.stop()
       externalHold = false
-      gammaSent = Model.FULL_GAMMA
       lastLevel = currentLevel()
       // A slider preview keeps showing until it ends: in the day hyprsunset is
       // usually down, so a preview is what starts it, and putting the schedule
@@ -960,15 +1128,29 @@ Item {
       syncGamma()
       return
     }
+    freshSeenAt = 0
+    // A reading hyprsunset's own profile would give: its clock, not a hand.
+    // Only within a profile switch's grace (hours without a look once counted
+    // any reading as one), and only while Locus is in charge.
+    var profileMove = (profileSwitched || now < profileGraceUntil) && Model.isProfileValue(reported, profiles.values)
+    // Both neutral (6000K and up, as Omarchy's toggle reads it): nothing differs.
+    var bothOff = reported >= Model.FRESH_TEMP && (applyTarget === 0 || applyTarget >= Model.FRESH_TEMP)
     if (!applySettled && reported === applyTarget) {
       applySettled = true
-    } else if (!applySettled && applyAttempts < 30) {
+    } else if (!applySettled && applyAttempts < 30 && (profileMove || cleanupLanding(now))) {
+      // A booting hyprsunset applied a profile over the send, or a reload's
+      // cleanup landed after it: send again.
       applyAttempts++
       runApply()
       checkSoon()
       return
-    } else if (applySettled && reported !== applyTarget && !fadeTimer.running) {
-      if (profileSwitched || (now < profileGraceUntil && Model.isProfileValue(reported, profiles.values))) {
+    } else if (!applySettled) {
+      // Something else changed it right after the send: leave it, as a hand.
+      // (Re-sending up to 30 times fought any other writer.)
+      applySettled = true
+      externalHold = !bothOff
+    } else if (reported !== applyTarget && !fadeTimer.running) {
+      if (profileMove && inCharge()) {
         // hyprsunset's own clock moved it, not a hand: put it back (or the
         // preview under way).
         externalHold = false
@@ -977,9 +1159,15 @@ Item {
         syncGamma()
         return
       }
-      externalHold = true
+      if (!bothOff) externalHold = true
     }
     step()
+  }
+
+  // A reload's cleanup (the old instance's, detached) can land just after this
+  // instance's first send; for a few seconds a neutral reading is that, not a hand.
+  function cleanupLanding(now) {
+    return now - Registry.clearedAt < 5000
   }
 
   // One of the two files was read. Nothing is decided until both have been
@@ -1004,12 +1192,14 @@ Item {
       // Whatever an empty read was waiting for, this is what came of it.
       if (isSettings) {
         settingsFileProblem = read.problem
+        settingsFileKeys = read.keys
         settingsEmptyPending = false
       } else {
         stateFileProblem = read.problem
+        stateFileKeys = read.keys
         stateEmptyPending = false
       }
-      console.warn("locus: the " + which + " file " + read.problem + "; not saving to it until it's fixed")
+      console.warn("locus: the " + which + " file has a problem (" + read.problem + (read.keys.length ? ": " + read.keys.join(", ") : "") + "); not saving to it until it's fixed")
       return
     }
     if (read.empty && settingsLoaded) {
@@ -1079,15 +1269,14 @@ Item {
   // what's on disk, and the problem shows until a save works.
   function halfSaveFailed(which) {
     var isSettings = which === "settings"
-    var problem = "couldn't be saved (is it, or its folder, read-only?)"
     if (isSettings) {
-      settingsSaveProblem = problem
+      settingsSaveProblem = true
       settingsPendingText = ""
     } else {
-      stateSaveProblem = problem
+      stateSaveProblem = true
       statePendingText = ""
     }
-    console.warn("locus: the " + which + " file " + problem)
+    console.warn("locus: the " + which + " file couldn't be saved")
     var disk = isSettings ? settingsDiskText : stateDiskText
     if (disk === "") return
     var read = Model.readHalf(disk)
@@ -1101,11 +1290,11 @@ Item {
     if (which === "settings") {
       settingsDiskText = settingsPendingText
       settingsSeenText = settingsPendingText
-      settingsSaveProblem = ""
+      settingsSaveProblem = false
     } else {
       stateDiskText = statePendingText
       stateSeenText = statePendingText
-      stateSaveProblem = ""
+      stateSaveProblem = false
     }
   }
 
@@ -1130,8 +1319,8 @@ Item {
       if (problem === "" || problem === root.notifiedProblem) return
       root.notifiedProblem = problem
       console.warn("locus: " + problem)
-      Quickshell.execDetached(["notify-send", "-a", "Locus", "Locus's settings file has a problem",
-        root.settingsDirectory + "/" + problem])
+      Quickshell.execDetached(["notify-send", "-a", "Locus", strings.t("problem.title"),
+        problem + " (" + root.settingsDirectory + ")"])
     }
   }
 
@@ -1170,6 +1359,7 @@ Item {
     writtenSettingsJson = JSON.stringify(parts.settings)
     writtenStateJson = JSON.stringify(parts.state)
     settingsLoaded = true
+    importAllowed = false
     var writeSettings = settingsHalfEmpty || result.migrate
     var writeState = stateHalfEmpty || result.migrate
     settingsHalfEmpty = false
@@ -1191,7 +1381,7 @@ Item {
     running: true
     command: ["sh", "-c",
       "mkdir -p \"$1\" && { [ -e \"$2\" ] || [ -e \"$4\" ] || [ ! -f \"$3\" ] || cp -p \"$3\" \"$4\"; } && touch \"$2\" \"$4\" && chmod 600 \"$2\" \"$4\"",
-      "locus", root.settingsDirectory, root.settingsPath, root.sundownSettingsPath, root.statePath]
+      "locus", root.settingsDirectory, root.settingsPath, root.importAllowed ? root.sundownSettingsPath : "", root.statePath]
     onExited: function(exitCode) {
       root.settingsSecured = exitCode === 0
       if (!root.settingsSecured)
@@ -1227,7 +1417,16 @@ Item {
   function halfLoadFailed(which, error) {
     if (reattaching) return
     if (error !== FileViewError.FileNotFound) {
+      // A file Locus can't open (a root-owned copy after a sudo edit): say so,
+      // instead of waiting silently. Reading it fine later clears it.
       console.warn("locus: could not read the " + which + " file: " + FileViewError.toString(error))
+      if (which === "settings") {
+        settingsFileProblem = "unreadable"
+        settingsFileKeys = []
+      } else {
+        stateFileProblem = "unreadable"
+        stateFileKeys = []
+      }
       return
     }
     // Deleted while running. A plain save would recreate it readable by others.
@@ -1318,8 +1517,18 @@ Item {
     id: sunsetProcess
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.sunsetFinish(text)
+      onStreamFinished: {
+        if (!root.sunsetProcessFor || root.sunsetCurrent !== root.sunsetProcessFor) return
+        root.sunsetProcessFor = null
+        root.sunsetFinish(text)
+      }
     }
+  }
+
+  Timer {
+    id: sunsetWatchdog
+    interval: 5000
+    onTriggered: root.sunsetGiveUp()
   }
 
   Timer {

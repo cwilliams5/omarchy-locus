@@ -61,14 +61,30 @@ Panel {
     onTriggered: root.service = (root.bar && root.bar.shell && root.bar.shell.serviceFor("io.github.cwilliams5.locus")) || Registry.service
   }
 
+  // Each monitor's bar has its own panel: the service counts the open ones,
+  // and ends a preview only when the last one closes.
+  property bool countedOpen: false
   onOpenedChanged: {
     editingLocation = false
-    if (!serviceReady) return
-    service.panelOpen = opened
-    if (!opened) service.endPreview()
+    if (!serviceReady || opened === countedOpen) return
+    countedOpen = opened
+    service.panelOpened(opened)
   }
 
-  Component.onDestruction: if (serviceReady) service.panelOpen = false
+  Component.onDestruction: if (serviceReady && countedOpen) service.panelOpened(false)
+
+  // Rows take the mouse wheel only while the panel itself doesn't scroll, or
+  // scrolling down a short screen changed every row it passed over.
+  property bool panelScrolls: false
+
+  // The slider's value, saved once the wheel or drag stops: Omarchy's slider
+  // reports a release for every wheel event, and each save rewrites locus.json.
+  property int pendingTemp: 0
+  Timer {
+    id: sliderSave
+    interval: 400
+    onTriggered: if (root.serviceReady && root.pendingTemp) root.service.setTemperature(root.pendingTemp)
+  }
 
   function clockText(milliseconds) {
     if (!milliseconds) return ""
@@ -214,6 +230,8 @@ Panel {
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
+        onInteractiveChanged: root.panelScrolls = interactive
+        Component.onCompleted: root.panelScrolls = interactive
 
       Column {
         id: panelColumn
@@ -496,7 +514,10 @@ Panel {
             integer: true
             value: root.sliderValueFor(root.temperature)
             onMoved: function(sliderValue) { if (root.serviceReady) root.service.preview(root.kelvinFor(sliderValue)) }
-            onReleased: function(sliderValue) { if (root.serviceReady) root.service.setTemperature(root.kelvinFor(sliderValue)) }
+            onReleased: function(sliderValue) {
+              root.pendingTemp = root.kelvinFor(sliderValue)
+              sliderSave.restart()
+            }
           }
 
           // One click to a common temperature, mildest first like the slider.
@@ -970,10 +991,18 @@ Panel {
       }
     }
 
+    // Whole notches only (a touchpad sends many small events), up and down
+    // only (a sideways swipe used to count as down).
+    property real wheelAccumulator: 0
     WheelHandler {
-      enabled: stepRow.adjustable
+      enabled: stepRow.adjustable && !root.panelScrolls
       acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: function(event) { stepRow.stepped(event.angleDelta.y > 0 ? 1 : -1) }
+      onWheel: function(event) {
+        if (event.angleDelta.y === 0) return
+        var wheel = Util.wheelSteps(stepRow.wheelAccumulator, event.angleDelta.y)
+        stepRow.wheelAccumulator = wheel.remainder
+        if (wheel.steps !== 0) stepRow.stepped(wheel.steps > 0 ? 1 : -1)
+      }
     }
   }
 
@@ -1064,10 +1093,15 @@ Panel {
       }
     }
 
+    property real wheelAccumulator: 0
     WheelHandler {
+      enabled: !root.panelScrolls
       acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
       onWheel: function(event) {
-        if (root.serviceReady) root.service.stepTime(timeRow.timeKey, event.angleDelta.y > 0 ? root.stepMinutes : -root.stepMinutes)
+        if (!root.serviceReady || event.angleDelta.y === 0) return
+        var wheel = Util.wheelSteps(timeRow.wheelAccumulator, event.angleDelta.y)
+        timeRow.wheelAccumulator = wheel.remainder
+        if (wheel.steps !== 0) root.service.stepTime(timeRow.timeKey, wheel.steps > 0 ? root.stepMinutes : -root.stepMinutes)
       }
     }
   }

@@ -15,12 +15,19 @@ step=${1:-0}
 # someone else could leave a "base" file for us to read.
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || { echo "XDG_RUNTIME_DIR isn't set" >&2; exit 1; }
 dir="$XDG_RUNTIME_DIR/locus"
-mkdir -p -m 700 "$dir" || exit 1
-[[ -d $dir && ! -L $dir && -O $dir ]] || { echo "$dir isn't ours" >&2; exit 1; }
-chmod 700 "$dir"
 
 current=$(hyprctl getoption decoration:screen_shader -j 2>/dev/null | jq -r '.str // ""') || exit 1
 [[ $current == "[[EMPTY]]" ]] && current=""
+
+# Taking it off while the shader on screen isn't Locus's (the start-up check
+# after every shell start, usually): nothing to do, and nothing to create.
+if ((step == 0)) && [[ $current != "$dir/"* ]]; then
+  exit 0
+fi
+
+mkdir -p -m 700 "$dir" || exit 1
+[[ -d $dir && ! -L $dir && -O $dir ]] || { echo "$dir isn't ours" >&2; exit 1; }
+chmod 700 "$dir"
 
 # The shader that was there before ours, remembered across runs.
 if [[ $current == "$dir/"* ]]; then
@@ -67,11 +74,11 @@ GLSL
 else
   # Wrap the other shader. One we can't make sense of is left alone.
   [[ -r $base ]] || exit 1
-  color=$(grep -oP '^\s*out\s+(highp\s+|mediump\s+|lowp\s+)?vec4\s+\K\w+' "$base" | head -1)
+  color=$(grep -oP '^\s*out\s+(highp\s+|mediump\s+|lowp\s+)?vec4\s+\K\w+' -- "$base" | head -1)
   color=${color:-gl_FragColor}
-  grep -qE 'void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)' "$base" || exit 1
+  grep -qE 'void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)' -- "$base" || exit 1
   {
-    sed -E 's/void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)/void locusBase()/' "$base"
+    sed -E 's/void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)/void locusBase()/' -- "$base"
     cat <<GLSL
 
 // Added by Locus's warm-shader.sh: the shader above, then less green and blue.

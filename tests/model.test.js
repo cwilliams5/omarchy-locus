@@ -9,7 +9,18 @@ const Model = require(path.join(__dirname, "..", "Model.js"))
 const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime()
 const place = { latitude: 40.71, longitude: -74.01, source: "custom", label: "" } // New York, for TZ above
 const settings = (patch) => Model.normalizeSettings(Object.assign(Model.defaultSettings(), patch))
-const test = (name, run) => { run(); console.log("ok - " + name) }
+// Every test runs even after one fails, so a failure names itself and the
+// rest still report (the mutation check reads the "not ok" lines).
+const test = (name, run) => {
+  try {
+    run()
+    console.log("ok - " + name)
+  } catch (error) {
+    console.log("not ok - " + name)
+    console.log("    " + String(error && error.message || error).split("\n").join("\n    "))
+    process.exitCode = 1
+  }
+}
 
 test("sun schedule follows the day", () => {
   const s = settings({ mode: "sun" })
@@ -22,7 +33,27 @@ test("sun schedule follows the day", () => {
   assert.strictEqual(day.next, times.sunset)
   const night = Model.scheduleAt(s, place, times.sunset + 60000)
   assert.strictEqual(night.on, true)
-  assert.ok(night.next > at(2026, 11, 6) && night.next < at(2026, 11, 6, 12), "next is tomorrow's sunrise")
+  const tomorrow = Model.sunTimes(times.sunset + 60000 + 86400000, place.latitude, place.longitude)
+  assert.strictEqual(night.next, tomorrow.sunrise, "next is tomorrow's sunrise")
+  assert.ok(night.next > times.sunset && night.next < times.sunset + 86400000)
+})
+
+test("the sun schedule is right on any clock: date-line zones, distant coordinates, the midnight sun (R1-H1)", () => {
+  // The local date was once read as a UTC date: Samoa was "night" all year,
+  // and Tokyo's coordinates on a Los Angeles clock most of it.
+  const { execFileSync } = require("child_process")
+  const cases = [
+    ["Pacific/Apia", -13.83, -171.76], ["Pacific/Kiritimati", 1.87, -157.4], ["Pacific/Chatham", -43.95, -176.55],
+    ["America/Los_Angeles", 35.68, 139.69], ["Europe/London", -33.87, 151.21], ["Asia/Tokyo", 40.71, -74.01],
+    ["America/New_York", 40.71, -74.01], ["Pacific/Auckland", -36.85, 174.76], ["Europe/Oslo", 69.65, 18.96]
+  ]
+  for (const [zone, lat, lon] of cases) {
+    const out = execFileSync(process.execPath, [path.join(__dirname, "zones-check.js"), String(lat), String(lon)],
+      { env: Object.assign({}, process.env, { TZ: zone }), encoding: "utf8" })
+    const result = JSON.parse(out)
+    assert.ok(result.checked > 600, zone + ": too few points checked")
+    assert.strictEqual(result.mismatches, 0, zone + " at " + lat + ", " + lon + ": " + out)
+  }
 })
 
 test("custom hours across midnight", () => {
@@ -556,15 +587,36 @@ test("garbage in either file falls back to defaults for that file", () => {
 })
 
 test("a file's text: an object, empty, or a problem that pauses saving", () => {
-  assert.deepStrictEqual(Model.readHalf('{ "temperature": 2700 }'), { values: { temperature: 2700 }, empty: false, problem: "" })
-  assert.deepStrictEqual(Model.readHalf(""), { values: null, empty: true, problem: "" })
-  assert.deepStrictEqual(Model.readHalf("  \n"), { values: null, empty: true, problem: "" })
-  assert.deepStrictEqual(Model.readHalf(null), { values: null, empty: true, problem: "" })
+  assert.deepStrictEqual(Model.readHalf('{ "temperature": 2700 }'), { values: { temperature: 2700 }, empty: false, problem: "", keys: [] })
+  assert.deepStrictEqual(Model.readHalf(""), { values: null, empty: true, problem: "", keys: [] })
+  assert.deepStrictEqual(Model.readHalf("  \n"), { values: null, empty: true, problem: "", keys: [] })
+  assert.deepStrictEqual(Model.readHalf(null), { values: null, empty: true, problem: "", keys: [] })
   // A hand edit's typo (a trailing comma) is a problem, never the defaults.
-  assert.strictEqual(Model.readHalf('{ "temperature": 2700, }').problem, "isn't valid JSON")
-  assert.strictEqual(Model.readHalf('{ "temperature": 27').problem, "isn't valid JSON", "a half-written file")
+  assert.strictEqual(Model.readHalf('{ "temperature": 2700, }').problem, "invalidJson")
+  assert.strictEqual(Model.readHalf('{ "temperature": 27').problem, "invalidJson", "a half-written file")
   for (const text of ["[1, 2]", "null", "5", '"text"', "true"])
-    assert.strictEqual(Model.readHalf(text).problem, "isn't a JSON object", text)
+    assert.strictEqual(Model.readHalf(text).problem, "notObject", text)
+})
+
+test("values Locus can't use are a problem, never silently the defaults (R1-M4)", () => {
+  // "enabled": "false" in quotes used to read as the default, true: Locus on.
+  const quoted = Model.readHalf('{ "enabled": "false" }')
+  assert.deepStrictEqual([quoted.problem, quoted.keys], ["badValues", ["enabled"]])
+  const typos = Model.readHalf(JSON.stringify({ mode: "custum", temperature: "2700", dim: "true", onTime: "9 PM",
+    pauseFullscreen: 1, pauseApps: "gimp", override: { on: "yes", until: 5 }, latitude: "47.6", detected: { latitude: 400 } }))
+  assert.strictEqual(typos.problem, "badValues")
+  assert.deepStrictEqual(typos.keys.slice().sort(),
+    ["detected", "dim", "latitude", "mode", "onTime", "override", "pauseApps", "pauseFullscreen", "temperature"])
+  // What Locus itself writes is always usable, and so are old names and
+  // numbers out of range (clamped), missing keys and unknown ones.
+  const parts = Model.splitSettings(populated())
+  assert.deepStrictEqual(Model.invalidKeys(parts.settings), [])
+  assert.deepStrictEqual(Model.invalidKeys(parts.state), [])
+  assert.deepStrictEqual(Model.invalidKeys(Model.splitSettings(Model.defaultSettings()).settings), [])
+  assert.deepStrictEqual(Model.invalidKeys({ mode: "manual", temperature: 99999, sunsetOffset: -500, latitude: null,
+    longitude: null, override: null, detected: null, override2: "kept", manualOn: true,
+    pauseApps: ["gimp", "steam_app_*"] }), [])
+  assert.deepStrictEqual(Model.invalidKeys({ override: { on: true, until: 1, temperature: 5000 } }), [])
 })
 
 test("keys Locus doesn't know are kept through a save", () => {
@@ -588,6 +640,21 @@ test("keys Locus doesn't know are kept through a save", () => {
   assert.deepStrictEqual(Model.unknownKeys([1]), {})
   // Without extras, as before.
   assert.deepStrictEqual(Model.splitSettings(populated()), Model.splitSettings(populated(), {}))
+})
+
+test("an outside change holds until the plan's next real flip, past a hold's end (R1-L6)", () => {
+  const s = settings({ mode: "sun" })
+  const night = Model.sunTimes(at(2026, 11, 5, 12), place.latitude, place.longitude).sunset + 3600000
+  const tomorrow = Model.sunTimes(night + 86400000, place.latitude, place.longitude)
+  // At night, no hold: the plan turns off at sunrise.
+  assert.strictEqual(Model.planFlipAt(s, place, night), tomorrow.sunrise)
+  // "Off till morning": the hold ends at sunrise, the plan stays off until the next sunset.
+  const held = settings({ mode: "sun", override: { on: false, until: tomorrow.sunrise } })
+  assert.strictEqual(Model.desiredState(held, place, night).until, tomorrow.sunrise, "the plan's own until is the hold's end")
+  assert.strictEqual(Model.planFlipAt(held, place, night), Model.sunTimes(tomorrow.sunrise + 3600000, place.latitude, place.longitude).sunset)
+  // Always mode, or Locus off: never by itself.
+  assert.strictEqual(Model.planFlipAt(settings({ mode: "always" }), place, night), 0)
+  assert.strictEqual(Model.planFlipAt(settings({ enabled: false }), place, night), 0)
 })
 
 test("a change to a file that can't be saved is refused, the other file's go through", () => {
@@ -977,6 +1044,9 @@ test("Omarchy's hyprsunset.conf switches once, at 07:00, back to 6000K", () => {
 test("profiles with a temperature read back as that temperature", () => {
   const text = "profile {\n  time = 7:30\n  identity = true\n}\nprofile {\n  time = 20:00 # evening\n  temperature = 4000\n  gamma = 0.8\n}\nprofile {\n  temperature = 3000\n}\n"
   assert.deepStrictEqual(Model.hyprsunsetProfiles(text), { minutes: [450, 1200], values: [Model.FRESH_TEMP, 4000] })
+  // Comments are not settings: a commented-out time or temperature inside a profile is ignored.
+  const commented = "profile {\n  time = 20:00\n  # time = 21:30\n  temperature = 4000 # temperature = 2500\n}\n"
+  assert.deepStrictEqual(Model.hyprsunsetProfiles(commented), { minutes: [1200], values: [4000] })
   assert.deepStrictEqual(Model.hyprsunsetProfiles(""), { minutes: [], values: [] })
   assert.deepStrictEqual(Model.hyprsunsetProfiles(null), { minutes: [], values: [] })
   assert.strictEqual(Model.isProfileValue(4000, [6000, 4000]), true)
@@ -1648,8 +1718,12 @@ test("the panel's text field exists only while editing (Qt 6.12 clipboard reads)
   assert.ok(fields.length > 0)
   for (const i of fields) {
     const before = qml.slice(Math.max(0, i - 12), i).join("\n")
-    assert.ok(/Loader\s*\{[\s\S]*active:[^\n]*editingLocation[\s\S]*sourceComponent:\s*Component\s*\{\s*$/.test(before),
-      "line " + (i + 1) + ": an editable field outside a Loader that's active only while editing")
+    assert.ok(/Loader\s*\{[\s\S]*sourceComponent:\s*Component\s*\{\s*$/.test(before),
+      "line " + (i + 1) + ": an editable field outside a Loader")
+    // Only ever true while editing: the editing flag and'ed with nothing that could make it true.
+    const active = /\n\s*active:\s*([^\n]*)/.exec(before)
+    assert.ok(active && /^(root\.mode === "sun" && )?root\.editingLocation$/.test(active[1].trim()),
+      "line " + (i + 1) + ": the field's Loader must be active only while editing, got: " + (active ? active[1] : "none"))
   }
 })
 

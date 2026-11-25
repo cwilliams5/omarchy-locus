@@ -134,20 +134,59 @@ function withExtras(known, extra) {
 }
 
 // One settings file's text: its object, or why it can't be used. Empty text
-// is a file just created (or emptied mid-save); anything else must be a JSON
-// object. A file with a problem is never saved over (Service.qml).
+// is a file just created (or emptied mid-save). Anything else must be a JSON
+// object whose values Locus can use: a problem (a code the panel translates:
+// invalidJson, notObject, badValues with the keys) means nothing is saved
+// over the file (Service.qml), because saving would write the defaults over
+// what the user wrote. "enabled": "false" (a string) used to turn Locus on.
 function readHalf(text) {
   var raw = text === undefined || text === null ? "" : String(text)
-  if (raw.trim() === "") return { values: null, empty: true, problem: "" }
+  if (raw.trim() === "") return { values: null, empty: true, problem: "", keys: [] }
   var parsed
   try {
     parsed = JSON.parse(raw)
   } catch (error) {
-    return { values: null, empty: false, problem: "isn't valid JSON" }
+    return { values: null, empty: false, problem: "invalidJson", keys: [] }
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    return { values: null, empty: false, problem: "isn't a JSON object" }
-  return { values: parsed, empty: false, problem: "" }
+    return { values: null, empty: false, problem: "notObject", keys: [] }
+  var bad = invalidKeys(parsed)
+  if (bad.length > 0) return { values: parsed, empty: false, problem: "badValues", keys: bad }
+  return { values: parsed, empty: false, problem: "", keys: [] }
+}
+
+// Keys whose value Locus can't use: the wrong type, a time it can't read, a
+// mode it doesn't know. Missing keys are fine (the default), numbers out of
+// range are fine (clamped), and keys Locus doesn't know are kept untouched.
+function invalidKeys(raw) {
+  var bad = []
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad
+  var has = function(key) { return Object.prototype.hasOwnProperty.call(raw, key) }
+  var check = function(key, ok) { if (has(key) && !ok(raw[key])) bad.push(key) }
+  var isBool = function(v) { return typeof v === "boolean" }
+  var isNumber = function(v) { return typeof v === "number" && Number.isFinite(v) }
+  var isTime = function(v) { return typeof v === "string" && parseTime(v) !== null }
+  var isText = function(v) { return typeof v === "string" }
+  check("mode", function(v) { return v === "manual" || MODES.indexOf(v) !== -1 })
+  ;["temperature", "bedtimeTemperature", "rampSkipUntil", "sunsetOffset", "fadeIn", "fadeOut",
+    "weekendDelay", "dimPercent"].forEach(function(key) { check(key, isNumber) })
+  ;["enabled", "ramp", "autoLocation", "pauseFullscreen", "bedtime", "dim", "twilight"]
+    .forEach(function(key) { check(key, isBool) })
+  ;["onTime", "offTime", "bedtimeAt", "dimFrom"].forEach(function(key) { check(key, isTime) })
+  ;["placeName", "onCommand", "offCommand"].forEach(function(key) { check(key, isText) })
+  check("latitude", function(v) { return v === null || isLatitude(v) })
+  check("longitude", function(v) { return v === null || isLongitude(v) })
+  check("override", function(v) {
+    return v === null || (!!v && typeof v === "object" && isBool(v.on) && isNumber(v.until)
+      && (v.temperature === undefined || isNumber(v.temperature)))
+  })
+  check("detected", function(v) {
+    return v === null || (!!v && typeof v === "object" && isLatitude(v.latitude) && isLongitude(v.longitude))
+  })
+  check("pauseApps", function(v) {
+    return Array.isArray(v) && v.every(function(app) { return cleanAppName(app) !== null })
+  })
+  return bad
 }
 
 // Keys a file holds that Locus doesn't use (a newer version's, or a note of
@@ -581,29 +620,43 @@ function sunMinutesUncached(year, month, day, latitude, longitude, rising, zenit
   return minutes
 }
 
-function sunTimes(nowMs, latitude, longitude) {
-  var now = new Date(nowMs)
-  var year = now.getFullYear()
-  var month = now.getMonth()
-  var day = now.getDate()
-  var midnight = Date.UTC(year, month, day)
-  return {
-    sunrise: midnight + sunMinutesUtc(year, month, day, latitude, longitude, true) * 60000,
-    sunset: midnight + sunMinutesUtc(year, month, day, latitude, longitude, false) * 60000
-  }
+// The place's own solar day: the UTC date at its mean solar time (four
+// minutes per degree of longitude). The solver gives a date's events in
+// minutes after UTC midnight, and those are the events of the place's solar
+// day of that date, so days are counted in solar days, never local ones.
+// Local days broke wherever the clock is far from the sun: near the date line
+// (Samoa read as night all day) and with coordinates far from the clock's own
+// zone (Tokyo's on a Los Angeles clock). A solar day always starts in the
+// night, and stepping one is exactly 24 hours (nowMs +/- DAY_MS).
+function solarDate(nowMs, longitude) {
+  var solar = new Date(nowMs + longitude * 240000)
+  return { year: solar.getUTCFullYear(), month: solar.getUTCMonth(), day: solar.getUTCDate() }
 }
 
-// Civil dawn and dusk on the local day of nowMs: the sun 6 degrees below the
-// horizon. NaN where it never gets that low (summer, far north).
+// Sunrise and sunset of the place's solar day containing nowMs.
+function sunTimes(nowMs, latitude, longitude) {
+  var date = solarDate(nowMs, longitude)
+  var midnight = Date.UTC(date.year, date.month, date.day)
+  var sunrise = midnight + sunMinutesUtc(date.year, date.month, date.day, latitude, longitude, true) * 60000
+  var sunset = midnight + sunMinutesUtc(date.year, date.month, date.day, latitude, longitude, false) * 60000
+  // The midnight sun: the solver clamps sunrise and sunset to the true solar
+  // day's ends, a few minutes off this mean-time day (the equation of time),
+  // which left minutes of "night" in full sun. No night at all, then.
+  if (sunset - sunrise >= DAY_MS - MINUTE_MS) {
+    sunrise = midnight - longitude * 240000
+    sunset = sunrise + DAY_MS
+  }
+  return { sunrise: sunrise, sunset: sunset }
+}
+
+// Civil dawn and dusk on the place's solar day containing nowMs: the sun 6
+// degrees below the horizon. NaN where it never gets that low (summer, far north).
 function twilightTimes(nowMs, latitude, longitude) {
-  var now = new Date(nowMs)
-  var year = now.getFullYear()
-  var month = now.getMonth()
-  var day = now.getDate()
-  var midnight = Date.UTC(year, month, day)
+  var date = solarDate(nowMs, longitude)
+  var midnight = Date.UTC(date.year, date.month, date.day)
   return {
-    dawn: midnight + sunMinutesUtc(year, month, day, latitude, longitude, true, CIVIL_ZENITH) * 60000,
-    dusk: midnight + sunMinutesUtc(year, month, day, latitude, longitude, false, CIVIL_ZENITH) * 60000
+    dawn: midnight + sunMinutesUtc(date.year, date.month, date.day, latitude, longitude, true, CIVIL_ZENITH) * 60000,
+    dusk: midnight + sunMinutesUtc(date.year, date.month, date.day, latitude, longitude, false, CIVIL_ZENITH) * 60000
   }
 }
 
@@ -665,7 +718,7 @@ function scheduleAt(settings, location, nowMs) {
     var on = sunOn(settings, today)
     if (nowMs < today.sunrise) return { on: true, next: today.sunrise }
     if (nowMs < on) return { on: false, next: on }
-    var tomorrow = sunTimes(localAt(nowMs, 1, 720), location.latitude, location.longitude)
+    var tomorrow = sunTimes(nowMs + DAY_MS, location.latitude, location.longitude)
     return { on: true, next: tomorrow.sunrise }
   }
 
@@ -689,7 +742,7 @@ function scheduleStart(settings, location, nowMs) {
     var today = sunTimes(nowMs, location.latitude, location.longitude)
     var on = sunOn(settings, today)
     if (nowMs >= on) return on
-    return sunOn(settings, sunTimes(localAt(nowMs, -1, 720), location.latitude, location.longitude))
+    return sunOn(settings, sunTimes(nowMs - DAY_MS, location.latitude, location.longitude))
   }
   var onMinutes = parseTime(settings.onTime)
   var now = new Date(nowMs)
@@ -714,6 +767,22 @@ function desiredState(settings, location, nowMs) {
   if (noSchedule(settings, location)) return { on: true, until: 0 }
   var schedule = scheduleAt(settings, location, nowMs)
   return { on: schedule.on, until: schedule.next }
+}
+
+// When the plan's on/off next really changes (0: never by itself), looking
+// past a hold's end, which may leave it as it was ("Off till morning" ends at
+// sunrise, and the plan stays off until sunset). What "Set elsewhere ... until"
+// names: an outside change is left alone until then.
+function planFlipAt(settings, location, nowMs) {
+  var on = desiredState(settings, location, nowMs).on
+  var at = nowMs
+  for (var i = 0; i < 6; i++) {
+    var next = desiredState(settings, location, at).until
+    if (!next || next <= at) return 0
+    at = next
+    if (desiredState(settings, location, at).on !== on) return at
+  }
+  return 0
 }
 
 // A step between two temperatures, even to the eye rather than even in Kelvin, so
@@ -1348,6 +1417,9 @@ if (typeof module !== "undefined") {
     MOVIE_MINUTES: MOVIE_MINUTES,
     MAX_HOLD_MINUTES: MAX_HOLD_MINUTES,
     readHalf: readHalf,
+    invalidKeys: invalidKeys,
+    planFlipAt: planFlipAt,
+    solarDate: solarDate,
     unknownKeys: unknownKeys,
     patchBlocked: patchBlocked
   }

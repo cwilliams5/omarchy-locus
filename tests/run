@@ -4,10 +4,12 @@
 # desktop. `tests/run quick` skips the service test.
 cd "$(dirname "$0")/.." || exit 1
 status=0
+out=$(mktemp) || exit 1
+trap 'rm -f "$out"' EXIT
+# The fixtures are New York's clock; the sun test itself runs other zones.
 for zone in America/New_York America/Los_Angeles UTC; do
-  TZ=$zone node tests/model.test.js > /tmp/locus-node-$$.txt 2>&1 || { echo "node tests failed in $zone:"; grep -v '^ok' /tmp/locus-node-$$.txt; status=1; }
+  TZ=$zone node tests/model.test.js > "$out" 2>&1 || { echo "node tests failed in $zone:"; grep -v '^ok' "$out"; status=1; }
 done
-rm -f /tmp/locus-node-$$.txt
 if [ "${1:-}" != quick ]; then
   bash tests/service.test.sh | grep -v '^ok'; [ "${PIPESTATUS[0]}" = 0 ] || status=1
 fi
