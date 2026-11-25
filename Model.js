@@ -742,6 +742,9 @@ function localAt(nowMs, dayOffset, minutes) {
 // the "sunset" at the day's end tinted full daylight for hours.
 function sunOn(settings, sun) {
   if (sun.noNight) return sun.sunset
+  // The polar night: no sunset to start after, so no gap at its noon (a Start
+  // after sunset left one, neutral, every day: R4-F4).
+  if (sun.noDay) return sun.sunset
   return Math.max(sun.sunrise, sun.sunset - settings.sunsetOffset * MINUTE_MS)
 }
 
@@ -750,7 +753,16 @@ function scheduleAt(settings, location, nowMs) {
   if (settings.mode === "sun") {
     var today = sunTimes(nowMs, location.latitude, location.longitude)
     var on = sunOn(settings, today)
-    if (nowMs < today.sunrise) return { on: true, next: today.sunrise }
+    if (nowMs < today.sunrise) {
+      // Before sunrise is the night, unless the evening's start (a late
+      // sunset, Start after it) falls past the solar day's turn: then it
+      // hasn't started yet (it once turned on at solar midnight, R4-F4).
+      // A start after sunrise skips the night (a short one, near the
+      // midnight sun).
+      var evening = sunOn(settings, sunTimes(nowMs - DAY_MS, location.latitude, location.longitude))
+      if (nowMs < evening) return { on: false, next: Math.min(evening, today.sunrise) }
+      return { on: true, next: today.sunrise }
+    }
     if (nowMs < on) return { on: false, next: on }
     var tomorrow = sunTimes(nowMs + DAY_MS, location.latitude, location.longitude)
     return { on: true, next: tomorrow.sunrise }

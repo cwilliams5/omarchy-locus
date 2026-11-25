@@ -40,19 +40,32 @@ Item {
     if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)) Quickshell.execDetached([shaderScript, "0"])
     // Nor warm, if the tint is ours (one set by Omarchy's toggle is left alone,
     // and a preview shown over one gives it back). Ours includes the barely
-    // warm 6000-6490K of a fade's ends. A plugin update reloads Locus too: the
-    // note in Registry.js tells the new instance that the neutral screen it
-    // finds is this cleanup, not a hand, so it puts the tint back.
-    if (previewing && previewOutside !== null) {
+    // warm 6000-6490K of a fade's ends. Both look first, as every send does:
+    // only if the screen still shows what Locus last sent (a change made
+    // elsewhere since its last look is left alone, R4-F3; a preview's tint
+    // is given back only over the preview, R4-F5). A plugin update reloads
+    // Locus too: Registry.clearedAt and the marker file the cleanup leaves
+    // tell the new instance that the neutral screen it finds is this cleanup,
+    // not a hand, so it puts the tint back.
+    var shown = Registry.lastApplied ? String(Model.hyprsunsetKelvin(Registry.lastApplied)) : ""
+    var look = 't=$(timeout 1 hyprctl hyprsunset temperature) && [ -n "$1" ] && [ "$t" = "$1" ] || exit 0; '
+    if (previewing && previewOutside !== null && !externalHold) {
       // Not Locus's tint any more: the next instance mustn't take it (or
       // anything between it and the preview's value) for its own (R3-M1).
       Registry.lastApplied = 0
-      Quickshell.execDetached(["timeout", "3", "hyprctl", "hyprsunset", "temperature", String(previewOutside)])
+      Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2"', "sh", shown, String(previewOutside)])
     } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {
-      Registry.clearedAt = Date.now()
-      Quickshell.execDetached(["sh", "-c", "timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity"])
+      var stamp = Date.now()
+      Registry.clearedAt = stamp
+      Quickshell.execDetached(["sh", "-c", look + '[ -z "$3" ] || printf "%s\\n" "$2" > "$3"; '
+        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity',
+        "sh", shown, String(stamp), clearedMarkerPath])
     }
   }
+
+  // Left by the teardown when its cleanup really cleared the screen (it looks
+  // first), with the stamp it set in Registry.clearedAt.
+  readonly property string clearedMarkerPath: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/locus-cleared" : ""
 
   readonly property int minTemp: Model.MIN_TEMP
   readonly property int maxTemp: Model.MAX_TEMP
@@ -307,6 +320,8 @@ Item {
   // left on the screen.
   property int shaderStep: -1
   property int shaderRunStep: 0
+  // Failed runs taking the deep red off, retried (onExited).
+  property int shaderOffRetries: 0
   readonly property string shaderScript: String(Qt.resolvedUrl("warm-shader.sh")).replace(/^file:\/\//, "")
 
   // Late-night dimming: the gamma last set (a whole percent), or null when not
@@ -1022,17 +1037,31 @@ Item {
     scheduleNext(now)
   }
 
+  // Whether the last teardown's cleanup really cleared the screen: it leaves
+  // the marker only after looking and finding Locus's own tint (R4-F3: a
+  // blind cleanup, then any neutral reading taken for it, replaced the user's
+  // "off" with the night). No runtime folder: as before, trusted.
+  function cleanupDone() {
+    if (clearedMarkerPath === "") return true
+    return readNow(clearedMarkerPath).trim() === String(Registry.clearedAt)
+  }
+
   function isOwnReading(reading, level, want) {
     if (reading === null) return true
     // A reload's own cleanup leaves the screen neutral; anything else isn't it
     // (R3-L1: any reading used to pass for a minute).
-    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000) return true
+    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000 && cleanupDone()) return true
     if (!want && reading >= Model.FRESH_TEMP) return true
-    if (Model.nearKelvin(reading, level, 8)) return true
+    // Compared as hyprsunset reports them: anything below 1000K reads 1000
+    // (the deep red is a shader on top), so a level of 800K is "near" 1000
+    // (R4-F2: a shell restart at night below 1000K lost the night).
+    var shown = Model.hyprsunsetKelvin(level)
+    if (Model.nearKelvin(reading, shown, 8)) return true
     // What Locus last set; 0 once the screen was handed to a tint set
     // elsewhere (forgetApplied), which is then no longer Locus's.
     var last = Registry.lastApplied !== null ? Registry.lastApplied : lastAppliedNote
-    if (last && (Model.nearKelvin(reading, last, 8) || Model.betweenKelvin(reading, last, level))) return true
+    if (last && (Model.nearKelvin(reading, Model.hyprsunsetKelvin(last), 8)
+        || Model.betweenKelvin(reading, Model.hyprsunsetKelvin(last), shown))) return true
     return want && Model.isProfileValue(reading, profiles.values)
   }
 
@@ -1263,17 +1292,21 @@ Item {
       gammaSent = null
     }
 
+    // A look that only timed out (a hung hyprsunset, still running: no
+    // socket error, and hyprctl gave up without a word) says nothing about the
+    // screen. Nothing is changed and nothing launched: what Locus last knew
+    // stands, and the next look that answers decides (a hold that ended, a
+    // send that failed, a preview's end). Read as "down", it once left
+    // Locus's tint on for good with the status saying "Off" (R4-F1), and
+    // forgot its dimming (R3-L2).
+    if (reported === null && trimmed === "" && !sunsetDown) return
+
     if (reported === null) {
       actualTemp = null
       // Not running (the socket said so, or hyprctl couldn't connect): it
-      // starts again at full brightness. A look that only timed out (a hung
-      // hyprsunset, still running) says nothing about gamma: Locus's dimming
-      // may still be on screen, so it isn't forgotten, or switching off and
-      // removal would leave it (R3-L2).
-      if (trimmed !== "" || sunsetDown) {
-        gammaSent = Model.FULL_GAMMA
-        dimmedByUs = false
-      }
+      // starts again at full brightness.
+      gammaSent = Model.FULL_GAMMA
+      dimmedByUs = false
       freshSeenAt = 0
       lastLookDown = true
       // A preview ending while hyprsunset is down: nothing of it is on screen,
@@ -1309,7 +1342,9 @@ Item {
     }
 
     // hyprsunset says 1000 for anything warmer, which the shader handles.
-    if (reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget
+    // Not before anything was applied: at a start applyTarget is 0, and its
+    // 1000 made Locus's own deep red read as "set elsewhere to 0K" (R4-F2).
+    if (applyTarget > 0 && reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget
     actualTemp = reported
     var booted = lastLookDown
     lastLookDown = false
@@ -1801,6 +1836,12 @@ Item {
       if (exitCode === 0) {
         root.shaderStep = root.shaderRunStep
         root.shaderFailedStep = -2
+        root.shaderOffRetries = 0
+      } else if (root.shaderRunStep === 0 && root.shaderOffRetries < 5) {
+        // Taking the deep red off failed (a read or a change that didn't go
+        // through): tried again at the next checks, a few times, rather than
+        // left on until the next config reload (R4-F8).
+        root.shaderOffRetries++
       } else {
         root.shaderFailedStep = root.shaderRunStep
       }
@@ -2001,14 +2042,23 @@ Item {
     // Milder (5000K) for two and a half hours, then back to the schedule.
     function movie(): string { return root.hold("movie", 0) ? "ok" : "invalid" }
     function preview(kelvin: int): void { root.preview(kelvin) }
-    // sun, custom or always ("manual" still means always).
-    function schedule(mode: string): void { root.setMode(mode) }
+    // sun, custom or always ("manual" still means always). Anything else is
+    // refused: it used to fall back to the default mode (R4-F7).
+    function schedule(mode: string): string {
+      if (["sun", "custom", "always", "manual"].indexOf(mode) === -1) return "invalid"
+      root.setMode(mode)
+      return "ok"
+    }
     // "52.52, 13.40", a city (looked up once; see status), or "" for automatic.
     function location(place: string): string { return root.setLocation(place) }
     function ramp(value: string): void { root.setRamp(value === "on") }
     function autolocation(value: string): void { root.setAutoLocation(value === "on") }
-    function hours(onTime: string, offTime: string): void {
+    // Custom hours as 21:00 07:00. A time it can't read is refused: it used
+    // to reset both to the defaults (R4-F7).
+    function hours(onTime: string, offTime: string): string {
+      if (Model.parseTime(onTime) === null || Model.parseTime(offTime) === null) return "invalid"
       root.updateSettings({ onTime: onTime, offTime: offTime })
+      return "ok"
     }
     // Minutes before sunset that Sun mode turns on; negative is after sunset.
     function offset(minutes: int): void { root.setSunsetOffset(minutes) }

@@ -145,8 +145,8 @@
   {
     "name": "S-teardown-tint-gone",
     "file": "Service.qml",
-    "find": "      Quickshell.execDetached([\"sh\", \"-c\", \"timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity\"])",
-    "replace": "      Quickshell.execDetached([\"true\"])",
+    "find": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity',",
+    "replace": "        + 'true',",
     "why": "removal leaves the tint on",
     "from": "review1-safety"
   },
@@ -185,7 +185,7 @@
   {
     "name": "S-sub1000-read-as-external",
     "file": "Service.qml",
-    "find": "    if (reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget\n",
+    "find": "    if (applyTarget > 0 && reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget\n",
     "replace": "",
     "why": "below 1000K every look reads as a hand",
     "from": "review1-safety"
@@ -777,7 +777,7 @@
   {
     "name": "reload-is-a-hand",
     "file": "Service.qml",
-    "find": "    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000) return true",
+    "find": "    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000 && cleanupDone()) return true",
     "replace": "    if (false) return true",
     "why": "a reload's own cleanup reads as turned off elsewhere (R1-L19)",
     "from": "round1"
@@ -1201,7 +1201,7 @@
   {
     "name": "first-look-not-near-level",
     "file": "Service.qml",
-    "find": "    if (Model.nearKelvin(reading, level, 8)) return true",
+    "find": "    if (Model.nearKelvin(reading, shown, 8)) return true",
     "replace": "    if (false) return true",
     "why": "a restart early in a warm-up loses the night (R2-H2)",
     "from": "round2"
@@ -1209,8 +1209,8 @@
   {
     "name": "first-look-forgets-last-applied",
     "file": "Service.qml",
-    "find": "    if (last && (Model.nearKelvin(reading, last, 8) || Model.betweenKelvin(reading, last, level))) return true",
-    "replace": "    if (false) return true",
+    "find": "    if (last && (Model.nearKelvin(reading, Model.hyprsunsetKelvin(last), 8)",
+    "replace": "    if (false && (Model.nearKelvin(reading, Model.hyprsunsetKelvin(last), 8)",
     "why": "a preview a crash stranded stays all day (R2-H2)",
     "from": "round2"
   },
@@ -1313,7 +1313,7 @@
   {
     "name": "teardown-keeps-preview-over-outside",
     "file": "Service.qml",
-    "find": "    if (previewing && previewOutside !== null) {",
+    "find": "    if (previewing && previewOutside !== null && !externalHold) {",
     "replace": "    if (false) {",
     "why": "removal leaves a preview's value over an outside tint (R2-L3)",
     "from": "round2"
@@ -1329,9 +1329,9 @@
   {
     "name": "teardown-no-timeout",
     "file": "Service.qml",
-    "find": "\"sh\", \"-c\", \"timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity\"",
-    "replace": "\"sh\", \"-c\", \"hyprctl hyprsunset temperature 6500 && hyprctl hyprsunset identity\"",
-    "why": "a hung hyprsunset leaves the teardown's hyprctl waiting forever (R2-L3)",
+    "find": "    var look = 't=$(timeout 1 hyprctl hyprsunset temperature)",
+    "replace": "    var look = 't=$(hyprctl hyprsunset temperature)",
+    "why": "a hung hyprsunset leaves the teardown's look waiting forever (R2-L3)",
     "from": "round2"
   },
   {
@@ -1417,16 +1417,16 @@
   {
     "name": "R3-between-rule-dropped",
     "file": "Service.qml",
-    "find": "(Model.nearKelvin(reading, last, 8) || Model.betweenKelvin(reading, last, level))",
-    "replace": "(Model.nearKelvin(reading, last, 8))",
+    "find": "        || Model.betweenKelvin(reading, Model.hyprsunsetKelvin(last), shown))) return true",
+    "replace": "        )) return true",
     "why": "mid-fade restart: Locus's own tint between its last value and now taken for a hand",
     "from": "review3-safety"
   },
   {
     "name": "R3-near-level-loose",
     "file": "Service.qml",
-    "find": "    if (Model.nearKelvin(reading, level, 8)) return true",
-    "replace": "    if (Model.nearKelvin(reading, level, 60)) return true",
+    "find": "    if (Model.nearKelvin(reading, shown, 8)) return true",
+    "replace": "    if (Model.nearKelvin(reading, shown, 60)) return true",
     "why": "first look counts a hand's tint 60 mireds off as Locus's own",
     "from": "review3-safety"
   },
@@ -1513,8 +1513,8 @@
   {
     "name": "R3-teardown-keeps-note",
     "file": "Service.qml",
-    "find": "      Registry.lastApplied = 0\n      Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"hyprsunset\", \"temperature\", String(previewOutside)])",
-    "replace": "      Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"hyprsunset\", \"temperature\", String(previewOutside)])",
+    "find": "      Registry.lastApplied = 0\n      Quickshell.execDetached([\"sh\", \"-c\", look",
+    "replace": "      Quickshell.execDetached([\"sh\", \"-c\", look",
     "why": "removal gives an outside tint back but the reloaded Locus takes it (between its preview and its level) for its own (R3-M1)",
     "from": "round3"
   },
@@ -1529,8 +1529,8 @@
   {
     "name": "R3-cleanup-any-reading",
     "file": "Service.qml",
-    "find": "    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000) return true",
-    "replace": "    if (Date.now() - Registry.clearedAt < 60000) return true",
+    "find": "    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000 && cleanupDone()) return true",
+    "replace": "    if (Date.now() - Registry.clearedAt < 60000 && cleanupDone()) return true",
     "why": "any reading in the minute after a reload's cleanup passes for it (R3-L1)",
     "from": "round3"
   },
@@ -1540,14 +1540,6 @@
     "find": "      Registry.clearedAt = 0\n",
     "replace": "",
     "why": "a second reload within the minute takes a change made since for the first one's cleanup (R3-L1)",
-    "from": "round3"
-  },
-  {
-    "name": "R3-timeout-forgets-dim",
-    "file": "Service.qml",
-    "find": "      if (trimmed !== \"\" || sunsetDown) {",
-    "replace": "      if (true) {",
-    "why": "a look that only timed out forgets Locus's dimming: off and removal leave the screen dim (R3-L2)",
     "from": "round3"
   },
   {
@@ -1701,5 +1693,141 @@
     "replace": "  readonly property int sliderTemp: temperature",
     "why": "the slider thumb jumps back for 400 ms after a drag (R3-FL2)",
     "from": "round3"
+  },
+  {
+    "name": "R4-bothoff-never",
+    "file": "Service.qml",
+    "find": "    var bothOff = reported >= Model.FRESH_TEMP && (applyTarget === 0 || applyTarget >= Model.FRESH_TEMP)",
+    "replace": "    var bothOff = false",
+    "why": "Any neutral reading that differs from a neutral target becomes an outside hold.",
+    "from": "review4-safety"
+  },
+  {
+    "name": "R4-profile-switch-keeps-gamma",
+    "file": "Service.qml",
+    "find": "      profileGraceUntil = now + 120000\n      gammaSent = null\n",
+    "replace": "      profileGraceUntil = now + 120000\n",
+    "why": "A hyprsunset.conf switch resets gamma; Locus would never re-send its dimming (rule 11).",
+    "from": "review4-safety"
+  },
+  {
+    "name": "R4-preview-end-while-down-kept",
+    "file": "Service.qml",
+    "find": "      if (previewEnding) {\n        previewOutside = null\n        previewing = false\n      }\n      if (currentLevel() !== Model.OFF_TEMP || previewing) {",
+    "replace": "      if (currentLevel() !== Model.OFF_TEMP || previewing) {",
+    "why": "A preview ending while hyprsunset is down never ends: Locus keeps starting hyprsunset to show it.",
+    "from": "review4-safety"
+  },
+  {
+    "name": "R4-switch-fade-gamma-jumps",
+    "file": "Service.qml",
+    "find": "    fadeGammaFrom = gammaSent\n",
+    "replace": "    fadeGammaFrom = null\n",
+    "why": "The switch's two-second fade no longer eases gamma; it jumps.",
+    "from": "review4-safety"
+  },
+  {
+    "name": "R4-stale-socket-not-down",
+    "file": "Service.qml",
+    "find": "    if (error === 0 || error === 2) {",
+    "replace": "    if (error === 2) {",
+    "why": "A refused (stale) socket is no longer 'down': every look goes through a hyprctl process all day (rule 2's quiet).",
+    "from": "review4-safety"
+  },
+  {
+    "name": "R4-timeout-is-down",
+    "file": "Service.qml",
+    "find": "    if (reported === null && trimmed === \"\" && !sunsetDown) return\n",
+    "replace": "",
+    "why": "a look that times out is read as hyprsunset down: the tint stays on for good with the status saying Off (R4-F1)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-deep-red-mapped-at-start",
+    "file": "Service.qml",
+    "find": "    if (applyTarget > 0 && reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget",
+    "replace": "    if (reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget",
+    "why": "a shell restart at night below 1000K reads \"set elsewhere to 0K\" (R4-F2)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-first-look-raw-kelvin",
+    "file": "Service.qml",
+    "find": "    var shown = Model.hyprsunsetKelvin(level)\n",
+    "replace": "    var shown = level\n",
+    "why": "a first look compares raw Kelvin: below 1000K Locus never recognizes its own night (R4-F2)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-teardown-blind",
+    "file": "Service.qml",
+    "find": "    var look = 't=$(timeout 1 hyprctl hyprsunset temperature) && [ -n \"$1\" ] && [ \"$t\" = \"$1\" ] || exit 0; '",
+    "replace": "    var look = ''",
+    "why": "removal or a reload clears the screen without looking: a change made since the last look is wiped (R4-F3)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-cleanup-unconfirmed",
+    "file": "Service.qml",
+    "find": "    return readNow(clearedMarkerPath).trim() === String(Registry.clearedAt)",
+    "replace": "    return true",
+    "why": "any neutral screen after a reload is taken for the cleanup, even one the teardown left alone (R4-F3)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-teardown-stale-outside",
+    "file": "Service.qml",
+    "find": "    if (previewing && previewOutside !== null && !externalHold) {",
+    "replace": "    if (previewing && previewOutside !== null) {",
+    "why": "removal mid-preview gives back an outside tint over a newer one (R4-F5)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-shader-no-pipefail",
+    "file": "warm-shader.sh",
+    "find": "set -o pipefail\n",
+    "replace": "",
+    "why": "a failed read in the shader script passes as \"not Locus's shader\": deep red stays (R4-F8)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-shader-off-not-retried",
+    "file": "Service.qml",
+    "find": "      } else if (root.shaderRunStep === 0 && root.shaderOffRetries < 5) {",
+    "replace": "      } else if (false) {",
+    "why": "a failed removal of the deep red is never retried (R4-F8)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-polar-offset-gap",
+    "file": "Model.js",
+    "find": "  if (sun.noDay) return sun.sunset\n",
+    "replace": "",
+    "why": "Start after sunset leaves a neutral gap at the polar night's noon (R4-F4)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-start-at-solar-midnight",
+    "file": "Model.js",
+    "find": "      if (nowMs < evening) return { on: false, next: Math.min(evening, today.sunrise) }\n",
+    "replace": "",
+    "why": "a late start past the solar day's turn turns on at solar midnight (R4-F4)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-hours-typo-saved",
+    "file": "Service.qml",
+    "find": "      if (Model.parseTime(onTime) === null || Model.parseTime(offTime) === null) return \"invalid\"\n",
+    "replace": "",
+    "why": "a typo in the hours resets them to the defaults (R4-F7)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-schedule-typo-saved",
+    "file": "Service.qml",
+    "find": "      if ([\"sun\", \"custom\", \"always\", \"manual\"].indexOf(mode) === -1) return \"invalid\"\n",
+    "replace": "",
+    "why": "a typo in the mode resets it to the default (R4-F7)",
+    "from": "round4"
   }
 ]

@@ -107,8 +107,10 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      Locus's own when it's within 8 mireds of what Locus would show now, of
      what it last set (`Registry.lastApplied` for a reload, the
      `$XDG_RUNTIME_DIR/locus-last` note for a shell restart) or between the
-     two (mid-fade), a reload's own cleanup (`Registry.clearedAt`: a neutral
-     reading, judged once, R3-L1), neutral while Locus wants neutral, or at
+     two (mid-fade), all compared as hyprsunset reports them (below 1000K it
+     reads 1000: R4-F2), a reload's own cleanup (`Registry.clearedAt`: a
+     neutral reading, judged once, R3-L1, and only when the teardown left
+     its `locus-cleared` marker, R4-F3), neutral while Locus wants neutral, or at
      night a `hyprsunset.conf` profile's value. Judging by the 6000K line
      once took Locus's own early warm-up for "turned off elsewhere" and lost
      the night (R2-H2). The note means Locus's own tint only: a tint given
@@ -123,9 +125,15 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      `preview`, and the slider and presets while Locus is off;
    - the moment right after a send (a different reading is a hand, unless
      it's a profile's value or the send itself failed, `applyFailed`).
+   - the teardown (removal, every plugin reload): its detached shell reads
+     hyprsunset first and clears, or gives a preview's outside tint back,
+     only over what Locus last sent (R4-F3, F5);
+   - a look that times out (a hung hyprsunset): it changes nothing at all;
+     the next look that answers decides (R4-F1).
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
-   without looking. Strict review rounds 1 to 3 found eleven ways this used
-   to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1, M2).
+   without looking. Strict review rounds 1 to 4 found fourteen ways this used
+   to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1, M2;
+   R4-F1, F3, F5).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
@@ -158,7 +166,11 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    R1-L9). Running
    it on every check cost about 29,000 short-lived processes a day (and each
    run is about 80 ms and a dozen processes). Removing Locus while it's on
-   runs it once with 0 (`Component.onDestruction`).
+   runs it once with 0 (`Component.onDestruction`). The script runs with
+   `pipefail` (a failed read once passed as "not Locus's shader" and left
+   the deep red on), and a failed run taking the deep red off is retried at
+   the next checks, up to 5 times (R4-F8); other failed steps wait for the
+   step to change (R2-L14).
 7. **Two files, each written only when its half changed.** Settings (Cody's
    choices) in `locus.json`, tracked by his dotfiles; state (holds, Locus
    on/off, typed and detected coordinates) in `locus-state.json`,

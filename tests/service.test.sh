@@ -99,7 +99,7 @@ if [ "\${1:-}" = hyprsunset ]; then
   exit 0
 fi
 case "\$*" in
-  "getoption decoration:screen_shader -j") printf '{"str":"%s","set":true}\n' "\$(cat "$state/shader" 2>/dev/null)" ;;
+  "getoption decoration:screen_shader -j") [ -e "$state/failget" ] && exit 1; printf '{"str":"%s","set":true}\n' "\$(cat "$state/shader" 2>/dev/null)" ;;
   "eval hl.config({ decoration = { screen_shader = [["*) [ -e "$state/sloweval" ] && sleep 1; [ -e "$state/refuse" ] || { s=\${2#*\[\[}; printf '%s' "\${s%%\]\]*}" > "$state/shader"; } ;;
 esac
 exit 0
@@ -948,6 +948,92 @@ XDG_RUNTIME_DIR="$dir/run3" bash "$dir/repo/warm-shader.sh" 5 >/dev/null 2>&1
 XDG_RUNTIME_DIR="$dir/run3" bash "$dir/repo/warm-shader.sh" 0 >/dev/null 2>&1; rc=$?
 check "the shader script won't put back a base shader whose path could end its Lua string" "$rc,$(grep -c 'odd\]\]dir' "$dir/calls.txt")" "1,0"
 : > "$state/shader"
+# Strict review round 4.
+hung_cleanup() { rm -f "$state/hang" "$state/nostart"; for pid in $(cat "$state/hung.pids" 2>/dev/null); do kill "$pid" 2>/dev/null; done; : > "$state/hung.pids"; }
+ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; ctl set 2700 >/dev/null
+await sun 2700 6 >/dev/null; await gam 80 6 >/dev/null; sleep 2.5
+# Switching off at night while dimmed: the gamma eases with the 2 s fade, not
+# one jump.
+before=$(requests); ctl off >/dev/null; sleep 2.5
+check "switched off at night, dimmed: the dimming eases off with the fade" "$([ "$(since "$before" | grep '^gamma [0-9]' | sort -u | wc -l)" -ge 2 ] && echo eased || echo jumped),$(gam)" "eased,100"
+# A look that times out at a change (hyprsunset hung, still running) changes
+# nothing; the next look that answers decides (R4-F1). Locus off, a Warm
+# hold ending during a 7 s hang:
+ctl hold on 60 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+touch "$state/nostart" "$state/hang"; t expireHold; qs_look; sleep 7; rm -f "$state/hang"; qs_look; sleep 1.5; qs_look
+check "a warm hold ends while a look times out (Locus off): the tint comes off once hyprsunset answers (R4-F1)" "$(await sun 6500 8),$(st .statusLine),$(st .externalHold)" "6500,Off,false"
+hung_cleanup; sleep 2.5
+# Switching off while hyprsunset hangs longer than a request's time:
+ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+touch "$state/nostart" "$state/hang"; ctl off >/dev/null; sleep 12; rm -f "$state/hang"; qs_look
+check "switched off while hyprsunset hangs: once it answers, the tint comes off, not \"set elsewhere\" (R4-F1)" "$(await sun 6500 15),$(st .externalHold),$(st .statusLine)" "6500,false,Off"
+hung_cleanup; sleep 2.5
+# A preview over a tint set elsewhere whose end-look times out:
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+ctl preview 2500 >/dev/null; sleep 1.5; touch "$state/nostart" "$state/hang"; sleep 9; rm -f "$state/hang"; qs_look; sleep 1.5; qs_look
+check "a preview's end-look times out: once hyprsunset answers, it ends back at the tint set elsewhere (R4-F1)" "$(await sun 4000 8),$(st .previewing),$(st .externalHold)" "4000,false,true"
+hung_cleanup; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# A preview that ends while hyprsunset is down (it couldn't start): ended.
+stop_sunset; touch "$state/nostart"; ctl preview 2500 >/dev/null
+check "a preview ending while hyprsunset is down: ended" "$(await 'st .previewing' false 8)" "false"
+rm -f "$state/nostart"; start_sunset 6500; qs_look; sleep 1
+# A shell restart at night below 1000K (deep red), and at 1000K: Locus's
+# own, the night goes on (it read "set elsewhere to 0K", R4-F2).
+ctl on >/dev/null; ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; relaunch_qs; qs_look; sleep 2; qs_look; sleep 1
+check "a shell restart at night at 800K: Locus's own, deep red back (R4-F2)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")'),$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8)" "false,false,1"
+ctl set 1000 >/dev/null; await sun 1000 6 >/dev/null; sleep 2.5
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; relaunch_qs; qs_look; sleep 2; qs_look; sleep 1
+check "...and at 1000K (R4-F2)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")')" "false,false"
+# Deep red taken off while Hyprland's read fails: taken off once it answers,
+# not left on (the script took a failed read for "not Locus's shader", R4-F8).
+ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+touch "$state/failget"; ctl set 2700 >/dev/null; sleep 3; rm -f "$state/failget"; qs_look; sleep 2; qs_look; sleep 2
+check "deep red off while Hyprland's read fails: off once it answers (R4-F8)" "$(sun),$(cat "$state/shader")" "2700,"
+sleep 2.5
+# A change made elsewhere, then a reload before Locus looked: the teardown
+# looks first and leaves it; the new instance doesn't take it for the
+# cleanup (R4-F3). 4000K, then the night turned off:
+echo 4000 > "$state/sunset"; t unload; sleep 0.5; t load; t poke previewMilliseconds 3000; sleep 4; qs_look; sleep 1
+check "4000K set elsewhere, then a reload before Locus looked: left alone (R4-F3)" "$(sun),$(st .externalHold)" "4000,true"
+ctl resume >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
+echo 6500 > "$state/sunset"; t unload; sleep 0.5; t load; t poke previewMilliseconds 3000; sleep 4; qs_look; sleep 1
+check "...the night turned off elsewhere, then a reload before Locus looked: still off (R4-F3)" "$(sun),$(st .externalHold)" "6500,true"
+ctl resume >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
+# Removed during a preview over a tint set elsewhere, after a newer change
+# elsewhere: the newer one stays (R4-F5).
+ctl off >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5; echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+ctl preview 2500 >/dev/null; sleep 0.5; echo 4500 > "$state/sunset"; qs_look; sleep 0.6; t unload; sleep 1.5
+check "removed during a preview, a newer tint set elsewhere during it: that one stays (R4-F5)" "$(sun)" "4500"
+t load; t poke previewMilliseconds 3000; sleep 2; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+check "...that tint undone after the reload: the hold ends (R2-L4 after a start: the first look knows Locus's level)" "$(st .externalHold)" "false"
+# Right after Locus sends neutral, a reading of 6200K is "off" too: no hold
+# ("6000K and up reads as off").
+ctl on >/dev/null; ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 6 >/dev/null; sleep 2.5
+t poke applySettled false; t poke applyTarget 6500; t probe 6200; sleep 0.5
+check "a reading of 6200K right after Locus sent neutral: no hold (both off)" "$(st .externalHold)" "false"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# In the day, removed during a preview over a tint set elsewhere: that tint
+# comes back, and the reloaded Locus leaves it (it lies between the preview's
+# value and Locus's neutral, so the note must not claim the preview, R3-M1).
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+ctl preview 2000 >/dev/null; sleep 0.5; t unload; sleep 1.5
+check "removed in the day during a preview over a tint set elsewhere: that tint comes back" "$(sun)" "4000"
+t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
+check "...and the reloaded Locus leaves it (R3-M1)" "$(sun),$(st .externalHold)" "4000,true"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# Command-line typos are refused, the saved values kept (they reset to the
+# defaults, R4-F7).
+ctl schedule custom >/dev/null; ontime=$(sfile .onTime)
+check "a typo in the hours: refused, the hours kept (R4-F7)" "$(ctl hours 9pm 7am),$(sfile .onTime)" "invalid,$ontime"
+check "...and in the mode (R4-F7)" "$(ctl schedule Custom),$(ctl status | jq -r .mode)" "invalid,custom"
+# A hyprsunset.conf switch at night while dimmed: put back, the dimming too
+# (a switch sets the profile's gamma).
+ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; await gam 80 6 >/dev/null; sleep 2.5
+printf 'profile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm '-2 minutes')" > "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
+before=$(requests); echo 4000 > "$state/sunset"; echo 100 > "$state/gamma"; t poke lastLookAt "$(( $(date +%s%3N) - 200000 ))"; qs_look
+check "a hyprsunset.conf switch at night while dimmed: the night and the dimming put back" "$(await sun 2700 5),$(await gam 80 5)" "2700,80"
+rm -f "$home/.config/hypr/hyprsunset.conf"; sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 

@@ -104,6 +104,36 @@ test("the polar night stays warm all day: no fades at its noon, twilight or not 
   assert.strictEqual(execFileSync(process.execPath, ["-e", code], { env: Object.assign({}, process.env, { TZ: "Europe/Oslo" }), encoding: "utf8" }).trim(), "3000,3000,3000,3000,true")
 })
 
+test("Start after sunset in the far north: no gap in the polar night, no start at solar midnight (R4-F4)", () => {
+  const { execFileSync } = require("child_process")
+  const code = `
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const out = []
+    for (const [lat, lon] of [[69.65, 18.96], [78.22, 15.65]]) for (const off of [-30, -120]) {
+      const s = Model.normalizeSettings({ mode: "sun", enabled: true, sunsetOffset: off })
+      let max = 0
+      for (let t = Date.UTC(2026, 11, 19); t < Date.UTC(2026, 11, 22); t += 300000)
+        max = Math.max(max, Model.kelvinAt(s, { latitude: lat, longitude: lon }, t, false))
+      out.push(max)
+    }
+    // Tromso in May, Start an hour after sunset: on then, not at solar
+    // midnight; two hours after a night shorter than that: no night.
+    const loc = { latitude: 69.65, longitude: 18.96 }
+    for (const [off, day] of [[-60, 15], [-120, 16]]) {
+      const s = Model.normalizeSettings({ mode: "sun", enabled: true, sunsetOffset: off, ramp: false })
+      const sunset = Model.sunTimes(Date.UTC(2026, 4, day, 12), loc.latitude, loc.longitude).sunset
+      let firstOn = null
+      for (let t = Date.UTC(2026, 4, day, 18); t < Date.UTC(2026, 4, day + 1, 6) && firstOn === null; t += 60000)
+        if (Model.scheduleAt(s, loc, t).on) firstOn = t
+      out.push(firstOn === null ? "none" : Math.round((firstOn - sunset) / 60000))
+    }
+    console.log(out.join(","))`
+  const got = execFileSync(process.execPath, ["-e", code], { env: Object.assign({}, process.env, { TZ: "Europe/Oslo" }), encoding: "utf8" }).trim().split(",")
+  assert.deepStrictEqual(got.slice(0, 4), ["3000", "3000", "3000", "3000"])
+  assert.ok(Math.abs(Number(got[4]) - 60) <= 1, "on an hour after sunset, got " + got[4])
+  assert.strictEqual(got[5], "none")
+})
+
 test("custom hours through the autumn clock change: one off, one on (R2-L5)", () => {
   // New York, 1 Nov 2026: 01:00 to 02:00 happens twice. An off time at 01:30
   // came round twice and turned the night back on in between.

@@ -934,6 +934,77 @@ on real inputs: a scan of every latitude and longitude, all year, Start up to
 `off-sets-gamma` (round 1), now equivalent, since R2-L10's "never changed
 full brightness" guard returns first whenever Locus is off.
 
+## Strict review, round 4 (2026-11-26, on 6f00912, overnight)
+
+Fresh reviewers, reports `locus-review4-safety.md` and `locus-review4-fit.md`.
+Safety's own mutants: 1 of 5 new ones killed.
+
+Safety, high:
+- [x] R4-F1. A look that timed out (hyprsunset hung, still running) was read
+      as "down": R3-L2 had fixed gamma only; the screen was still taken as
+      neutral, a failed send as settled, a preview as over. After it, Locus
+      never corrected its own tint: a warm hold ending with Locus off left
+      2700K with the status "Off"; Custom hours ending, switching off (then
+      "Set elsewhere"), a paused app, a preview's end (its tint for good).
+      Fixed: a timed-out look changes nothing and launches nothing; the next
+      look that answers decides. Tested: a hold ending, switching off, and a
+      preview's end, each across a hang.
+
+Safety, medium:
+- [x] R4-F2. A shell restart at night at or below 1000K read Locus's own deep
+      red as "Set elsewhere to 0K" (a 1000 reading mapped to `applyTarget`,
+      still 0 at a start; the first look compared raw Kelvin, never "near"
+      below 1000). Fixed: mapped only once something was applied; the first
+      look compares as hyprsunset reports (`hyprsunsetKelvin`). Tested at 800K
+      and 1000K. (A brief blink remains: the start-up shader clear takes
+      deep red off before the first look puts it back.)
+- [x] R4-F3. The teardown sent without looking, and the reload's first look
+      took any neutral reading in the next minute for that cleanup: an outside
+      4000K or "off" set just before a reload was replaced by the night.
+      Fixed: the teardown looks first (only the tint Locus last sent is
+      cleared or given back), and leaves a marker (`locus-cleared`, the stamp
+      in `Registry.clearedAt`) only when it cleared; a neutral reading counts
+      as the cleanup only with that marker. Tested with 4000K and with "off".
+- [x] R4-F8. `warm-shader.sh` had no `pipefail`: a failed `hyprctl getoption`
+      read as "not Locus's shader", exit 0, deep red left on. Fixed:
+      `pipefail`, and a failed run taking the deep red off is retried at the
+      next checks (up to 5) instead of waiting for the step to change. Tested
+      with the stand-in's read failing.
+
+Safety, low:
+- [x] R4-F4. Start after sunset in the far north: a neutral gap at the polar
+      night's noon every day, and near the midnight sun the night turned on at
+      solar midnight. Fixed: no offset in the polar night; before sunrise,
+      the previous evening's start is checked (a start after sunrise skips
+      the night). Node test (Tromso, Longyearbyen; Tromso in May).
+- [x] R4-F5. Removal during a preview over an outside tint gave that tint back
+      over a newer change seen during the preview. Fixed (not under a hold,
+      and only over the preview itself). Tested.
+- [ ] R4-F6. A shell crash during a preview over an outside tint loses that
+      tint (the next start clears the stranded preview to Locus's level). Not
+      changed: the note would need the outside tint too, for a crash inside a
+      10 s window; the result is Locus's own level, not a wrong tint.
+- [x] R4-F7. `hours 9pm 7am` and `schedule Custom` reset the saved values to
+      the defaults (the patch went through `normalizeSettings`). Fixed: both
+      validate and answer `invalid`. Tested.
+- [ ] Nits not changed: turning fullscreen pausing on with a fullscreen app
+      already in front waits for the next focus event; a false "changed on
+      disk unseen" log line after quick saves; `Registry.dimLeft` set false
+      even when the teardown's gamma command fails.
+- [x] Tests: hangs now last past a change (a look times out at it); reloads
+      come before a look; a restart at deep red; polar Start after sunset;
+      the shader read failing. The reviewer's surviving mutants now have
+      checks: "6000K and up is off" right after a send, the re-dim after a
+      `hyprsunset.conf` switch, a preview ending while hyprsunset is down,
+      the gamma easing with the switch fade.
+- [x] Round 3's own mutation re-run (46 mutants) found two of its checks a
+      step short: `R3-first-look-no-own-level` (with the `ownTarget === 0`
+      clause gone, a missing first-look level shows only when an outside
+      change is undone after a start: now checked) and
+      `R3-teardown-keeps-note` (the reload-after-removal check ran at night,
+      where the outside 4000K isn't between the preview and Locus's level:
+      now also checked in the day).
+
 ## Log
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the
   handoff (`ba52be5`): 144 node tests, 171 service checks green; 179 mutants,

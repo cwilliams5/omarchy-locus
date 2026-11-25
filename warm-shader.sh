@@ -7,6 +7,9 @@
 # main() is renamed and run first, then the warmth goes on top. A config reload
 # drops the shader, and Locus runs this again on Hyprland's configreloaded event.
 set -u
+# A failed hyprctl inside a pipe must fail the pipe: without this, a failed
+# read looked like "no shader of Locus's" and the deep red stayed (R4-F8).
+set -o pipefail
 
 step=${1:-0}
 [[ $step =~ ^([0-9]|10)$ ]] || { echo "STEP must be 0 to 10" >&2; exit 2; }
