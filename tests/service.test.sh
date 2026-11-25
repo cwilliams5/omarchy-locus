@@ -124,6 +124,7 @@ import QtQuick
 import Quickshell
 import qs.Commons
 import "file://$dir/repo" as L
+import "file://$dir/repo/Model.js" as M
 ShellRoot {
   // In a Loader, so a test can remove the service and add it back (teardown).
   Loader { id: svcLoader; sourceComponent: Component { L.Service {} } }
@@ -262,6 +263,26 @@ ShellRoot {
     function addPanel2(): string { panel2.active = true; return "ok" }
     // A panel property set from JSON (editingLocation...).
     function pokePanel(name: string, json: string): string { panelLoader.item[name] = JSON.parse(json); return "ok" }
+    // Daylight saving in the shell's own JavaScript engine (QV4 builds local
+    // times differently from node at clock changes: R6-F4). New York's clock.
+    function dstSpring(): string {
+      var s = M.normalizeSettings({ mode: "custom", enabled: true, onTime: "02:30", offTime: "03:15", ramp: false })
+      var warm = 0
+      for (var t = new Date(2026, 2, 8, 0, 0).getTime(); t < new Date(2026, 2, 8, 23, 0).getTime(); t += 600000)
+        if (M.scheduleAt(s, null, t).on) warm++
+      return String(warm)
+    }
+    function dstAutumn(): string {
+      var s = M.normalizeSettings({ mode: "custom", onTime: "21:00", offTime: "01:30", ramp: false })
+      var flips = []
+      var last = null
+      for (var t = Date.UTC(2026, 10, 1, 2); t < Date.UTC(2026, 10, 1, 12); t += 60000) {
+        var on = M.scheduleAt(s, null, t).on
+        if (last !== null && on !== last) flips.push(new Date(t).toISOString().slice(11, 16) + (on ? " on" : " off"))
+        last = on
+      }
+      return flips.join(",")
+    }
     // Two checks at once: the second must not start a second look.
     function lookTwice(): string { svc.tick(); svc.tick(); return "ok" }
     // A look, then a preview's send before its answer: the answer (the old
@@ -291,6 +312,9 @@ export PATH="$dir/bin:$PATH"
 # display). The IPC client finds the test shell by display, so this is for the
 # whole script, not only the shell.
 unset WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS QT_QPA_PLATFORMTHEME
+# New York's clock for the whole run: the shell's own JavaScript engine is
+# checked at its clock changes (R6-F4), and the script's times must agree.
+export TZ=America/New_York
 export HYPRLAND_INSTANCE_SIGNATURE=$signature
 # A stand-in Hyprland on the scratch sockets, so Quickshell's own Hyprland
 # integration (events, the active window, refreshToplevels) runs for real.
@@ -1165,6 +1189,30 @@ echo 6500 > "$state/sunset"; qs_look; sleep 0.6; until1=$(st .untilText)
 ctl hours "$(hm '-2 hours')" "$(hm '+3 hours')" >/dev/null; sleep 0.6
 check "turned off elsewhere, then the hours changed: the until time follows" "$([ "$(st .untilText)" != "$until1" ] && [ -n "$until1" ] && echo follows || echo "$until1 -> $(st .untilText)"),$(st .externalHold)" "follows,true"
 ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Strict review round 6.
+# Daylight saving in the shell's own engine, not only in node (R6-F4).
+check "the spring gap in the shell's own engine: the night is the part that exists (R5-F5, R6-F4)" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest dstSpring 2>/dev/null)" "2"
+check "the autumn repeat in the shell's own engine: off once, at the first 01:30 (R2-L5, R6-F4)" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest dstAutumn 2>/dev/null)" "05:30 off"
+# Switched off during a long hang: timed-out looks don't use up the re-send
+# tries; once hyprsunset answers, off, not "set elsewhere" (R6-F1).
+ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+touch "$state/nostart" "$state/hang"; ctl off >/dev/null; sleep 7; t poke applyAttempts 29; qs_look; sleep 6.5; rm -f "$state/hang"; qs_look
+check "switched off during a long hang: once it answers, off, not set elsewhere (R6-F1)" "$(await sun 6500 15),$(st .externalHold),$(st .statusLine)" "6500,false,Off"
+hung_cleanup; sleep 2.5
+# A graceful restart during a preview over a tint set elsewhere (Locus off):
+# that tint is given back and stays, the note no longer claiming the
+# preview (R6-F2).
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+t poke previewMilliseconds 10000; ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; sleep 2.5
+restart_qs_graceful; qs_look; sleep 2; qs_look; sleep 1
+check "a graceful restart during a preview over 4000K set elsewhere: 4000K given back and left (R6-F2)" "$(await sun 4000 5),$(st .externalHold)" "4000,true"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# A user action before the first look after a reload is that look's
+# bookkeeping too: the cleanup marker is used up (R6-F3).
+ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+t unload; sleep 0.3; t load; for _ in $(seq 1 20); do [ "$(st .loaded)" = true ] && break; sleep 0.05; done; ctl off >/dev/null; sleep 2.5; t poke previewMilliseconds 3000
+check "a switch before the first look after a reload: the cleanup marker is used up (R6-F3)" "$(awk '{ print $1 }' "$dir/run/locus-cleared")" "0"
+await sun 6500 5 >/dev/null; sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 

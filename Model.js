@@ -281,7 +281,8 @@ function cleanAppName(value) {
   if (typeof value !== "string") return null
   var name = value.trim()
   if (name.length === 0 || name.length > APP_NAME_MAX) return null
-  return /^[A-Za-z0-9][A-Za-z0-9._+ -]*\*?$/.test(name) && name !== "*" ? name : null
+  // (Starting with a letter or digit also rules out a bare "*".)
+  return /^[A-Za-z0-9][A-Za-z0-9._+ -]*\*?$/.test(name) ? name : null
 }
 
 // The apps list, from an array or a comma-separated string: cleaned, without
@@ -731,22 +732,47 @@ function fadeLengths(settings, location, nowMs) {
 }
 
 function localAt(nowMs, dayOffset, minutes) {
+  // The date: noon of the wanted day, which clock changes never touch.
   var now = new Date(nowMs)
-  var at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset,
-    Math.floor(minutes / 60), minutes % 60)
-  if (at.getHours() * 60 + at.getMinutes() === minutes) return at.getTime()
-  // A time the clock skips (spring forward): JavaScript moves it a gap's
-  // length later, which put Custom hours starting in the gap after their own
-  // end, warm for a whole day (R5-F5). Use the moment the clock jumps.
-  var t = at.getTime()
-  for (var i = 0; i < 240; i++) {
-    var before = new Date(t - MINUTE_MS)
-    var after = new Date(t)
-    var step = (after.getHours() * 60 + after.getMinutes() - before.getHours() * 60 - before.getMinutes() + 1440) % 1440
-    if (step !== 1) return t
-    t -= MINUTE_MS
+  var noon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, 12)
+  var y = noon.getFullYear(), m = noon.getMonth(), d = noon.getDate()
+  var h = Math.floor(minutes / 60), min = minutes % 60
+  var wall = Date.UTC(y, m, d, h, min)
+  // Only instant -> local time is used: building an instant from a local
+  // time at a clock change is where JavaScript engines disagree (the shell's
+  // QV4 moves a skipped time back and picks the second of a repeated one;
+  // node the opposite, so node-only tests passed for code the shell ran
+  // differently: R6-F4). Each offset in force around the day gives a
+  // candidate; the earliest that really shows the wanted time is the first
+  // occurrence (R2-L5).
+  var offsets = []
+  var probes = [wall - 43200000, wall - 10800000, wall, wall + 10800000, wall + 43200000]
+  for (var i = 0; i < probes.length; i++) {
+    var offset = new Date(probes[i]).getTimezoneOffset()
+    if (offsets.indexOf(offset) === -1) offsets.push(offset)
   }
-  return at.getTime()
+  var best = null
+  var candidates = []
+  for (var j = 0; j < offsets.length; j++) {
+    var t = wall + offsets[j] * MINUTE_MS
+    candidates.push(t)
+    var shown = new Date(t)
+    if (shown.getFullYear() === y && shown.getMonth() === m && shown.getDate() === d
+        && shown.getHours() === h && shown.getMinutes() === min && (best === null || t < best)) best = t
+  }
+  if (best !== null) return best
+  // A time the clock skips (spring forward): the moment the clock jumps,
+  // between the candidates (R5-F5: Custom hours starting in the gap were
+  // warm a whole day).
+  var lo = Math.min.apply(null, candidates)
+  var hi = Math.max.apply(null, candidates)
+  var after = new Date(hi).getTimezoneOffset()
+  while (hi - lo > MINUTE_MS) {
+    var mid = lo + Math.floor((hi - lo) / 2 / MINUTE_MS) * MINUTE_MS
+    if (new Date(mid).getTimezoneOffset() === after) hi = mid
+    else lo = mid
+  }
+  return hi
 }
 
 // When Sun mode turns on, on the day of `sun`: sunsetOffset minutes before

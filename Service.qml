@@ -51,9 +51,12 @@ Item {
     var look = 't=$(timeout 1 hyprctl hyprsunset temperature) && [ -n "$1" ] && [ "$t" = "$1" ] || exit 0; '
     if (previewing && previewOutside !== null && !externalHold) {
       // Not Locus's tint any more: the next instance mustn't take it (or
-      // anything between it and the preview's value) for its own (R3-M1).
+      // anything between it and the preview's value) for its own (R3-M1);
+      // the note on disk too, for the next shell after a graceful quit
+      // (R6-F2: it still held the preview's value).
       Registry.lastApplied = 0
-      Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2"', "sh", shown, String(previewOutside)])
+      Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" && { [ -z "$3" ] || printf "0 0\\n" > "$3"; }',
+        "sh", shown, String(previewOutside), appliedFile.path])
     } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {
       var stamp = Date.now()
       Registry.clearedAt = stamp
@@ -287,6 +290,11 @@ Item {
   property bool applyOutside: false
   property bool applySettled: true
   property int applyAttempts: 0
+  // Looks that timed out in a row (a hung hyprsunset). They count toward the
+  // 1 s pace's 30-try limit but not toward re-sending a failed change, which
+  // must still happen once hyprsunset answers (R6-F1: counted as tries, a
+  // long hang stopped the re-send and Locus took its own old tint for a hand).
+  property int timedOutLooks: 0
   property int queuedTarget: 0
   // A look, a send or a gamma change in flight (see sunsetRequest).
   property bool probeBusy: false
@@ -557,6 +565,11 @@ Item {
     // (Its save's own check can't step the screen before the fade below
     // starts: step() runs only from a look's answer, which comes later.)
     if (!updateSettings(patch)) return false
+    // Before the first look, this is the first look's bookkeeping (it sets
+    // lastPlanOn below, so step()'s first-look branch won't run): the cleanup
+    // marker used up (R6-F3: a later restart took "turned off elsewhere" for
+    // a cleanup).
+    if (lastPlanOn === null) consumeCleanup()
     previewTimer.stop()
     previewing = false
     previewOutside = null
@@ -1187,7 +1200,7 @@ Item {
     var due = Model.nextDueAt(settings, location, now, profiles.minutes)
     var wait = due === null ? Model.CHECK_MS : due - now + 250
     wait = Math.min(wait, panelOpen ? 5000 : Model.CHECK_MS)
-    if (!applySettled && applyAttempts < 30) wait = 1000
+    if (!applySettled && applyAttempts + timedOutLooks < 30) wait = 1000
     checkTimer.interval = Math.max(1000, Math.round(wait))
     checkTimer.restart()
     nextCheckAt = now + checkTimer.interval
@@ -1338,11 +1351,12 @@ Item {
     // send that failed, a preview's end). Read as "down", it once left
     // Locus's tint on for good with the status saying "Off" (R4-F1), and
     // forgot its dimming (R3-L2).
+    if (!(reported === null && trimmed === "" && !sunsetDown)) timedOutLooks = 0
     if (reported === null && trimmed === "" && !sunsetDown) {
-      // It counts as a try for a send still waiting to settle, so a long
-      // hang falls back to the usual pace after 30 (R5-F4: a look a second
-      // and a hyprctl every 5 s, for as long as it hung).
-      if (!applySettled) applyAttempts++
+      // Counted for the 1 s pace, so a long hang falls back to the usual
+      // pace after 30 (R5-F4: a look a second and a hyprctl every 5 s, for
+      // as long as it hung); not as a re-send try (R6-F1).
+      timedOutLooks++
       return
     }
 

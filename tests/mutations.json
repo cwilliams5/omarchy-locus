@@ -1823,27 +1823,11 @@
     "from": "round4"
   },
   {
-    "name": "r4f-star-alone-allowed",
-    "file": "Model.js",
-    "find": " && name !== \"*\" ? name : null",
-    "replace": " ? name : null",
-    "why": "a bare * would pause for every app",
-    "from": "review4-fit"
-  },
-  {
     "name": "r4f-panel-fade-length-next-night",
     "file": "Model.js",
     "find": "var start = schedule.on ? scheduleStart(settings, location, nowMs) : schedule.next",
     "replace": "var start = schedule.next",
     "why": "the panel's twilight warm-up length is the next night's, during the night",
-    "from": "review4-fit"
-  },
-  {
-    "name": "r4f-refresh-undebounced",
-    "file": "Service.qml",
-    "find": "onOmarchyReadsOnChanged: nightLightRefresh.restart()",
-    "replace": "onOmarchyReadsOnChanged: Quickshell.execDetached([\"omarchy-shell\", \"-q\", \"nightlight\", \"refresh\"])",
-    "why": "Omarchy's indicator told on every flip, not once it settles",
     "from": "review4-fit"
   },
   {
@@ -1945,7 +1929,7 @@
   {
     "name": "R5-hang-pace-forever",
     "file": "Service.qml",
-    "find": "      if (!applySettled) applyAttempts++\n",
+    "find": "      timedOutLooks++\n",
     "replace": "",
     "why": "a hang after a send keeps a look a second for as long as it lasts (R5-F4)",
     "from": "round5"
@@ -1953,8 +1937,8 @@
   {
     "name": "R5-spring-gap-whole-day",
     "file": "Model.js",
-    "find": "  if (at.getHours() * 60 + at.getMinutes() === minutes) return at.getTime()\n",
-    "replace": "  return at.getTime()\n",
+    "find": "    else lo = mid\n  }\n  return hi\n",
+    "replace": "    else lo = mid\n  }\n  return Math.max.apply(null, candidates)\n",
     "why": "Custom hours starting in the spring-forward gap stay warm a whole day (R5-F5)",
     "from": "round5"
   },
@@ -2045,5 +2029,37 @@
     "replace": "",
     "why": "an update at night from a version with no note: its cleanup is taken for turned off elsewhere (R5-FF1)",
     "from": "round5"
+  },
+  {
+    "name": "R6-hang-uses-resend-tries",
+    "file": "Service.qml",
+    "find": "      timedOutLooks++\n      return",
+    "replace": "      if (!applySettled) applyAttempts++\n      return",
+    "why": "timed-out looks use up the re-send tries: after a long hang Locus takes its own old tint for a hand (R6-F1)",
+    "from": "round6"
+  },
+  {
+    "name": "R6-giveback-keeps-note",
+    "file": "Service.qml",
+    "find": " && { [ -z \"$3\" ] || printf \"0 0\\\\n\" > \"$3\"; }',",
+    "replace": "',",
+    "why": "a graceful restart during a preview over an outside tint: the note still claims the preview, and the next shell clears that tint (R6-F2)",
+    "from": "round6"
+  },
+  {
+    "name": "R6-switch-before-look-keeps-marker",
+    "file": "Service.qml",
+    "find": "    if (lastPlanOn === null) consumeCleanup()\n",
+    "replace": "",
+    "why": "a user action before the first look leaves the cleanup marker for a later restart to misread (R6-F3)",
+    "from": "round6"
+  },
+  {
+    "name": "R6-localat-engine-dependent",
+    "file": "Model.js",
+    "find": "  if (best !== null) return best\n",
+    "replace": "  return new Date(y, m, d, h, min).getTime()\n",
+    "why": "local times built the engine's way: QV4 and node disagree at clock changes (R6-F4)",
+    "from": "round6"
   }
 ]

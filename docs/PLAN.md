@@ -1126,6 +1126,47 @@ Fit (no critical or high; its own mutants: 7 of 17 killed, 8 real gaps):
       `Model.shownTemperature` used only by tests, English command-line
       replies.
 
+## Strict review, round 6 (2026-11-26, on r5-fixes c00bdf4, morning)
+
+A confirmation round on round 5's new code. Reports `locus-review6-safety.md`
+and `locus-review6-fit.md`.
+
+Safety (no high; security, crashes, pace, processes, the shader script and
+the settings files held):
+- [x] R6-F1 (medium, my R5-F4 regression): timed-out looks counted as tries
+      also stopped the re-send of a failed change after about 30 (3 minutes of
+      a hang); switched off during such a hang, the screen stayed at 2700K
+      with "Set elsewhere to 2700K". Fixed: a separate count
+      (`timedOutLooks`) for the 1 s pace; re-sends keep their own. Tested
+      (one timed-out look at 29 tries, then hyprsunset answers: off).
+- [x] R6-F2 (low): a graceful restart during a preview over an outside tint:
+      the teardown gave the tint back but left the note on disk claiming the
+      preview, so the next shell cleared the tint (Locus off too). Fixed: the
+      give-back writes the note "0 0" too. Tested.
+- [x] R6-F3 (low): a user action before the first look (`switchTo` sets
+      `lastPlanOn`) skipped its bookkeeping: the marker stayed for a later
+      restart to misread. Fixed: `switchTo` uses it up then. Tested.
+- [x] R6-F4 (low, but it hollowed out two fixes): the shell's JavaScript
+      engine (QV4) builds local times differently from node at clock
+      changes (a skipped time moved back, the second of a repeated time), so
+      R5-F5 did nothing in the shell and R2-L5's autumn fix landed an hour
+      late; every daylight-saving test ran only in node. Fixed: `localAt`
+      only converts instants to local time (the direction both engines
+      agree on), choosing the first occurrence and the jump's moment itself.
+      The service test now runs on New York's clock and checks both changes
+      inside the shell.
+- [x] Round 4's full mutation run (46, on 0eca22a): 42 killed. Survivors:
+      `R4-first-look-raw-kelvin` (now checked with no note),
+      `R4-teardown-stale-outside` (equivalent, dropped in round 5),
+      `r4f-star-alone-allowed` (equivalent: the pattern's leading letter or
+      digit already refuses a bare `*`; the redundant check removed) and
+      `r4f-refresh-undebounced` (a cost guard: in the harness the send lands
+      long before the refresh command runs, so it isn't observable without a
+      fragile timing check; dropped).
+- [ ] Nits not changed: a failed `identity` after switching off isn't retried;
+      R5-FF1 brings the night back once over "turned off elsewhere" when
+      updating from 2.0.0 (by design: the old cleanup can't be told apart).
+
 ## Log
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the
   handoff (`ba52be5`): 144 node tests, 171 service checks green; 179 mutants,

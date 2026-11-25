@@ -113,8 +113,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      its `locus-cleared` marker, R4-F3), neutral while Locus wants neutral, or at
      night a `hyprsunset.conf` profile's value. Judging by the 6000K line
      once took Locus's own early warm-up for "turned off elsewhere" and lost
-     the night (R2-H2). The note means Locus's own tint only: a tint given
-     back after a preview isn't noted, and the note is cleared (0) whenever
+     the night (R2-H2). The note means Locus's own tint or its preview, never
+     another's: a tint given back after a preview isn't noted (and the
+     teardown's give-back writes the note as 0 on disk too, R6-F2), and the note is cleared (0) whenever
      an outside hold starts (`forgetApplied`), or a restart cleared that
      tint, Locus off too (R3-M1). The first look also sets `ownTarget` to
      Locus's level, or a fresh instance dropped "turned off elsewhere" at
@@ -491,7 +492,9 @@ Quickshell 0.3.2.
     any command but the expected ones ran, over the whole run (`reset_calls`
     keeps what each count-check clears). No display, session bus or GTK theme
     reaches it (unset for the whole script: the IPC client finds the test
-    shell by display).
+    shell by display). It runs on New York's clock (`TZ`), and checks both
+    daylight-saving changes inside the shell's own engine (QV4 builds local
+    times differently from node, R6-F4).
   - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 9 hours
     for all of them; a run that hits the 25-minute limit is TIMEOUT, undecided)
     plants each entry of `tests/mutations.json` (the fixes, and the reviews'
