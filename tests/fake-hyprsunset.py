@@ -6,7 +6,9 @@ a reply without a newline, and the connection left for the client to close.
 Its temperature and gamma live in files in STATE_DIR (`sunset`, `gamma`), so
 the test and the stand-in hyprctl read and change the same values. Every
 request is appended to `requests.txt`. While a file named `hang` exists it
-accepts requests and never answers, like a hung hyprsunset.
+accepts requests and never answers, like a hung hyprsunset; while `close`
+exists it reads a request and closes the connection without answering, like
+a hyprsunset exiting mid-request.
 
 Usage: python3 -I fake-hyprsunset.py SOCKET STATE_DIR
 """
@@ -60,6 +62,8 @@ def handle(conn):
             log.write(data + "\n")
         if os.path.exists(os.path.join(state, "hang")):
             time.sleep(30)
+            return
+        if os.path.exists(os.path.join(state, "close")):
             return
         conn.sendall(answer(data.split()).encode())
         # Left open, as hyprsunset does: the client closes it.

@@ -641,3 +641,73 @@ overwrites", "Omarchy's Night Light... a hold until its next scheduled
 change", `preview` "for 10 seconds", "Off, it leaves the screen alone",
 "What it changes"; CLAUDE.md rules 2, 6, 13, the socket-watch fact, "a test
 enforces" (text field), the "Not covered by a test" list.
+
+## Strict review, round 2 (2026-11-24, on 726b907)
+
+Fresh reviewers, reports `locus-review2-safety.md` and `locus-review2-fit.md`
+(kept outside the repo with their harnesses and mutant lists). Their own
+mutants: safety 3 of 13 killed, fit 7 of 24 (service and panel side 1 of 12).
+Verified by the author: R2-H1 reproduced (a test Quickshell segfaulted),
+R2-M1's start order read in hyprsunset 0.4.0's source (`main.cpp:97`, the
+profile applied in `init()` before the socket opens), the rest by reading
+the cited code.
+
+High:
+- [ ] R2-H1. hyprsunset closing a connection before it answers (exiting
+      mid-request) segfaults Quickshell, which is the whole Omarchy shell:
+      `Socket.onError` closed the socket inside its own error signal. Even
+      with Locus off.
+- [ ] R2-H2. A shell restart or plugin reload in the first minutes of a
+      warm-up (or with a preview stranded by a crash) loses the night: the
+      first look judged by the 6000K line and took Locus's own barely warm
+      tint for "turned off elsewhere". (Round 1's R1-M2 fix introduced it.)
+
+Medium:
+- [ ] R2-M1. hyprsunset started while a `hyprsunset.conf` temperature profile
+      is current reports the profile's value, not 6000K: taken for a hand,
+      no night tint.
+- [ ] R2-M2. The midnight sun with Start before sunset still tints daily.
+- [ ] R2-M3. The panel's slider and presets clear a tint set elsewhere (even
+      with Locus off): R1-L3 was fixed only for the IPC preview.
+- [ ] R2-M4. The temperature slider (Omarchy's PanelSlider) swallows the
+      panel's scrolling and steps 100K per touchpad event, sideways too:
+      R1-M6 fixed the rows only.
+
+Low:
+- [ ] R2-L1. A failed send makes Locus call its own previous value a hand.
+- [ ] R2-L2. A preview's end overwrites a change made during the preview.
+- [ ] R2-L3. Removal leaves a tint: a preview over an outside tint, or
+      Locus's own 6000-6490K; the teardown's hyprctl has no timeout.
+- [ ] R2-L4. An outside hold is never re-evaluated: stale "Turned off
+      elsewhere" (and End hold while Locus is off) after the reading returns.
+- [ ] R2-L5. Custom hours in the repeated hour of an autumn DST change turn
+      the night back on and run both commands twice.
+- [ ] R2-L6. A state key typed into locus.json is dropped silently and the
+      tracked file rewritten at load.
+- [ ] R2-L7. Omarchy's Night Light indicator is refreshed at the warm-up's
+      start (still 6500K), so it shows off all night (R1-L14's second door).
+- [ ] R2-L8. Updates run the old code until a shell restart (Quickshell
+      0.3.2 has no `Qt.clearComponentCache`); nothing tells updaters. The
+      omarchy-plugin skill's platform.md says the opposite.
+- [ ] R2-L9. Any plugin's add, remove or update blinks the tint off at night
+      (teardown can't tell reload from removal): state it.
+- [ ] R2-L10. Every start or reload sends gamma 100 over another tool's
+      dimming.
+- [ ] R2-L11. A 4 Hz service lookup forever when there is no service.
+- [ ] R2-L12. Up/Down are taken and ignored by the panel.
+- [ ] R2-L13. `warm-shader.sh` trusts `hyprctl eval`'s exit status.
+- [ ] R2-L14. Nits: a failed shader run retried on every sync; the slider's
+      save landing after the panel closed; network place names not through
+      displayName; a backward clock jump stretching the switch fade;
+      `frontAppListed` ignoring wildcards; claims (off "doesn't touch",
+      processes, detection retry, stale timings, how to put the icon back,
+      the NightLight items list, the deep-red shader's GPU cost).
+
+Tests (false confidence):
+- [ ] R2-T1. The fake hyprsunset starts only at 6000K and never closes a
+      connection early; the post-send hand test is built by hand; reloads
+      and restarts start from rest only; `await` steps never fail; fade
+      checks accept any movement; the outside-tint preview test uses the IPC
+      only; seams bypass the fullscreen wiring, the configreloaded wiring
+      and the panel's open counting; Indicator.qml is never loaded.
+- [ ] R2-T2. Add both reviewers' surviving mutants.
