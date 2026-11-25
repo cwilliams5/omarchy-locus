@@ -231,12 +231,13 @@ the mode. The mouse wheel over the slider steps 100K a notch.
 ### On, off and holds
 
 The switch at the top of the panel turns Locus on or off. On, it follows the
-mode. Off, it leaves the screen alone until you turn it on again, through
-restarts too: it doesn't change hyprsunset at all (it still looks once a
-minute while hyprsunset runs, to keep its status right), so Omarchy's toggle
-and your own `hyprsunset.conf` work as if Locus weren't there. A tint set
-elsewhere stays when you switch Locus off (as when you remove it); **End
-hold** clears it. The icon shows the arc without its point. The line under the
+mode. Switching it off clears the screen, a tint set elsewhere (Omarchy's
+toggle, say) included; removing Locus leaves such a tint alone. From then on
+it leaves the screen alone until you turn it on again, through restarts too:
+it doesn't change hyprsunset at all (it still looks once a minute while
+hyprsunset runs, to keep its status right), so Omarchy's toggle and your own
+`hyprsunset.conf` work as if Locus weren't there. The icon shows the arc
+without its point. The line under the
 title says what happens next: "Warm until 6:30 AM", "Warms at 4:47 PM",
 "Warm", or "Off".
 
@@ -332,8 +333,12 @@ until 6:42 PM", or "Turned off elsewhere until 6:30 AM"), and **Back to
 schedule** hands the screen back to Locus at once. The same goes for any
 other change Locus didn't make, such as a `hyprctl hyprsunset` command, and
 it holds through a shell restart or plugin update, a paused app coming and
-going, and a preview from the slider, a preset or the command line (which ends
-back at the other tint; a change made during the preview is kept). Omarchy's
+going, and a preview (`preview` on the command line, or the slider and presets
+while Locus is off), which ends back at the other tint; a change made during
+the preview is kept. While Locus is on, its slider, presets and `set` take over
+instead: the other tint ends and Locus's own level follows (in the day, after
+the usual 10-second preview). Switching
+Locus off clears it too. Omarchy's
 Night Light icon only reads hyprsunset when it starts and after its own
 toggle, so Locus tells it to look again once the tint crosses 6000K, the line
 Omarchy reads as on; at night that icon then shows as on, and pressing it

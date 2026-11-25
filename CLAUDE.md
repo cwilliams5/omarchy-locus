@@ -97,10 +97,12 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    let a fade step overwrite a change made elsewhere (Omarchy's toggle)
    before Locus had seen it. A reading Locus didn't cause is `externalHold`,
    left alone until the plan's next on/off flip (`plan.on`, not a paused app
-   coming and going), Back to schedule, Locus being switched on, or the
-   screen coming back to Locus's own level (`ownTarget`: never "what Locus
-   last sent", which is the outside tint itself after a preview gives it
-   back). That holds through:
+   coming and going), Back to schedule, Locus being switched on or off, its
+   slider or presets used while it's on, or the screen coming back to
+   Locus's own level (`ownTarget`: never "what Locus last sent", which is the
+   outside tint itself after a preview gives it back). Locus's own controls
+   taking over is Cody's decision (2026-11-25): rounds 1 and 2 had made them
+   leave the tint, which he found backwards. That holds through:
    - the first look after a start or reload (`isOwnReading`): the screen is
      Locus's own when it's within 8 mireds of what Locus would show now, of
      what it last set (`Registry.lastApplied` for a reload, the
@@ -110,7 +112,8 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      value. Judging by the 6000K line once took Locus's own early warm-up
      for "turned off elsewhere" and lost the night (R2-H2);
    - a preview (over an outside tint it ends back at it, `previewOutside`; a
-     change made during it is kept), from the slider and presets too;
+     change made during it is kept): the command line's `preview`, and the
+     slider and presets while Locus is off;
    - the moment right after a send (a different reading is a hand, unless
      it's a profile's value or the send itself failed, `applyFailed`).
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
@@ -222,8 +225,10 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
 - **Locus off is hands off** (R1-M7): while it's off with no hold of its own
   and no preview (`Service.inCharge`), Locus sends hyprsunset nothing: no
   putting back after a `hyprsunset.conf` switch or a freshly started
-  hyprsunset, no gamma it didn't set. Switching off leaves a tint set
-  elsewhere, as removal does (R1-L10). While on, Locus does override the
+  hyprsunset, no gamma it didn't set. Switching off is an explicit act and
+  clears the screen, a tint set elsewhere included (Cody, 2026-11-25; R1-L10
+  had made it leave that tint). Removal is not an act about the tint, so it
+  leaves another tool's tint alone. While on, Locus does override the
   user's own `hyprsunset.conf` profiles (README, Known limits).
 - **Omarchy's own Night Light** stays as it is; Locus never edits
   `shell.json` (README: how to take it out of the indicators by hand). Its
@@ -280,7 +285,7 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   `externalHold`: left alone until the plan's next on/off change
   (`plan.until`), shown as "Set elsewhere" / "Turned off elsewhere" (6000K
   and up reads as off, as Omarchy's toggle reads it), and ended at once by
-  Back to schedule.
+  Back to schedule, Locus's switch, or its slider or presets while it's on.
 - Pausing is bindings, not polling: `ToplevelManager.activeToplevel` for the
   app's class, `Hyprland.activeToplevel.lastIpcObject.fullscreen` for real
   fullscreen, refreshed on Hyprland's `fullscreen`/`activewindowv2`/
@@ -417,7 +422,7 @@ Quickshell 0.3.2.
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (166 checks, about 5.5 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 180 checks, 6 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
@@ -436,7 +441,7 @@ Quickshell 0.3.2.
     and closed (two of them for two monitors), the indicator is loaded, and
     a shell restart is a real `kill -9` and relaunch. It fails if any
     command but the expected ones ran.
-  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about an hour)
+  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 3 hours)
     plants each entry of `tests/mutations.json` (the fixes, and the reviews'
     own one-line breaks to the core: `from` says which) on a scratch copy and
     expects a test to fail; plain `node tests/mutate.js` runs only the node
@@ -509,11 +514,13 @@ while hyprsunset isn't running).
   and reply is public: show Cody the exact text first.
 
 **2026-11-25: two strict-review rounds done on `release-2.0.1`** (findings,
-fixes and tests in `docs/PLAN.md`), and Cody's controls decision agreed but
-not built (`docs/PLAN.md`, "Controls"): Locus's slider and presets take over
-while Locus is on, its off switch clears an outside tint, removal and the
-command-line preview leave it. Next: build that, the mutation re-runs, round
-3, a live test, then release.
+fixes and tests in `docs/PLAN.md`), and Cody's controls decision built
+(`docs/PLAN.md`, "Controls"): Locus's slider and presets take over while
+Locus is on, its off switch clears an outside tint, removal and the
+command-line preview leave it. Then, overnight 2026-11-25/26 (Cody's go):
+strict review rounds 3 and on until a round is clean, each round's findings
+in `docs/PLAN.md`. Not done overnight, by Cody's word: the live test. Then
+release.
 
 **Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
 off main: `omarchy plugin update` ships main to every user). Since the tag:

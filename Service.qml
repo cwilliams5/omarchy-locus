@@ -482,12 +482,12 @@ Item {
     return settings.enabled || settings.override !== null || previewing
   }
 
-  // Locus on or off. Either way any hold ends, and the screen fades to match,
-  // except that off leaves a tint set elsewhere alone, as removing Locus does
-  // (End hold clears it).
+  // Locus on or off. Either way any hold ends, a tint set elsewhere included,
+  // and the screen fades to match: off is the night light off, an explicit act
+  // (Cody, 2026-11-25). Removing Locus is not, and leaves that tint alone.
   function setEnabled(on) {
     if (!settingsLoaded) return
-    switchTo(Model.enablePatch(on), !on && externalHold)
+    switchTo(Model.enablePatch(on))
   }
 
   // A hold from the panel or the command line: "off" or "on" for some minutes,
@@ -500,7 +500,7 @@ Item {
   }
 
   // Saves a change to Locus on/off or a hold, then fades to where it leaves the screen.
-  function switchTo(patch, leaveOutside) {
+  function switchTo(patch) {
     if (!settingsLoaded) return false
     // Read the files first, so a problem found now refuses the switch before
     // anything on screen changes.
@@ -521,7 +521,6 @@ Item {
     // Also covers a switch that already matched the plan, like after the menu's toggle.
     var level = currentLevel()
     lastLevel = level
-    if (leaveOutside) return true
     externalHold = false
     fadeTo(level)
     return true
@@ -548,7 +547,9 @@ Item {
       previewing = true
       previewTimer.restart()
     }
-    apply(clamped, "preview")
+    // What the schedule shows anyway is Locus's own level (ownTarget), so an
+    // outside hold later ends when the screen comes back to it (R2-L4).
+    apply(clamped, previewing ? "preview" : "")
   }
 
   // The temperature showing now: the bedtime one once bedtime has come. In Movie
@@ -561,8 +562,13 @@ Item {
       endPreview()
       return
     }
-    // Not a takeover: over a tint set elsewhere this is a preview that ends
-    // back at it, slider and presets alike (they used to clear it, Locus off too).
+    // Locus on: the slider and presets take over (Cody, 2026-11-25), so a tint
+    // set elsewhere ends and Locus's own level follows the preview. Locus off:
+    // over such a tint this is a preview that ends back at it.
+    if (locusOn) {
+      externalHold = false
+      previewOutside = null
+    }
     preview(clamped)
   }
 

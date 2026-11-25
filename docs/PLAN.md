@@ -21,10 +21,14 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
-- **2026-11-24: 2.0.1 in progress on branch `release-2.0.1`** (see "Release
-  2.0.1" and "Strict review, round 1" at the end). Round 1's findings are
-  fixed and tested; next: the mutation check clean, strict review round 2,
-  a live re-check, then release notes and the merge (Cody approves).
+- **2026-11-25: 2.0.1 in progress on branch `release-2.0.1`, local only**
+  (see "Release 2.0.1", the strict review rounds and "Controls" at the end).
+  Rounds 1 and 2 are fixed and tested, and Cody's controls decision is
+  built. Overnight 2026-11-25/26 (Cody's go): strict review round 3, then
+  more rounds until one is clean, each recorded below. Then, with Cody: a
+  live test (it restarts the shell; not done overnight), release notes he
+  approves, the merge and the Plugin verification request. His installed
+  copy is still main `25ff262`, which has R2-H1 (the shell crash).
 - **2026-11-22: released and listed on the marketplace** (#15493,
   approved-and-verified at 25ff262). Every phase is done (B8 and phase C
   skipped by Cody's decision); v2.0.0 is public; fixes since the tag are
@@ -738,30 +742,44 @@ Tests (false confidence):
 - [x] R2-T2. Add both reviewers' surviving mutants.
       Fixed: 180 mutants (both round 2 reviewers' and one or more per fix).
 
-## Controls: Locus's own controls take over (Cody, 2026-11-25; not built yet)
+## Controls: Locus's own controls take over (Cody, 2026-11-25; built the same day)
 
 Rounds 1 and 2 made Locus's controls leave a tint set elsewhere alone (R1-L10:
 switching off left it, to match removal; R2-M3: the slider and presets became
 previews that end back at it). That direction was the author's choice, not the
 reviewers'; Cody finds it backwards. Agreed instead:
 
-- [ ] **Slider and presets while Locus is on: take over.** Locus's temperature
+- [x] **Slider and presets while Locus is on: take over.** Locus's temperature
       applies, and "Set elsewhere" ends (`setTemperature` ends the outside hold
       when `locusOn`).
-- [ ] **Slider and presets while Locus is off:** a 10 s preview that ends back
+- [x] **Slider and presets while Locus is off:** a 10 s preview that ends back
       at the outside tint (today's behaviour).
-- [ ] **Locus's off switch clears everything,** an outside tint included
+- [x] **Locus's off switch clears everything,** an outside tint included
       (`setEnabled(false)` stops passing `leaveOutside`): off means the night
       light off, an explicit act.
-- [ ] **Removing Locus:** unchanged, it leaves another tool's tint alone (no
+- [x] **Removing Locus:** unchanged, it leaves another tool's tint alone (no
       act about the tint).
-- [ ] **Command-line `preview`:** unchanged, a preview that ends back at the
+- [x] **Command-line `preview`:** unchanged, a preview that ends back at the
       outside tint.
-- [ ] Tests: split the R2-M3 slider check into on (takes over) and off (ends
+- [x] Tests: split the R2-M3 slider check into on (takes over) and off (ends
       back); flip the R1-L10 check (off clears to 6500K). Re-aim the mutants
       `slider-clears-outside` and `switch-off-clears-outside`. Docs: README
       ("On, off and holds", "Omarchy's Night Light"), CLAUDE.md rule 1 and
       "Omarchy plugin design".
+- [x] Built: `setTemperature` ends the outside hold when `locusOn`;
+      `setEnabled` no longer leaves it (`switchTo`'s `leaveOutside` is gone).
+      The command line's `set` and `preset` and the indicator's wheel go
+      through `setTemperature`, so they take over too. Found on the way: a
+      slider change to what the schedule already shows wasn't recorded as
+      Locus's own level (`ownTarget`), so a later outside hold that came back
+      to it never ended (R2-L4's rule); fixed, tested at night. Mutants
+      `switch-off-leaves-outside`, `slider-leaves-outside-when-on`,
+      `slider-clears-outside-when-off`, `preview-own-level-not-own` (the
+      first three replace the two whose meaning inverted).
+- [x] `R2-wakes-early` (Cody chose a test over accepting it, 2026-11-25): a
+      service check that the next look after a due moment (a hold's end) is
+      scheduled just after it, within a second, never before; the hold then
+      ends on time.
 
 ## Log
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the

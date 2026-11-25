@@ -887,12 +887,12 @@
     "from": "round1"
   },
   {
-    "name": "switch-off-clears-outside",
+    "name": "switch-off-leaves-outside",
     "file": "Service.qml",
-    "find": "    switchTo(Model.enablePatch(on), !on && externalHold)",
-    "replace": "    switchTo(Model.enablePatch(on), false)",
-    "why": "switching off clears an outside tint, unlike removal (R1-L10)",
-    "from": "round1"
+    "find": "    lastLevel = level\n    externalHold = false\n    fadeTo(level)",
+    "replace": "    lastLevel = level\n    if (patch.enabled === false && externalHold) return true\n    externalHold = false\n    fadeTo(level)",
+    "why": "switching Locus off leaves a tint set elsewhere (2.0.1's round 1-2 behaviour; Cody wants off to clear it)",
+    "from": "controls"
   },
   {
     "name": "omarchy-indicator-stale",
@@ -1271,12 +1271,20 @@
     "from": "round2"
   },
   {
-    "name": "slider-clears-outside",
+    "name": "slider-leaves-outside-when-on",
     "file": "Service.qml",
-    "find": "    // back at it, slider and presets alike (they used to clear it, Locus off too).\n    preview(clamped)",
-    "replace": "    // back at it, slider and presets alike (they used to clear it, Locus off too).\n    externalHold = false\n    previewOutside = null\n    preview(clamped)",
-    "why": "the slider and presets clear an outside tint (R2-M3)",
-    "from": "round2"
+    "find": "    if (locusOn) {\n      externalHold = false\n      previewOutside = null\n    }\n",
+    "replace": "",
+    "why": "Locus on, the slider and presets only preview over a tint set elsewhere instead of taking over",
+    "from": "controls"
+  },
+  {
+    "name": "slider-clears-outside-when-off",
+    "file": "Service.qml",
+    "find": "    if (locusOn) {\n      externalHold = false",
+    "replace": "    if (true) {\n      externalHold = false",
+    "why": "Locus off, the slider and presets clear a tint set elsewhere (R2-M3)",
+    "from": "controls"
   },
   {
     "name": "slider-wheel-per-event",
@@ -1413,5 +1421,13 @@
     "replace": "    if (false) saveSlider()",
     "why": "a slider save lands after the panel closed",
     "from": "round2"
+  },
+  {
+    "name": "preview-own-level-not-own",
+    "file": "Service.qml",
+    "find": "    apply(clamped, previewing ? \"preview\" : \"\")",
+    "replace": "    apply(clamped, \"preview\")",
+    "why": "a slider change to what the schedule shows isn't Locus's own level: an outside hold back at it never ends",
+    "from": "controls"
   }
 ]

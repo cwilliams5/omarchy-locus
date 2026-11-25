@@ -231,6 +231,18 @@ ShellRoot {
       svc.settings = s
       return "ok"
     }
+    // An Off hold of Locus's own ending ms from now (nothing on screen
+    // changes in the day), then a look: how long after the hold's end Locus
+    // will look next, in ms. Rule 2: once per due moment, just after it.
+    function lookAfterDue(ms: int): string {
+      var s = {}
+      for (var key in svc.settings) s[key] = svc.settings[key]
+      var until = Date.now() + ms
+      s.override = { on: false, until: until }
+      svc.settings = s
+      svc.tick()
+      return String(svc.nextCheckAt - until)
+    }
     // Remove the service (its teardown runs) and add it back, as a plugin reload does.
     function unload(): string { svcLoader.active = false; return "ok" }
     // (Omarchy rebuilds the widget too on a reload; here the panel stays, so
@@ -590,6 +602,12 @@ ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/d
 check "the on and off commands each ran once, on their edges" "$(tr '\n' ' ' < "$dir/edges.txt" 2>/dev/null)" "on off "
 ctl oncommand "" >/dev/null; ctl offcommand "" >/dev/null
 
+# Rule 2's cost: Locus sleeps until something is due and wakes just after it,
+# not just before (two looks for every fade step and edge, R2-wakes-early).
+sleep 2.5; gap=$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest lookAfterDue 4000 2>/dev/null)
+check "the next look comes just after a due moment, not before it (rule 2)" "$([ "${gap:-x}" -ge 1 ] 2>/dev/null && [ "$gap" -le 1000 ] && echo after || echo "$gap")" "after"
+check "...and the hold ends then" "$(await 'st .holding' false 6)" "false"
+
 # Omarchy's toggle starting hyprsunset in the day (Locus on, wanting neutral):
 # it starts at 6000K, then sets 4000K. Locus waits instead of clearing it (R1-L2).
 stop_sunset; qs_look; sleep 0.5; before=$(requests)
@@ -597,8 +615,10 @@ start_sunset 6000; sleep 0.4; echo 4000 > "$state/sunset"; sleep 3
 check "Omarchy's toggle starting hyprsunset: its 4000K stays (R1-L2)" "$(sun),$(st .externalHold)" "4000,true"
 check "...Locus sent nothing over it" "$(since "$before" | grep -c -E '^temperature [0-9]|^identity')" "0"
 check "...and says when it takes over" "$(st '.statusLine | test("^Set elsewhere to 4000K until ")')" "true"
-ctl off >/dev/null; sleep 2.5
-check "switching Locus off leaves a tint set elsewhere, as removal does (R1-L10)" "$(sun)" "4000"
+ctl off >/dev/null
+check "switching Locus off clears a tint set elsewhere too: the night light off (controls)" "$(await sun 6500 5)" "6500"
+sleep 2.5
+check "...no hold left, plain Off" "$(st .externalHold),$(st .statusLine),$(st .resumeShown)" "false,Off,false"
 stop_sunset; qs_look; sleep 0.5; before=$(requests); start_sunset 6000; sleep 3
 check "Locus off: a hyprsunset someone else starts is left alone (R1-M7)" "$(sun),$(since "$before" | grep -c -E '^temperature [0-9]|^identity|^gamma [0-9]')" "6000,0"
 ctl on >/dev/null
@@ -612,17 +632,32 @@ ctl resume >/dev/null; await sun 6500 4 >/dev/null; sleep 2.5
 # nothing holds the screen any more (R2-L4).
 echo 4000 > "$state/sunset"; qs_look; sleep 0.5; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 check "a change made elsewhere, then undone: no stale hold (R2-L4)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")'),$(st .resumeShown)" "false,false,false"
-# The panel's slider over a tint set elsewhere: a preview that ends back at
-# it (the slider and presets used to clear it, R2-M3).
+# The panel's slider over a tint set elsewhere. Locus on: Locus takes over
+# (Cody, 2026-11-25); in the day that's a preview, then Locus's own neutral.
 echo 4000 > "$state/sunset"; qs_look; sleep 0.5
 ctl preview 2500 >/dev/null; sleep 0.2; t slide 2500; sleep 0.8
-check "a slider drag over a tint set elsewhere shows" "$(sun)" "2500"
-check "...and ends back at it, still left alone (R2-M3)" "$(await sun 4000 5),$(st .externalHold)" "4000,true"
-ctl off >/dev/null; sleep 0.5; ctl preview 2400 >/dev/null; sleep 0.2; t slide 2400; sleep 0.8
-check "...with Locus off too" "$(await sun 4000 5),$(st .externalHold)" "4000,true"
+check "a slider drag over a tint set elsewhere, Locus on: it shows, and the outside hold is over" "$(sun),$(st .externalHold)" "2500,false"
+check "...then Locus's own level, not that tint (controls)" "$(await sun 6500 5),$(st .externalHold),$(st '.statusLine | test("elsewhere")')" "6500,false,false"
+# Locus off: a preview that ends back at the tint set elsewhere (R2-M3).
+ctl off >/dev/null; await sun 6500 4 >/dev/null; sleep 2.5; echo 4000 > "$state/sunset"; qs_look; sleep 0.5
+ctl preview 2400 >/dev/null; sleep 0.2; t slide 2400; sleep 0.8
+check "...Locus off: it shows, then ends back at that tint, still left alone (R2-M3)" "$(sun),$(await sun 4000 5),$(st .externalHold)" "2400,4000,true"
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 check "Locus off, the outside change undone: plain Off, no End hold (R2-L4)" "$(st .statusLine),$(st .resumeShown)" "Off,false"
 ctl on >/dev/null; await sun 6500 4 >/dev/null; sleep 2.5; ctl set 2700 >/dev/null; sleep 3.5
+# At night, Locus on: the slider over a tint set elsewhere takes over for
+# good, and its level is Locus's own (the outside tint going back to it ends
+# a later hold).
+ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
+echo 4000 > "$state/sunset"; qs_look; sleep 0.5
+ctl preview 2500 >/dev/null; sleep 0.2; t slide 2500; sleep 0.8
+check "at night, the slider over a tint set elsewhere takes over: its level, no hold, no preview (controls)" "$(sun),$(st .externalHold),$(st .previewing)" "2500,false,false"
+sleep 3.5
+check "...still so after a preview's length" "$(sun),$(st .externalHold)" "2500,false"
+echo 4000 > "$state/sunset"; qs_look; sleep 0.5; echo 2500 > "$state/sunset"; qs_look; sleep 0.6
+check "...set elsewhere again, then back at the slider's level: the hold ends (R2-L4)" "$(st .externalHold)" "false"
+ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5
+ctl set 2700 >/dev/null; sleep 3.5
 # A slider release just before the panel closes: saved with the close, and its
 # preview ends with it (it used to start after, with no panel open).
 t realpanel 1 true; t slide 2400; t realpanel 1 false; sleep 0.8
