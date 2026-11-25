@@ -448,13 +448,13 @@ Quickshell 0.3.2.
 
 ## Working on it
 
-- Tests: `tests/run` before every commit (about 6 minutes, nothing on
+- Tests: `tests/run` before every commit (about 9 minutes, nothing on
   screen, nothing written outside temp folders):
   - `node tests/model.test.js`, in New York, Los Angeles and UTC (the
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 180 checks, 6 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 240 checks, 9 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
@@ -478,7 +478,8 @@ Quickshell 0.3.2.
     keeps what each count-check clears). No display, session bus or GTK theme
     reaches it (unset for the whole script: the IPC client finds the test
     shell by display).
-  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 3 hours)
+  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 9 hours
+    for all of them; a run that hits the 25-minute limit is TIMEOUT, undecided)
     plants each entry of `tests/mutations.json` (the fixes, and the reviews'
     own one-line breaks to the core: `from` says which) on a scratch copy and
     expects a test to fail; plain `node tests/mutate.js` runs only the node

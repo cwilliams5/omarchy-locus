@@ -46,7 +46,8 @@ function run(command, commandArgs, dir) {
     let out = ""
     child.stdout.on("data", (data) => { out += data })
     child.stderr.on("data", (data) => { out += data })
-    const timer = setTimeout(() => child.kill("SIGTERM"), 600000)
+    // The service test runs about 9 minutes alone, longer beside other runs.
+    const timer = setTimeout(() => child.kill("SIGTERM"), 1500000)
     child.on("close", (status) => { clearTimeout(timer); resolve({ status, out }) })
   })
 }
@@ -64,6 +65,9 @@ async function runSuite(dir) {
       const match = line.match(/^(?:FAIL|not ok -) (.*)/)
       if (match) failures.push(match[1].trim())
     }
+    // Stopped by the time limit with nothing failed yet: undecided, never
+    // counted as a kill (a slow run would otherwise "catch" any mutant).
+    if (result.status === null && failures.length === 0) return { passed: false, timedOut: true, failures: [commandArgs.join(" ") + " ran out of time"] }
     if (result.status !== 0 && failures.length === 0) failures.push(commandArgs.join(" ") + " exited " + result.status)
     if (failures.length > 0) break
   }
@@ -80,6 +84,7 @@ async function judge(mutant) {
     fs.writeFileSync(file, text.replace(mutant.find, mutant.replace))
     const result = await runSuite(dir)
     if (result.passed) return { mutant, line: "SURVIVED " + mutant.name + " (" + mutant.why + ")", survived: true }
+    if (result.timedOut) return { mutant, line: "TIMEOUT  " + mutant.name + ": undecided, run it again", survived: true }
     return { mutant, line: "killed   " + mutant.name + "  <- " + result.failures[0] + (result.failures.length > 1 ? " (+" + (result.failures.length - 1) + ")" : ""), survived: false }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

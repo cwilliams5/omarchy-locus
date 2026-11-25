@@ -745,7 +745,7 @@ check "...once it can, it starts and warms" "$(await sun 2700 6)" "2700"
 
 # Off till morning, then something else sets 4000K: Locus takes over at the
 # next real flip, tomorrow evening, not when the hold ends at sunrise (R1-L6).
-ctl morning >/dev/null; await sun 6500 4 >/dev/null
+ctl morning >/dev/null; await sun 6500 4 >/dev/null; sleep 2.5
 echo 4000 > "$state/sunset"; qs_look; sleep 0.6
 check "under Off till morning, set elsewhere: Locus takes over tomorrow evening (R1-L6)" "$(st '(.elsewhereUntil - now * 1000) > 72000000'),$(st '. as $s | $s.statusLine | endswith(" " + $s.untilText)')" "true,true"
 ctl resume >/dev/null; await sun 2700 5 >/dev/null
