@@ -134,6 +134,21 @@ test("Start after sunset in the far north: no gap in the polar night, no start a
   assert.strictEqual(got[5], "none")
 })
 
+test("a bare * is never a pause entry (it would pause for every app, so never tint)", () => {
+  assert.strictEqual(Model.cleanAppName("*"), null)
+  assert.strictEqual(Model.cleanAppName("steam_app_*"), "steam_app_*")
+})
+
+test("during the night, the panel's twilight warm-up is tonight's: dusk minus tonight's start", () => {
+  const place = { latitude: 40.71, longitude: -74.01 }
+  const s = Model.normalizeSettings({ mode: "sun", enabled: true, twilight: true })
+  const t = new Date(2026, 10, 25, 23, 0).getTime()
+  const start = Model.scheduleStart(s, place, t)
+  const dusk = Model.twilightTimes(start - 12 * 3600000, place.latitude, place.longitude).dusk
+  assert.ok(Model.scheduleAt(s, place, t).on, "it's night at 23:00")
+  assert.strictEqual(Model.fadeLengths(s, place, t).inMs, dusk - start)
+})
+
 test("custom hours through the autumn clock change: one off, one on (R2-L5)", () => {
   // New York, 1 Nov 2026: 01:00 to 02:00 happens twice. An off time at 01:30
   // came round twice and turned the night back on in between.

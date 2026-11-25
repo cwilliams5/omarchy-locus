@@ -165,7 +165,7 @@ ShellRoot {
       var p = panelLoader.item
       var line = find(p, "settingsProblem")
       var resume = find(p, "resumeButton")
-      if (!svc) return JSON.stringify({ service: false })
+      if (!svc) return JSON.stringify({ service: false, indicatorTooltip: indicatorLoader.item ? indicatorLoader.item.activeTooltipText : "" })
       return JSON.stringify({
         service: true, loaded: svc.settingsLoaded, problem: svc.settingsProblem, previewing: svc.previewing,
         temperature: svc.temperature, twilight: svc.twilight, holding: svc.holding, externalHold: svc.externalHold,
@@ -177,7 +177,11 @@ ShellRoot {
         panelReady: !!p && p.serviceReady, lineShown: !!line && line.visible, lineText: line ? line.text : "missing",
         statusLine: p ? p.statusText() : "", resumeShown: !!resume && resume.visible,
         elsewhereUntil: svc.elsewhereUntil, sunsetRequests: svc.sunsetRequests, untilText: p && svc.elsewhereUntil ? p.clockText(svc.elsewhereUntil) : "",
-        openPanels: svc.openPanels, sliderShows: p ? p.kelvinFor(find(p, "temperatureSlider").liveValue) : 0
+        openPanels: svc.openPanels, sliderShows: p ? p.kelvinFor(find(p, "temperatureSlider").liveValue) : 0,
+        indicatorActive: indicatorLoader.item ? indicatorLoader.item.active : null,
+        indicatorTooltip: indicatorLoader.item ? indicatorLoader.item.activeTooltipText : "",
+        dayViewKey: svc.dayViewCache ? svc.dayViewCache.key : "", graceLeft: svc.profileGraceUntil - Date.now(),
+        editingLocation: p ? p.editingLocation : null
       })
     }
     // A wheel event on a panel row, through the row's own wheel().
@@ -255,6 +259,8 @@ ShellRoot {
     // The second monitor's panel taken away (a monitor unplugged, a bar rebuilt) and back.
     function dropPanel2(): string { panel2.active = false; return "ok" }
     function addPanel2(): string { panel2.active = true; return "ok" }
+    // A panel property set from JSON (editingLocation...).
+    function pokePanel(name: string, json: string): string { panelLoader.item[name] = JSON.parse(json); return "ok" }
     // Two checks at once: the second must not start a second look.
     function lookTwice(): string { svc.tick(); svc.tick(); return "ok" }
     // A look, then a preview's send before its answer: the answer (the old
@@ -319,6 +325,9 @@ start_sunset() { echo "${1:-6000}" > "$state/sunset"; echo 100 > "$state/gamma";
 stop_sunset() { [ -f "$state/server.pid" ] && kill "$(cat "$state/server.pid")" 2>/dev/null; rm -f "$state/server.pid"; echo 0 > "$state/sunset"; sleep 0.3; }
 hm() { date -d "$1" +%H:%M; }
 # A crash and a fresh shell: Quickshell killed outright (no teardown), then started again.
+# The shell quit gracefully, as `omarchy restart shell` does (quickshell
+# kill): the teardown runs, unlike a crash.
+restart_qs_graceful() { XDG_RUNTIME_DIR="$dir/run" qs kill -p "$dir/cfg" --any-display >/dev/null 2>&1; wait "$qs_pid" 2>/dev/null; sleep 0.5; launch_qs; for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = true ] && break; sleep 0.25; done; sleep 1; t poke previewMilliseconds 3000; }
 restart_qs() { kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; sleep 0.5; launch_qs; for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = true ] && break; sleep 0.25; done; sleep 1; t poke previewMilliseconds 3000; }
 # The window in front as Hyprland reports it: a class and its fullscreen bits.
 hypr_front() {
@@ -399,7 +408,8 @@ check "Locus on at night: warm at the saved temperature" "$(await sun 2700 5)" "
 sleep 2.5; t poke previewMilliseconds 3000
 echo 2710 > "$state/sunset"; qs_look; sleep 0.5; sent=$(requests); ctl resume >/dev/null; sleep 2.6
 check "a two-second fade between close values sends each value once, not every 100 ms" "$(( $(since "$sent" | grep -c -E '^temperature 27[01]0$') <= 2 ))" "1"
-check "Omarchy's Night Light indicator is told to look again, once (R1-L14)" "$(( $(await "echo \$(( \$(refreshes) - $before ))" 1 5) ))" "1"
+sleep 3
+check "Omarchy's Night Light indicator is told to look again, once (R1-L14)" "$(( $(refreshes) - before ))" "1"
 check "the next look is never more than a minute away (rule 2)" "$(st '.nextCheckSeconds <= 60')" "true"
 before=$(requests); qs_look; qs_look; qs_look; sleep 0.5
 check "at rest, looks only (rule 1: nothing sent without a change)" "$(since "$before" | grep -c -v '^temperature$')" "0"
@@ -932,7 +942,7 @@ ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2
 printf '#version 300 es\nprecision highp float;\nin vec2 v_texcoord;\nuniform sampler2D tex;\nlayout(location = 0) out vec4 fragColor;\nvoid main() { fragColor = texture(tex, v_texcoord); }\n' > "$dir/mine.frag"
 printf '%s' "$dir/mine.frag" > "$state/shader"; ctl set 800 >/dev/null
 frag=$(for _ in $(seq 1 25); do f=$(cat "$state/shader"); case $f in *"/locus/warm-"*) echo "$f"; break ;; esac; sleep 0.2; done)
-check "deep red over a user's shader: theirs runs first, then the warmth on its own output" "$(grep -c 'locusBase();' "$frag" 2>/dev/null),$(grep -c 'fragColor.gb \*=' "$frag" 2>/dev/null),$(grep -c gl_FragColor "$frag" 2>/dev/null)" "1,1,0"
+check "deep red over a user's shader: theirs runs first, then the warmth on its own output" "$(grep -cE '^[[:space:]]*locusBase\(\);' "$frag" 2>/dev/null),$(grep -c 'fragColor.gb \*=' "$frag" 2>/dev/null),$(grep -c gl_FragColor "$frag" 2>/dev/null)" "1,1,0"
 ctl set 2700 >/dev/null
 check "...and theirs comes back after" "$(await 'cat "$state/shader"' "$dir/mine.frag" 6)" "$dir/mine.frag"
 : > "$state/shader"; sleep 2.5
@@ -1012,6 +1022,9 @@ check "...that tint undone after the reload: the hold ends (R2-L4 after a start:
 ctl on >/dev/null; ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 6 >/dev/null; sleep 2.5
 t poke applySettled false; t poke applyTarget 6500; t probe 6200; sleep 0.5
 check "a reading of 6200K right after Locus sent neutral: no hold (both off)" "$(st .externalHold)" "false"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6; t poke applyTarget 6500; t probe 6490; sleep 0.5
+check "...nor a reading of 6490K once settled at neutral" "$(st .externalHold)" "false"
+check "the indicator in the day, Locus on: not lit" "$(st .indicatorActive)" "false"
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 # In the day, removed during a preview over a tint set elsewhere: that tint
 # comes back, and the reloaded Locus leaves it (it lies between the preview's
@@ -1034,6 +1047,49 @@ printf 'profile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm '-2 minutes')" 
 before=$(requests); echo 4000 > "$state/sunset"; echo 100 > "$state/gamma"; t poke lastLookAt "$(( $(date +%s%3N) - 200000 ))"; qs_look
 check "a hyprsunset.conf switch at night while dimmed: the night and the dimming put back" "$(await sun 2700 5),$(await gam 80 5)" "2700,80"
 rm -f "$home/.config/hypr/hyprsunset.conf"; sleep 2.5
+# Strict review round 4, fit.
+# `omarchy restart shell` quits the shell gracefully, so the teardown runs and
+# clears the night; the next shell must take that neutral screen for the
+# cleanup, not "turned off elsewhere" (R4-FF1). Its marker is on disk.
+ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+restart_qs_graceful; qs_look; sleep 2; qs_look; sleep 1
+check "omarchy restart shell (a graceful quit) at night: the night comes back (R4-FF1)" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
+sleep 2.5
+# ...and when the night was turned off elsewhere, it stays off.
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+restart_qs_graceful; qs_look; sleep 2; qs_look; sleep 1
+check "...turned off elsewhere, then a graceful restart: still off, held" "$(sun),$(st .externalHold)" "6500,true"
+ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Removed at night, added back seconds later: it carries on (R4-FF2); and
+# removal tells Omarchy's Night Light icon to look again (R4-FF3).
+before=$(grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt"); t unload; sleep 1.5
+check "removed at night: Omarchy's Night Light icon told to look again, at neutral (R4-FF3)" "$(grep '^omarchy-shell -q nightlight refresh' "$dir/calls.txt" | tail -n +$((before + 1)) | tail -1 | sed 's/.*@//')" "6500"
+check "...the indicator, with no service: no right-click offer (R4-FF4)" "$(st '.indicatorTooltip | test("Right-click")')" "false"
+sleep 2; t load; t poke previewMilliseconds 3000; sleep 2; qs_look
+check "...added back seconds later: the night comes back (R4-FF2)" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
+sleep 2.5
+# A graceful restart right after a reload, before the new instance looked:
+# the reload's cleanup is still the one on screen (R4-FF2).
+t unload; sleep 0.3; t load; restart_qs_graceful; qs_look; sleep 2; qs_look; sleep 1
+check "a graceful restart right after a reload: the night comes back (R4-FF2)" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
+sleep 2.5
+# The panel's 24-hour view isn't worked out while it's closed.
+key=$(st .dayViewKey); ctl bedtimetemp 2300 >/dev/null; sleep 0.5
+check "a settings change with the panel closed: the 24-hour view isn't worked out" "$([ "$(st .dayViewKey)" = "$key" ] && echo idle || echo recomputed)" "idle"
+ctl bedtimetemp 2700 >/dev/null
+# The location field goes away with the panel.
+t realpanel 1 true; t pokePanel editingLocation true; t realpanel 1 false; sleep 0.3
+check "the panel closed while editing the place: the text field goes too" "$(st .editingLocation)" "false"
+# Fullscreen pausing on: title changes cost no Hyprland requests (only
+# focus, fullscreen and close events refresh).
+ctl pausefullscreen on >/dev/null; sleep 0.3; hb=$(wc -l < "$state/hyprland-requests.txt" 2>/dev/null || echo 0)
+for _ in 1 2 3; do echo "windowtitlev2>>abc,new title" >> "$state/events"; sleep 0.2; done
+check "fullscreen pausing on: title changes ask Hyprland nothing" "$(( $(wc -l < "$state/hyprland-requests.txt" 2>/dev/null || echo 0) - hb ))" "0"
+# A hyprsunset.conf switch's grace lasts two minutes, not longer.
+printf 'profile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm '-2 minutes')" > "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
+t poke profileGraceUntil 0; t poke lastLookAt "$(( $(date +%s%3N) - 200000 ))"; qs_look; sleep 0.6
+check "a profile switch's grace: two minutes" "$(st '.graceLeft > 100000 and .graceLeft <= 120000')" "true"
+rm -f "$home/.config/hypr/hyprsunset.conf"; await sun 2700 5 >/dev/null; sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 

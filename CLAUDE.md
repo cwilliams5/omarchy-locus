@@ -439,8 +439,12 @@ Quickshell 0.3.2.
 - Touching a plugin file in the installed copy makes the shell reload that
   plugin in place ("Local plugin changed, reloading"): the service's
   `Component.onDestruction` runs (gamma goes back to 100%), then a new one
-  starts. `omarchy restart shell` kills the process instead, so teardown code
-  doesn't run there.
+  starts. **`omarchy restart shell` runs the teardown too:** it stops the
+  shell with `quickshell kill`, a graceful quit (`omarchy-restart-shell`),
+  so the tint comes off and the next shell must recognize that cleanup: the
+  `locus-cleared` marker is on disk for that reason (R4-FF1: the next shell
+  took the neutral screen for "turned off elsewhere" all night). Only a
+  crash or `kill -9` skips the teardown.
 - `omarchy plugin update` fetches `origin HEAD` and only fast-forwards: a
   commit made inside the installed copy blocks updates.
 - `omarchy plugin add` and `update` sometimes print "omarchy-shell is not
@@ -493,8 +497,11 @@ Quickshell 0.3.2.
     stub panel never needs to scroll), the panel and indicator's service
     lookup backing off, a backward clock jump ending a switch fade, and
     Locus's own two-second switch fade overwriting a change made during it
-    (by design), and the socket watch's fallback `reload()` while hyprsunset
-    is down (the watch itself fires first).
+    (by design), the socket watch's fallback `reload()` while hyprsunset
+    is down (the watch itself fires first), the hidden icon's one pixel and
+    visibility on the indicators route (no bar entry settings in the
+    harness), the IP lookup's 3-hour pace (the stand-in never answers) and
+    the 24-hour strip's minute timer.
 - `omarchy plugin validate .` checks the manifest.
 - To try a branch live: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus fetch <working copy> <branch>`,
   check out `FETCH_HEAD`, `omarchy restart shell`. **The restart is not

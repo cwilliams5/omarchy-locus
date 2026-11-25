@@ -198,10 +198,12 @@ tint survived a suspend and resume.
   that file, looks just after each of its switch times, and puts the tint
   back within seconds (a minute if hyprsunset switches late, as it can after
   a sleep). To avoid the blink, remove the profile from the file.
-- **Installing, removing or updating any shell plugin blinks the tint off at
-  night for a second or two:** Omarchy reloads every plugin's service then,
-  and Locus can't tell that from being removed, so it takes its tint off and
-  puts it back.
+- **Installing, removing or updating any shell plugin, and restarting the
+  shell, blinks the tint off at night:** Omarchy reloads every plugin's
+  service then (or quits the whole shell), and Locus can't tell that from
+  being removed, so it takes its tint off and puts it back once it's running
+  again: about two seconds for a plugin, as long as the shell takes to start
+  for a restart.
 - **While Locus is on, it overrides your own `hyprsunset.conf` profiles:** a
   profile's switch is put back to Locus's schedule within seconds. Switch
   Locus off to schedule with `hyprsunset.conf` instead; off, Locus leaves it

@@ -997,6 +997,54 @@ Safety, low:
       checks: "6000K and up is off" right after a send, the re-dim after a
       `hyprsunset.conf` switch, a preview ending while hyprsunset is down,
       the gamma easing with the switch fade.
+Fit (`locus-review4-fit.md`; its own mutants: 17 of 30 killed; the
+marketplace's security baseline, run offline, passed):
+- [x] R4-FF1 (high, release blocker): `omarchy restart shell` quits the shell
+      gracefully (`quickshell kill`), so the teardown runs and clears the
+      night; the next shell found a neutral screen and, with the cleanup's
+      mark only in `Registry.js` (gone with the process), took it for
+      "turned off elsewhere" all night (in Always mode, for good). New in
+      2.0.1. Reproduced by the author with a graceful kill. Fixed: the
+      `locus-cleared` marker on disk is the cleanup's record, valid across
+      processes, used once by the next first look (no time limit; only a
+      cleanup that really cleared writes it). CLAUDE.md's "restart kills the
+      process, no teardown" corrected. Tested with a graceful restart (night
+      back; turned off elsewhere stays off).
+- [x] R4-FF2 (medium): the same through two more doors: Locus re-added more
+      than 60 s after removal at night stayed neutral, and a restart within
+      1.5 s of a plugin reload too. Fixed by R4-FF1 (no time window; the
+      reload's marker waits for a first look). Tested both.
+- [x] R4-FF3 (low): removal never told Omarchy's Night Light icon to look
+      again (it stayed lit). The teardown refreshes it after clearing a
+      tint Omarchy reads as on. Tested.
+- [x] R4-FF4 (low): with no service (Locus disabled under the indicators
+      route) the tooltip offered "Right-click to turn on", which did nothing.
+      No offer without a service. Tested.
+- [x] Claims: "kills the process" (above), the README's "blinks ... for a
+      second or two" (now: plugin changes and shell restarts, as long as the
+      shell takes to start), CLAUDE.md's counts. A misplaced comment block
+      above `noteText()` moved.
+- [ ] Nits not changed: a redundant indicator refresh after Omarchy's own
+      toggle; `chmod 600` on `locus.json` at every start (cheap, keeps the
+      mode right); much of the panel not reachable by keyboard; hand edits
+      silently cut long lists and commands.
+- [x] Tests: a graceful restart (every restart was `kill -9`); R1-L14's "once"
+      now waits out the settle time and counts; the location field going
+      with the panel (by behaviour, not only the source check); the
+      indicator dark in the day; no 24-hour view worked out while closed;
+      no `j/clients` for title changes with fullscreen pausing on; the
+      profile grace's two minutes; a neutral reading after a neutral send;
+      a bare `*`; tonight's twilight warm-up length. Not added: the hidden
+      icon's one pixel and visibility (the harness has no bar entry
+      settings), the IP lookup's 3-hour pace (the stand-in never answers),
+      and the strip's minute timer (not reachable from the harness): noted
+      as not covered.
+- [x] mutate.js: a run that hits the time limit (now 25 minutes) is TIMEOUT,
+      not a kill; R1-L6's check waits out the switch fade (it flaked under
+      load).
+- [x] Round 3's mutation run: 43 of 46; the third survivor,
+      `F-base-shader-not-run`, passed because the check matched a commented
+      `// locusBase();`: anchored.
 - [x] Round 3's own mutation re-run (46 mutants) found two of its checks a
       step short: `R3-first-look-no-own-level` (with the `ownTarget === 0`
       clause gone, a missing first-look level shows only when an outside

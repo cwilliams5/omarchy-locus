@@ -57,8 +57,11 @@ Item {
     } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {
       var stamp = Date.now()
       Registry.clearedAt = stamp
+      // Omarchy's Night Light icon only reads hyprsunset when told: tell it,
+      // once the tint it would read as on is gone (R4-FF3: it stayed lit).
+      var refresh = Registry.lastApplied < Model.FRESH_TEMP ? " && omarchy-shell -q nightlight refresh" : ""
       Quickshell.execDetached(["sh", "-c", look + '[ -z "$3" ] || printf "%s\\n" "$2" > "$3"; '
-        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity',
+        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity' + refresh,
         "sh", shown, String(stamp), clearedMarkerPath])
     }
   }
@@ -990,8 +993,8 @@ Item {
     // Just reloaded (an update, a file touched): the old instance's cleanup
     // runs detached. Look only once it has landed, so it can't undo the tint
     // this instance puts back.
-    var sinceCleared = now - Registry.clearedAt
-    if (lastPlanOn === null && sinceCleared >= 0 && sinceCleared < 1500) {
+    var sinceCleared = lastPlanOn === null ? now - Math.max(Registry.clearedAt, cleanupStamp()) : -1
+    if (sinceCleared >= 0 && sinceCleared < 1500) {
       checkTimer.interval = Math.max(100, 1550 - sinceCleared)
       checkTimer.restart()
       return
@@ -1037,20 +1040,35 @@ Item {
     scheduleNext(now)
   }
 
-  // Whether the last teardown's cleanup really cleared the screen: it leaves
-  // the marker only after looking and finding Locus's own tint (R4-F3: a
-  // blind cleanup, then any neutral reading taken for it, replaced the user's
-  // "off" with the night). No runtime folder: as before, trusted.
-  function cleanupDone() {
-    if (clearedMarkerPath === "") return true
-    return readNow(clearedMarkerPath).trim() === String(Registry.clearedAt)
+  // When a teardown last really cleared the screen (ms; 0 for none waiting):
+  // it leaves the marker file only after looking and finding Locus's own tint
+  // (R4-F3: a blind cleanup, then any neutral reading taken for it, replaced
+  // the user's "off" with the night). On disk, not only in Registry: Omarchy's
+  // `restart shell` quits the shell gracefully, so the teardown runs there too,
+  // and the next shell must know its neutral screen is that cleanup (R4-FF1).
+  // The first look uses it once (consumeCleanup). No runtime folder: Registry.
+  function cleanupStamp() {
+    if (clearedMarkerPath === "") return Registry.clearedAt
+    var stamp = parseInt(readNow(clearedMarkerPath).trim(), 10)
+    return stamp > 0 ? stamp : 0
+  }
+
+  function consumeCleanup() {
+    Registry.clearedAt = 0
+    if (clearedMarkerPath !== "" && cleanupStamp() > 0) clearedFile.setText("0\n")
+  }
+
+  FileView {
+    id: clearedFile
+    path: root.clearedMarkerPath
+    printErrors: false
   }
 
   function isOwnReading(reading, level, want) {
     if (reading === null) return true
     // A reload's own cleanup leaves the screen neutral; anything else isn't it
     // (R3-L1: any reading used to pass for a minute).
-    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000 && cleanupDone()) return true
+    if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true
     if (!want && reading >= Model.FRESH_TEMP) return true
     // Compared as hyprsunset reports them: anything below 1000K reads 1000
     // (the deep red is a shader on top), so a level of 800K is "near" 1000
@@ -1096,9 +1114,9 @@ Item {
       var dimLeft = Registry.dimLeft !== null ? Registry.dimLeft : dimLeftNote
       if (dimLeft && gammaSent === null && actualTemp !== null) dimmedByUs = true
       var own = isOwnReading(actualTemp, level, want)
-      // A reload's cleanup is judged once: a second reload within the minute
-      // mustn't take a change made since for it (R3-L1).
-      Registry.clearedAt = 0
+      // A reload's cleanup is judged once: a second reload mustn't take a
+      // change made since for it (R3-L1).
+      consumeCleanup()
       if (own) {
         externalHold = false
         // No fade the first time, or a restart at night would sweep up from nothing.
@@ -1195,12 +1213,6 @@ Item {
     syncShader()
   }
 
-  // What Locus last set, for the first look after a reload (Registry, at
-  // once) or a shell restart ($XDG_RUNTIME_DIR/locus-last, written once the
-  // value has held for 2 s: at most one small tmpfs write per change).
-  // The screen holds a tint set elsewhere: nothing on it is Locus's to claim
-  // at the next start (0 in both notes; a missing note would fall back to the
-  // file's older value). Written at once, not after the usual 2 s.
   // The note's text: the temperature Locus last set (0 for none of its own),
   // then 1 while its own dimming is on screen.
   function noteText() {
@@ -1208,6 +1220,9 @@ Item {
     return String(kelvin || 0) + " " + (dimmedByUs ? "1" : "0") + "\n"
   }
 
+  // The screen holds a tint set elsewhere: nothing on it is Locus's to claim
+  // at the next start (0 in both notes; a missing note would fall back to the
+  // file's older value). Written at once, not after the usual 2 s.
   function forgetApplied() {
     appliedNote.stop()
     if (Registry.lastApplied === 0 && lastAppliedNote === 0) return
@@ -1216,6 +1231,9 @@ Item {
     if (appliedFile.path !== "") appliedFile.setText(noteText())
   }
 
+  // What Locus last set, for the first look after a reload (Registry, at
+  // once) or a shell restart ($XDG_RUNTIME_DIR/locus-last, written once the
+  // value has held for 2 s: at most one small tmpfs write per change).
   function noteApplied(kelvin) {
     Registry.lastApplied = kelvin
     if (appliedFile.path !== "" && String(kelvin) !== String(lastAppliedNote)) appliedNote.restart()

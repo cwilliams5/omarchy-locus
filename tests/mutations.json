@@ -145,8 +145,8 @@
   {
     "name": "S-teardown-tint-gone",
     "file": "Service.qml",
-    "find": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity',",
-    "replace": "        + 'true',",
+    "find": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity' + refresh,",
+    "replace": "        + 'true' + refresh,",
     "why": "removal leaves the tint on",
     "from": "review1-safety"
   },
@@ -777,7 +777,7 @@
   {
     "name": "reload-is-a-hand",
     "file": "Service.qml",
-    "find": "    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000 && cleanupDone()) return true",
+    "find": "    if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true",
     "replace": "    if (false) return true",
     "why": "a reload's own cleanup reads as turned off elsewhere (R1-L19)",
     "from": "round1"
@@ -785,7 +785,7 @@
   {
     "name": "reload-looks-too-soon",
     "file": "Service.qml",
-    "find": "    if (lastPlanOn === null && sinceCleared >= 0 && sinceCleared < 1500) {",
+    "find": "    if (sinceCleared >= 0 && sinceCleared < 1500) {",
     "replace": "    if (false) {",
     "why": "a reload's first look races its old instance's cleanup (R1-L19)",
     "from": "round1"
@@ -1529,15 +1529,15 @@
   {
     "name": "R3-cleanup-any-reading",
     "file": "Service.qml",
-    "find": "    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000 && cleanupDone()) return true",
-    "replace": "    if (Date.now() - Registry.clearedAt < 60000 && cleanupDone()) return true",
+    "find": "    if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true",
+    "replace": "    if (cleanupStamp() > 0) return true",
     "why": "any reading in the minute after a reload's cleanup passes for it (R3-L1)",
     "from": "round3"
   },
   {
     "name": "R3-cleanup-reused",
     "file": "Service.qml",
-    "find": "      Registry.clearedAt = 0\n",
+    "find": "      consumeCleanup()\n",
     "replace": "",
     "why": "a second reload within the minute takes a change made since for the first one's cleanup (R3-L1)",
     "from": "round3"
@@ -1769,8 +1769,8 @@
   {
     "name": "R4-cleanup-unconfirmed",
     "file": "Service.qml",
-    "find": "    return readNow(clearedMarkerPath).trim() === String(Registry.clearedAt)",
-    "replace": "    return true",
+    "find": "    return stamp > 0 ? stamp : 0\n",
+    "replace": "    return 1\n",
     "why": "any neutral screen after a reload is taken for the cleanup, even one the teardown left alone (R4-F3)",
     "from": "round4"
   },
@@ -1828,6 +1828,102 @@
     "find": "      if ([\"sun\", \"custom\", \"always\", \"manual\"].indexOf(mode) === -1) return \"invalid\"\n",
     "replace": "",
     "why": "a typo in the mode resets it to the default (R4-F7)",
+    "from": "round4"
+  },
+  {
+    "name": "r4f-star-alone-allowed",
+    "file": "Model.js",
+    "find": " && name !== \"*\" ? name : null",
+    "replace": " ? name : null",
+    "why": "a bare * would pause for every app",
+    "from": "review4-fit"
+  },
+  {
+    "name": "r4f-panel-fade-length-next-night",
+    "file": "Model.js",
+    "find": "var start = schedule.on ? scheduleStart(settings, location, nowMs) : schedule.next",
+    "replace": "var start = schedule.next",
+    "why": "the panel's twilight warm-up length is the next night's, during the night",
+    "from": "review4-fit"
+  },
+  {
+    "name": "r4f-refresh-undebounced",
+    "file": "Service.qml",
+    "find": "onOmarchyReadsOnChanged: nightLightRefresh.restart()",
+    "replace": "onOmarchyReadsOnChanged: Quickshell.execDetached([\"omarchy-shell\", \"-q\", \"nightlight\", \"refresh\"])",
+    "why": "Omarchy's indicator told on every flip, not once it settles",
+    "from": "review4-fit"
+  },
+  {
+    "name": "r4f-editor-survives-close",
+    "file": "Panel.qml",
+    "find": "    editingLocation = false\n    // A slider change still waiting",
+    "replace": "    // A slider change still waiting",
+    "why": "Qt 6.12: the location TextField stays alive with the panel closed",
+    "from": "review4-fit"
+  },
+  {
+    "name": "r4f-indicator-active-when-on",
+    "file": "Indicator.qml",
+    "find": "active: serviceReady && service.nightOn",
+    "replace": "active: serviceReady && service.locusOn",
+    "why": "the indicator shows warm whenever Locus is on (drifts from the bar icon)",
+    "from": "review4-fit"
+  },
+  {
+    "name": "r4f-day-view-while-closed",
+    "file": "Panel.qml",
+    "find": "if (!root.serviceReady || !root.opened || !visible) return",
+    "replace": "if (!root.serviceReady || !visible) return",
+    "why": "cost: the 24-hour view worked out with the panel closed",
+    "from": "review4-fit"
+  },
+  {
+    "name": "r4f-fullscreen-refresh-every-event",
+    "file": "Service.qml",
+    "find": "if (name === \"fullscreen\" || name === \"activewindowv2\" || name === \"closewindow\") fullscreenRefresh.restart()",
+    "replace": "fullscreenRefresh.restart()",
+    "why": "cost: j/clients after every Hyprland event (title changes) while fullscreen pausing is on",
+    "from": "review4-fit"
+  },
+  {
+    "name": "r4f-profile-grace-20min",
+    "file": "Service.qml",
+    "find": "profileGraceUntil = now + 120000",
+    "replace": "profileGraceUntil = now + 1200000",
+    "why": "a profile's value counts as hyprsunset's clock for 20 minutes, not 2",
+    "from": "review4-fit"
+  },
+  {
+    "name": "r4f-neutral-after-send-is-hand",
+    "file": "Service.qml",
+    "find": "      externalHold = !bothOff\n",
+    "replace": "      externalHold = true\n",
+    "why": "a neutral reading after a neutral send is taken for a hand",
+    "from": "review4-fit"
+  },
+  {
+    "name": "R4-cleanup-in-memory-only",
+    "file": "Service.qml",
+    "find": "    var stamp = parseInt(readNow(clearedMarkerPath).trim(), 10)\n    return stamp > 0 ? stamp : 0\n",
+    "replace": "    return Registry.clearedAt\n",
+    "why": "the cleanup record lives only in memory: after omarchy restart shell (a graceful quit) the night is taken for turned off elsewhere (R4-FF1)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-removal-no-refresh",
+    "file": "Service.qml",
+    "find": "      var refresh = Registry.lastApplied < Model.FRESH_TEMP ? \" && omarchy-shell -q nightlight refresh\" : \"\"",
+    "replace": "      var refresh = \"\"",
+    "why": "removal never tells Omarchy's Night Light icon to look again: it stays lit (R4-FF3)",
+    "from": "round4"
+  },
+  {
+    "name": "R4-tooltip-offers-right-click",
+    "file": "Status.js",
+    "find": "  if (!service) return text\n",
+    "replace": "",
+    "why": "with no service the tooltip offers a right-click that does nothing (R4-FF4)",
     "from": "round4"
   }
 ]

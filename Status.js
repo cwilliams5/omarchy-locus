@@ -31,6 +31,9 @@ function line(service, t, clock) {
 
 function tooltip(service, t, clock, kelvin) {
   var text = line(service, t, clock)
+  // No service (Locus disabled under the indicators route): right-click can't
+  // do anything, so don't offer it (R4-FF4).
+  if (!service) return text
   if (service && service.nightOn && !service.elsewhere) text = t("tooltip.withKelvin").arg(text).arg(kelvin)
   return (service && service.locusOn ? t("tooltip.turnOff") : t("tooltip.turnOn")).arg(text)
 }
