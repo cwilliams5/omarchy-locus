@@ -233,6 +233,10 @@ ShellRoot {
     // Sets a service property from JSON (seams: lastLookAt, applyAttempts...).
     function poke(name: string, json: string): string { svc[name] = JSON.parse(json); return "ok" }
     function probe(text: string): string { svc.handleProbe(text); return "ok" }
+    // A service property as JSON (for a failing check's diagnosis).
+    function val(name: string): string { return JSON.stringify(svc[name]) }
+    // A look that timed out (hyprsunset hung): the empty answer it gives.
+    function timedOutLook(): string { svc.handleProbe(""); return "ok" }
     function panel(open: bool): string { svc.panelOpened(open); return "ok" }
     // A hold that has run out (its end moved into the past).
     function expireHold(): string {
@@ -1204,9 +1208,13 @@ check "the autumn repeat in the shell's own engine: off once, at the first 01:30
 # Switched off during a long hang: timed-out looks don't use up the re-send
 # tries; once hyprsunset answers, off, not "set elsewhere" (R6-F1).
 ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
-# (The switch-off's sends fail one by one first, 5 s each; a look waits for
-# them, so the tries are set once they've drained and a look has timed out.)
-touch "$state/nostart" "$state/hang"; ctl off >/dev/null; sleep 20; t poke applyAttempts 29; sleep 7; rm -f "$state/hang"; qs_look
+# (The switch-off's sends fail one by one first, 5 s each. Then, at 29 tries,
+# one more look times out: given exactly, since real looks only start between
+# sends and their timing is loose.)
+valof() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest val "$1" 2>/dev/null; }
+touch "$state/nostart" "$state/hang"; ctl off >/dev/null; sleep 3; await 'valof applyBusy' false 25 >/dev/null; t poke applyAttempts 29; t timedOutLook
+check "...a look that times out then is no re-send try (R6-F1)" "$(valof applyAttempts),$(valof timedOutLooks)" "29,1"
+rm -f "$state/hang"; qs_look
 check "switched off during a long hang: once it answers, off, not set elsewhere (R6-F1)" "$(await sun 6500 15),$(st .externalHold),$(st .statusLine)" "6500,false,Off"
 hung_cleanup; sleep 2.5
 # A graceful restart during a preview over a tint set elsewhere (Locus off):

@@ -21,14 +21,18 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
-- **2026-11-25: 2.0.1 in progress on branch `release-2.0.1`, local only**
-  (see "Release 2.0.1", the strict review rounds and "Controls" at the end).
-  Rounds 1 and 2 are fixed and tested, and Cody's controls decision is
-  built. Overnight 2026-11-25/26 (Cody's go): strict review round 3, then
-  more rounds until one is clean, each recorded below. Then, with Cody: a
-  live test (it restarts the shell; not done overnight), release notes he
-  approves, the merge and the Plugin verification request. His installed
-  copy is still main `25ff262`, which has R2-H1 (the shell crash).
+- **2026-11-26 (after the overnight run): 2.0.1 on branch `release-2.0.1`,
+  local only.** Cody's controls decision built; strict review rounds 3 to 6
+  done overnight, every finding fixed or decided (below). Rounds 5 and 6
+  found no critical or high issue; round 6 found no medium in fit and one
+  (my own R5-F4 regression, fixed) in safety. Tests: 150-odd node tests in
+  three zones, about 280 service checks (10 minutes, New York's clock, both
+  daylight-saving changes checked inside the shell's engine), 262 mutants.
+  Each round's new mutants were run; the full set hasn't been run in one go
+  on the final code (about 9 hours). Next, with Cody: decide on a round 7,
+  the live test (it restarts the shell), release notes he approves, the
+  merge, the Plugin verification request. His installed copy is still main
+  `25ff262`, which has R2-H1 (the shell crash).
 - **2026-11-22: released and listed on the marketplace** (#15493,
   approved-and-verified at 25ff262). Every phase is done (B8 and phase C
   skipped by Cody's decision); v2.0.0 is public; fixes since the tag are
@@ -1176,9 +1180,12 @@ Fit (no critical, high or medium; its own mutants: 22 of 32 killed):
       panel, the indicator's left-click and peek hold, the hidden icon's size
       (`Panel.settings` makes it testable), the detected place deleted when
       detection is turned off.
-- [x] Round 5-6's mutation run: `R6-hang-uses-resend-tries` survived (the
-      check lifted the hang while the switch-off's failed sends were still
-      queued, so no look timed out): it now waits them out.
+- [x] Round 5-6's mutation run (25): 24 killed. `R6-hang-uses-resend-tries`
+      survived twice: a look is ignored while a send is in flight, and real
+      looks timed out at loose moments. The check now waits for the failed
+      sends to drain, then gives the timed-out look exactly
+      (`timedOutLook`); verified both ways (the mutant ends "Set elsewhere to
+      2700K", the fix Off).
 - [x] Round 4's full mutation run (46, on 0eca22a): 42 killed. Survivors:
       `R4-first-look-raw-kelvin` (now checked with no note),
       `R4-teardown-stale-outside` (equivalent, dropped in round 5),

@@ -577,9 +577,9 @@ fixes and tests in `docs/PLAN.md`), and Cody's controls decision built
 (`docs/PLAN.md`, "Controls"): Locus's slider and presets take over while
 Locus is on, its off switch clears an outside tint, removal and the
 command-line preview leave it. Then, overnight 2026-11-25/26 (Cody's go):
-strict review rounds 3 and on until a round is clean, each round's findings
-in `docs/PLAN.md`. Not done overnight, by Cody's word: the live test. Then
-release.
+strict review rounds 3 to 6, each round's findings in `docs/PLAN.md`; rounds
+5 and 6 found no critical or high issue. Not done overnight, by Cody's word:
+the live test. Then release.
 
 **Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
 off main: `omarchy plugin update` ships main to every user). Since the tag:
