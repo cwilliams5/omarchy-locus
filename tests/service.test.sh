@@ -996,6 +996,12 @@ check "a shell restart at night at 800K: Locus's own, deep red back (R4-F2)" "$(
 ctl set 1000 >/dev/null; await sun 1000 6 >/dev/null; sleep 2.5
 kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; relaunch_qs; qs_look; sleep 2; qs_look; sleep 1
 check "...and at 1000K (R4-F2)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")')" "false,false"
+# At 800K with no note of the last value: only the comparison with the level
+# itself, as hyprsunset reports it (1000), can say it's Locus's own.
+ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$dir/run/locus-last"; relaunch_qs; qs_look; sleep 2; qs_look; sleep 1
+check "...at 800K with no note of the last value: still Locus's own (R4-F2)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")')" "false,false"
+ctl set 1000 >/dev/null; await sun 1000 6 >/dev/null; sleep 2.5
 # Deep red taken off while Hyprland's read fails: taken off once it answers,
 # not left on (the script took a failed read for "not Locus's shader", R4-F8).
 ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5

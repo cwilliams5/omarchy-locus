@@ -1775,14 +1775,6 @@
     "from": "round4"
   },
   {
-    "name": "R4-teardown-stale-outside",
-    "file": "Service.qml",
-    "find": "    if (previewing && previewOutside !== null && !externalHold) {",
-    "replace": "    if (previewing && previewOutside !== null) {",
-    "why": "removal mid-preview gives back an outside tint over a newer one (R4-F5)",
-    "from": "round4"
-  },
-  {
     "name": "R4-shader-no-pipefail",
     "file": "warm-shader.sh",
     "find": "set -o pipefail\n",

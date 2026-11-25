@@ -1117,6 +1117,11 @@ Fit (no critical or high; its own mutants: 7 of 17 killed, 8 real gaps):
 - [x] Claims: the README's "writes only" now names `locus-cleared`; looks a
       day "about 1,500 to 1,700"; "sixteen ways"; "two short commands a night
       (each a handful of processes)"; test times 9 minutes.
+- [x] Round 4's mutation run: `R4-first-look-raw-kelvin` survived (the note
+      path recognized the deep red anyway): now also checked with no note.
+      `R4-teardown-stale-outside` dropped as equivalent: the teardown's
+      look-first finds the newer outside tint, not the preview, and gives
+      nothing back (the hold had also cleared the note it compares with).
 - [ ] Nits not changed: the duplicate tick through `onLocationChanged`,
       `Model.shownTemperature` used only by tests, English command-line
       replies.
