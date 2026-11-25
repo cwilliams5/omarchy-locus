@@ -7,8 +7,9 @@ import "Registry.js" as Registry
 import "Status.js" as Status
 
 // The bar icon and the night light dropdown. Service.qml does the work. With
-// showIcon off, Indicator.qml is the icon instead, and this takes up no room on
-// the bar, so the dropdown holds still while that icon moves between stacks.
+// showIcon off, Indicator.qml is the icon instead, and this takes up one pixel
+// on the bar (zero and the bar skips it for Tab), so the dropdown holds still
+// while that icon moves between stacks.
 Panel {
   id: root
   moduleName: "io.github.cwilliams5.locus"
@@ -90,6 +91,10 @@ Panel {
   // The slider's value, saved once the wheel or drag stops: Omarchy's slider
   // reports a release for every wheel event, and each save rewrites locus.json.
   property int pendingTemp: 0
+  // What the slider and its label show: a change not saved yet, else the
+  // saved temperature. (Showing only the saved one made the thumb jump back
+  // for the 400 ms after a drag, as PanelSlider resets to its value then.)
+  readonly property int sliderTemp: pendingTemp || temperature
   Timer {
     id: sliderSave
     interval: 400
@@ -547,7 +552,7 @@ Panel {
             Text {
               id: temperatureValue
               textFormat: Text.PlainText
-              text: strings.t("kelvin").arg(slider.dragging ? root.kelvinFor(slider.liveValue) : root.temperature)
+              text: strings.t("kelvin").arg(slider.dragging ? root.kelvinFor(slider.liveValue) : root.sliderTemp)
               color: Qt.darker(root.bar.foreground, 1.4)
               font.family: root.bar.fontFamily
               font.pixelSize: Style.font.caption
@@ -570,7 +575,7 @@ Panel {
               maximum: root.maxTemp
               step: root.stepTemp
               integer: true
-              value: root.sliderValueFor(root.temperature)
+              value: root.sliderValueFor(root.sliderTemp)
               onMoved: function(sliderValue) { if (root.serviceReady) root.service.preview(root.kelvinFor(sliderValue)) }
               onReleased: function(sliderValue) {
                 root.pendingTemp = root.kelvinFor(sliderValue)

@@ -625,8 +625,8 @@
   {
     "name": "hand-never-noticed",
     "file": "Service.qml",
-    "find": "      if (!bothOff) externalHold = true\n    }\n    step()",
-    "replace": "    }\n    step()",
+    "find": "      if (!bothOff) externalHold = true\n    }\n",
+    "replace": "    }\n",
     "why": "a change made elsewhere is never noticed",
     "from": "round1"
   },
@@ -657,8 +657,8 @@
   {
     "name": "teardown-leaves-dim",
     "file": "Service.qml",
-    "find": "    if (dimmedByUs)\n      Quickshell",
-    "replace": "    if (false)\n      Quickshell",
+    "find": "    if (dimmedByUs) {\n      Quickshell",
+    "replace": "    if (false) {\n      Quickshell",
     "why": "removal leaves the screen dim",
     "from": "round1"
   },
@@ -769,15 +769,15 @@
   {
     "name": "first-look-overwrites",
     "file": "Service.qml",
-    "find": "      if (isOwnReading(actualTemp, level, want)) {",
-    "replace": "      if (true) {",
+    "find": "      var own = isOwnReading(actualTemp, level, want)",
+    "replace": "      var own = true",
     "why": "a start or reload overwrites an outside tint (R1-M2)",
     "from": "round1"
   },
   {
     "name": "reload-is-a-hand",
     "file": "Service.qml",
-    "find": "    if (Date.now() - Registry.clearedAt < 60000) return true",
+    "find": "    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000) return true",
     "replace": "    if (false) return true",
     "why": "a reload's own cleanup reads as turned off elsewhere (R1-L19)",
     "from": "round1"
@@ -828,14 +828,6 @@
     "find": "      if (!inCharge()) {\n        freshSeenAt = 0\n        step()\n        return\n      }",
     "replace": "",
     "why": "Locus off clears a hyprsunset someone else started (R1-M7)",
-    "from": "round1"
-  },
-  {
-    "name": "off-sets-gamma",
-    "file": "Service.qml",
-    "find": "    if (!inCharge() && !dimmedByUs) return",
-    "replace": "",
-    "why": "Locus off sends gamma over a profile's (R1-M7)",
     "from": "round1"
   },
   {
@@ -1217,7 +1209,7 @@
   {
     "name": "first-look-forgets-last-applied",
     "file": "Service.qml",
-    "find": "    if (last !== null && (Model.nearKelvin(reading, last, 8) || Model.betweenKelvin(reading, last, level))) return true",
+    "find": "    if (last && (Model.nearKelvin(reading, last, 8) || Model.betweenKelvin(reading, last, level))) return true",
     "replace": "    if (false) return true",
     "why": "a preview a crash stranded stays all day (R2-H2)",
     "from": "round2"
@@ -1249,8 +1241,8 @@
   {
     "name": "applied-note-never-written",
     "file": "Service.qml",
-    "find": "      appliedFile.setText(String(Registry.lastApplied) + \"\\n\")",
-    "replace": "      void 0",
+    "find": "      appliedFile.setText(root.noteText())\n    }",
+    "replace": "      void 0\n    }",
     "why": "a shell restart forgets what Locus last set",
     "from": "round2"
   },
@@ -1413,5 +1405,301 @@
     "replace": "    if (false) saveSlider()",
     "why": "a slider save lands after the panel closed",
     "from": "round2"
+  },
+  {
+    "name": "R3-socket-missing-falls-back",
+    "file": "Service.qml",
+    "find": "    if (error === 0 || error === 2) {",
+    "replace": "    if (error === 0) {",
+    "why": "no socket file at all (fresh login): every look while down spawns hyprctl",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3-between-rule-dropped",
+    "file": "Service.qml",
+    "find": "(Model.nearKelvin(reading, last, 8) || Model.betweenKelvin(reading, last, level))",
+    "replace": "(Model.nearKelvin(reading, last, 8))",
+    "why": "mid-fade restart: Locus's own tint between its last value and now taken for a hand",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3-near-level-loose",
+    "file": "Service.qml",
+    "find": "    if (Model.nearKelvin(reading, level, 8)) return true",
+    "replace": "    if (Model.nearKelvin(reading, level, 60)) return true",
+    "why": "first look counts a hand's tint 60 mireds off as Locus's own",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3m-near-strict",
+    "file": "Model.js",
+    "find": "  return Math.abs(1000000 / a - 1000000 / b) <= mireds",
+    "replace": "  return Math.abs(1000000 / a - 1000000 / b) <= mireds * 4",
+    "why": "nearKelvin 4x looser",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3-profile-own-without-want",
+    "file": "Service.qml",
+    "find": "    return want && Model.isProfileValue(reading, profiles.values)",
+    "replace": "    return Model.isProfileValue(reading, profiles.values)",
+    "why": "Locus off: a restart clears a hyprsunset.conf profile tint (R1-M7 on the restart path)",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3-double-probe",
+    "file": "Service.qml",
+    "find": "    if (!probeBusy && !applyBusy && !idleDown) startProbe()",
+    "replace": "    if (!applyBusy && !idleDown) startProbe()",
+    "why": "a second look while one is in flight (cost)",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3-probe-during-send",
+    "file": "Service.qml",
+    "find": "    if (applyBusy || queuedTarget) return\n\n    var now = Date.now()\n    var profileSwitched",
+    "replace": "    if (queuedTarget) return\n\n    var now = Date.now()\n    var profileSwitched",
+    "why": "a look answered while a send is in flight is judged against the new target",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3-shader-dir-symlink",
+    "file": "warm-shader.sh",
+    "find": "[[ -d $dir && ! -L $dir && -O $dir ]]",
+    "replace": "[[ -d $dir && -O $dir ]]",
+    "why": "a symlinked runtime folder followed",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3-shader-lua-guard",
+    "file": "warm-shader.sh",
+    "find": "  case $1 in *']]'* | *$'\\n'*) echo \"refusing an unusual shader path\" >&2; return 1 ;; esac\n",
+    "replace": "",
+    "why": "a shader path closing the Lua long string reaches hyprctl eval",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3m-clock-in-night-6h",
+    "file": "Model.js",
+    "find": "  return night.start - previous <= 12 * 3600000 ? previous : null",
+    "replace": "  return night.start - previous <= 6 * 3600000 ? previous : null",
+    "why": "a bedtime long past at the night's start",
+    "from": "review3-safety"
+  },
+  {
+    "name": "R3-first-look-no-own-level",
+    "file": "Service.qml",
+    "find": "      ownTarget = level\n      // Locus's own dimming",
+    "replace": "      // Locus's own dimming",
+    "why": "a restart or reload leaves Locus's own level unknown: \"turned off elsewhere\" ends at the second look and the night comes back (R3-H1)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-outside-tint-noted",
+    "file": "Service.qml",
+    "find": "        if (outside) root.forgetApplied()\n        else root.noteApplied(target)",
+    "replace": "        root.noteApplied(target)",
+    "why": "a tint set elsewhere, given back after a preview, is noted as Locus's own: a restart clears it (R3-M1)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-hold-keeps-note",
+    "file": "Service.qml",
+    "find": "    if (externalHold && lastPlanOn !== null) forgetApplied()\n",
+    "replace": "",
+    "why": "the note keeps claiming the screen after it was handed to a tint set elsewhere (R3-M1)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-teardown-keeps-note",
+    "file": "Service.qml",
+    "find": "      Registry.lastApplied = 0\n      Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"hyprsunset\", \"temperature\", String(previewOutside)])",
+    "replace": "      Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"hyprsunset\", \"temperature\", String(previewOutside)])",
+    "why": "removal gives an outside tint back but the reloaded Locus takes it (between its preview and its level) for its own (R3-M1)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-preview-end-blind",
+    "file": "Service.qml",
+    "find": "    previewEnding = true\n    if (!probeBusy && !applyBusy && !queuedTarget) startProbe()",
+    "replace": "    previewEnding = true\n    finishPreview()",
+    "why": "a preview ends without looking: a change made during it is overwritten (R3-M2)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-cleanup-any-reading",
+    "file": "Service.qml",
+    "find": "    if (reading >= Model.FRESH_TEMP && Date.now() - Registry.clearedAt < 60000) return true",
+    "replace": "    if (Date.now() - Registry.clearedAt < 60000) return true",
+    "why": "any reading in the minute after a reload's cleanup passes for it (R3-L1)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-cleanup-reused",
+    "file": "Service.qml",
+    "find": "      Registry.clearedAt = 0\n",
+    "replace": "",
+    "why": "a second reload within the minute takes a change made since for the first one's cleanup (R3-L1)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-timeout-forgets-dim",
+    "file": "Service.qml",
+    "find": "      if (trimmed !== \"\" || sunsetDown) {",
+    "replace": "      if (true) {",
+    "why": "a look that only timed out forgets Locus's dimming: off and removal leave the screen dim (R3-L2)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-dim-left-ignored",
+    "file": "Service.qml",
+    "find": "      if (dimLeft && gammaSent === null && actualTemp !== null) dimmedByUs = true\n",
+    "replace": "",
+    "why": "dimming left by a killed shell stays when it isn't wanted at the next start (R3-L3)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-polar-clear-down",
+    "file": "Model.js",
+    "find": "  if (polarEdge(settings, location, nightEnd)) return 0\n",
+    "replace": "",
+    "why": "the polar night clears down at its noon (R3-L4)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-polar-warm-up",
+    "file": "Model.js",
+    "find": "  if (polarEdge(settings, location, nightStart)) return 0\n",
+    "replace": "",
+    "why": "the polar night warms up again after its noon (R3-L4)",
+    "from": "round3"
+  },
+  {
+    "name": "F-panel-pace-1s",
+    "file": "Service.qml",
+    "find": "    wait = Math.min(wait, panelOpen ? 5000 : Model.CHECK_MS)",
+    "replace": "    wait = Math.min(wait, panelOpen ? 1000 : Model.CHECK_MS)",
+    "why": "a look a second while the panel is open (rule 2 cost)",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-preview-timer-not-restarted",
+    "file": "Service.qml",
+    "find": "      previewEnding = false\n      previewTimer.restart()",
+    "replace": "      previewEnding = false\n      previewTimer.start()",
+    "why": "a second preview (slider still moving) ends at the first one's time",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-panel-open-no-look",
+    "file": "Service.qml",
+    "find": "  onPanelOpenChanged: tick()",
+    "replace": "  onPanelOpenChanged: {}",
+    "why": "opening the panel waits up to a minute for fresh status and the 5 s pace",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-fullscreen-refresh-always",
+    "file": "Service.qml",
+    "find": "    enabled: root.settings.pauseFullscreen",
+    "replace": "    enabled: true",
+    "why": "j/clients request on every focus change even with fullscreen pausing off",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-panel-destroyed-open-never-uncounted",
+    "file": "Panel.qml",
+    "find": "  Component.onDestruction: if (serviceReady && countedOpen) service.panelOpened(false)",
+    "replace": "  Component.onDestruction: if (false) service.panelOpened(false)",
+    "why": "a bar rebuilt with the panel open leaves openPanels>0: 5 s looks forever, previews never end on close",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-icon-wheel-inverted",
+    "file": "Panel.qml",
+    "find": "      if (wheel.steps !== 0) root.adjust(wheel.steps)",
+    "replace": "      if (wheel.steps !== 0) root.adjust(-wheel.steps)",
+    "why": "scrolling up on the bar icon makes it cooler",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-icon-right-click-opens",
+    "file": "Panel.qml",
+    "find": "      if (pressedButton === Qt.RightButton) root.flipSwitch()",
+    "replace": "      if (pressedButton === Qt.LeftButton) root.flipSwitch()",
+    "why": "left-click flips Locus, right-click opens the panel",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-indicator-wheel-inverted",
+    "file": "Indicator.qml",
+    "find": "root.service.setTemperature(root.service.activeTemperature - wheel.steps * 100)",
+    "replace": "root.service.setTemperature(root.service.activeTemperature + wheel.steps * 100)",
+    "why": "the indicator's wheel goes the other way from the bar icon's",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-tooltip-on-off-swapped",
+    "file": "Status.js",
+    "find": "  return (service && service.locusOn ? t(\"tooltip.turnOff\") : t(\"tooltip.turnOn\")).arg(text)",
+    "replace": "  return (service && service.locusOn ? t(\"tooltip.turnOn\") : t(\"tooltip.turnOff\")).arg(text)",
+    "why": "tooltip says 'Right-click to turn on' while Locus is on",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-base-shader-not-run",
+    "file": "warm-shader.sh",
+    "find": "  locusBase();",
+    "replace": "  // locusBase();",
+    "why": "deep red drops the user's own screen shader (README: it keeps working underneath)",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-base-shader-forgotten",
+    "file": "warm-shader.sh",
+    "find": "  printf '%s' \"$base\" >\"$dir/base\"",
+    "replace": "  :",
+    "why": "after deep red ends the user's own screen shader is not put back",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-extra-command-unnoticed",
+    "file": "Service.qml",
+    "find": "          Quickshell.execDetached([\"uwsm-app\", \"--\", \"hyprsunset\"])",
+    "replace": "          Quickshell.execDetached([\"uwsm-app\", \"--\", \"hyprsunset\"])\n          Quickshell.execDetached([\"hyprctl\", \"keyword\", \"misc:vfr\", \"0\"])",
+    "why": "an unexpected Hyprland command each time Locus starts hyprsunset ('nothing else ran' sees only the log after its last truncation)",
+    "from": "review3-fit"
+  },
+  {
+    "name": "F-geocoder-host-swapped",
+    "file": "Service.qml",
+    "find": "\"https://geocoding-api.open-meteo.com/v1/search\"",
+    "replace": "\"https://example.invalid/v1/search\"",
+    "why": "a typed city goes to another host (the allow-list accepts any curl)",
+    "from": "review3-fit"
+  },
+  {
+    "name": "R3-first-look-keeps-note",
+    "file": "Service.qml",
+    "find": "        externalHold = true\n        forgetApplied()\n",
+    "replace": "        externalHold = true\n",
+    "why": "a hold first seen at a start keeps the old note: a later reload takes the outside tint for Locus's own (R3-M1)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-shader-layout-output",
+    "file": "warm-shader.sh",
+    "find": "^\\s*(layout\\s*\\([^)]*\\)\\s*)?out\\s+",
+    "replace": "^\\s*out\\s+",
+    "why": "a user shader whose output has a layout qualifier gets gl_FragColor, which does not compile (R3-FL1)",
+    "from": "round3"
+  },
+  {
+    "name": "R3-slider-snaps-back",
+    "file": "Panel.qml",
+    "find": "  readonly property int sliderTemp: pendingTemp || temperature",
+    "replace": "  readonly property int sliderTemp: temperature",
+    "why": "the slider thumb jumps back for 400 ms after a drag (R3-FL2)",
+    "from": "round3"
   }
 ]

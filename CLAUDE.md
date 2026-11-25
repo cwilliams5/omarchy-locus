@@ -107,18 +107,25 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      Locus's own when it's within 8 mireds of what Locus would show now, of
      what it last set (`Registry.lastApplied` for a reload, the
      `$XDG_RUNTIME_DIR/locus-last` note for a shell restart) or between the
-     two (mid-fade), a reload's own cleanup (`Registry.clearedAt`), neutral
-     while Locus wants neutral, or at night a `hyprsunset.conf` profile's
-     value. Judging by the 6000K line once took Locus's own early warm-up
-     for "turned off elsewhere" and lost the night (R2-H2);
+     two (mid-fade), a reload's own cleanup (`Registry.clearedAt`: a neutral
+     reading, judged once, R3-L1), neutral while Locus wants neutral, or at
+     night a `hyprsunset.conf` profile's value. Judging by the 6000K line
+     once took Locus's own early warm-up for "turned off elsewhere" and lost
+     the night (R2-H2). The note means Locus's own tint only: a tint given
+     back after a preview isn't noted, and the note is cleared (0) whenever
+     an outside hold starts (`forgetApplied`), or a restart cleared that
+     tint, Locus off too (R3-M1). The first look also sets `ownTarget` to
+     Locus's level, or a fresh instance dropped "turned off elsewhere" at
+     its second look (R3-H1);
    - a preview (over an outside tint it ends back at it, `previewOutside`; a
-     change made during it is kept): the command line's `preview`, and the
-     slider and presets while Locus is off;
+     change made during it is kept, since its end is a look too:
+     `endPreview` then `finishPreview`, R3-M2): the command line's
+     `preview`, and the slider and presets while Locus is off;
    - the moment right after a send (a different reading is a hand, unless
      it's a profile's value or the send itself failed, `applyFailed`).
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
-   without looking. Strict review rounds 1 and 2 found eight ways this used
-   to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4).
+   without looking. Strict review rounds 1 to 3 found eleven ways this used
+   to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1, M2).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
@@ -176,7 +183,13 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
     in Omarchy sets gamma, so reading it would cost a second process per
     check for nothing. What does reset it is known: a restarted hyprsunset
     starts at 100%, and a `hyprsunset.conf` switch sets the profile's, so
-    `handleProbe` marks it 100 or unknown there and it is sent again.
+    `handleProbe` marks it 100 or unknown there and it is sent again. Only
+    when hyprsunset is known down (a socket error, hyprctl's own message):
+    a look that merely timed out says nothing about gamma, and forgetting
+    Locus's dimming then left the screen dim after off or removal (R3-L2).
+    A killed shell can't take its dimming off, so the `locus-last` note
+    also says whether Locus's dimming is on screen (`Registry.dimLeft` for
+    a reload), and the next first look sends whatever is wanted, once (R3-L3).
 12. **Run the privacy scan before the repo goes public, and before every push
     once it is** (`~/.claude/skills/go-public/scripts/privacy-scan.sh .`),
     as the last step, after every file (this one included) is final.
@@ -244,7 +257,10 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   date: Samoa was "night" all year, Tokyo's coordinates on a Los Angeles
   clock most of it (R1-H1). A sun that never sets is a day with no night.
   `tests/zones-check.js` checks it on date-line clocks and with distant
-  coordinates against an independent formula.
+  coordinates against an independent formula. A sun that never rises
+  (the polar night: the solver puts sunrise and sunset both at noon) is a
+  night with no fades at that noon (`sun.noDay`, `polarEdge`); they cleared
+  the screen to about 6300K every noon (R3-L4).
 - `Model.kelvinAt(settings, location, now, paused)` is the whole schedule as
   a pure function of the time: off, the temperature, or a point along a fade
   (`rampAt`; even steps in mireds via `mixKelvin`). A paused app forces off.
@@ -275,7 +291,7 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   spots a restarted hyprsunset (6000K), a `hyprsunset.conf` switch (put it
   back) or a hand (hold until the next change), then calls `step()`, which
   sends a change if one is due and visible, fading big jumps over 2 s.
-- Gamma (dimming) has its own process, `syncGamma`, run only when the wanted
+- Gamma (dimming) has its own request, `syncGamma`, sent only when the wanted
   value changes (rule 11). The schedule's own on and off edges run the
   user's `onCommand` / `offCommand` (`scheduleCommand`; never on the first
   look after a restart).
@@ -401,7 +417,8 @@ Quickshell 0.3.2.
   nothing, even after Locus's panel had been opened (its content stays
   loaded). Wayland offers the clipboard only to the focused window, so the
   cost is limited to while a panel is open. Locus keeps its location field
-  in a `Loader` active only while editing anyway (a test enforces it). Don't
+  in a `Loader` active only while editing anyway (a source check in the node
+  tests enforces it). Don't
   toggle `readOnly` instead: setting it triggers a read too.
 - **Never declare a QML property named `enabled`** (or another `Item`
   property) on a component: it hides the built-in one, and Omarchy's bar
@@ -439,11 +456,16 @@ Quickshell 0.3.2.
     a profile's value. Test seams: `frontForTests` (the app in front, a
     class name: no Wayland toplevels offscreen), `previewMilliseconds`, the
     rows' `wheel()` and the slider's `sliderWheel()`, object names on the
-    key catcher, the bar icon, the twilight row and the slider, and
-    properties set through the harness's `poke`. The real panel is opened
-    and closed (two of them for two monitors), the indicator is loaded, and
-    a shell restart is a real `kill -9` and relaunch. It fails if any
-    command but the expected ones ran.
+    key catcher, the bar icon, the twilight row and the slider (the bar
+    icon's and indicator's own `pressed`/`wheelMoved` are called), two
+    checks at once and a look racing a preview's send, and properties set
+    through the harness's `poke`. The real panel is opened and closed (two of
+    them for two monitors, one destroyed while open), the indicator is
+    loaded, and a shell restart is a real `kill -9` and relaunch. It fails if
+    any command but the expected ones ran, over the whole run (`reset_calls`
+    keeps what each count-check clears). No display, session bus or GTK theme
+    reaches it (unset for the whole script: the IPC client finds the test
+    shell by display).
   - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 3 hours)
     plants each entry of `tests/mutations.json` (the fixes, and the reviews'
     own one-line breaks to the core: `from` says which) on a scratch copy and

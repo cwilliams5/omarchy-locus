@@ -84,8 +84,14 @@ GLSL
 else
   # Wrap the other shader. One we can't make sense of is left alone.
   [[ -r $base ]] || exit 1
-  color=$(grep -oP '^\s*out\s+(highp\s+|mediump\s+|lowp\s+)?vec4\s+\K\w+' -- "$base" | head -1)
-  color=${color:-gl_FragColor}
+  # Its output: `out vec4 name;`, with or without a layout(...) qualifier
+  # (`layout(location = 0) out vec4 fragColor;` once got gl_FragColor, which
+  # doesn't compile in GLSL ES 3.00). gl_FragColor only without #version 300.
+  color=$(grep -oP '^\s*(layout\s*\([^)]*\)\s*)?out\s+(highp\s+|mediump\s+|lowp\s+)?vec4\s+\K\w+' -- "$base" | head -1)
+  if [[ -z $color ]]; then
+    grep -qE '^[[:space:]]*#version[[:space:]]+3' -- "$base" && exit 1
+    color=gl_FragColor
+  fi
   grep -qE 'void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)' -- "$base" || exit 1
   {
     sed -E 's/void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)/void locusBase()/' -- "$base"

@@ -58,7 +58,8 @@ through lie on a curve called the Planckian locus.)
 - **Light on your battery.** Locus talks to hyprsunset directly over its
   socket, so in normal running it starts no processes, apart from telling
   Omarchy's own Night Light icon to look again as the tint turns on and off
-  (a short command, twice a night), and it looks
+  (a short command, about twice a night, plus once each way when an app
+  pauses it), and it looks
   only when something is due (at least once a minute while hyprsunset runs,
   so changes made elsewhere are noticed): about 1,500 looks a day at a
   fraction of a millisecond each. See [Battery](#battery).
@@ -77,7 +78,7 @@ A night light runs all day, so Locus is built to cost almost nothing:
 |---|---|---|
 | Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,500 a day |
 | How | a new `hyprctl` process each time (about 9 ms of processor time) | a message on hyprsunset's own socket (about 0.1 ms) |
-| Processes started | about 35,000 a day, counting its shader script | a short command twice a night (Omarchy's indicator) |
+| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint |
 | Processor time | more than a minute a day | a few seconds a day |
 
 How it stays that small:

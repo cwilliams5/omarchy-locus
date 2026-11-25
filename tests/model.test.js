@@ -80,6 +80,30 @@ test("the midnight sun never tints, even with Start before sunset (R2-M2)", () =
   assert.strictEqual(execFileSync(process.execPath, ["-e", code], { env: Object.assign({}, process.env, { TZ: "Europe/Oslo" }), encoding: "utf8" }).trim(), "0")
 })
 
+test("the polar night stays warm all day: no fades at its noon, twilight or not (R3-L4)", () => {
+  // The sun never rises: the solver puts sunrise and sunset both at solar
+  // noon, and the fades there cleared the screen to about 6300K every noon.
+  const { execFileSync } = require("child_process")
+  const code = `
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const out = []
+    for (const [lat, lon, month, day] of [[69.65, 18.96, 11, 21], [78.22, 15.65, 11, 1]]) {
+      for (const twilight of [false, true]) {
+        const s = Model.normalizeSettings({ mode: "sun", enabled: true, twilight })
+        let max = 0
+        for (let t = Date.UTC(2026, month, day - 1); t < Date.UTC(2026, month, day + 2); t += 300000)
+          max = Math.max(max, Model.kelvinAt(s, { latitude: lat, longitude: lon }, t, false))
+        out.push(max)
+      }
+    }
+    // The first sunrise after it (Tromso, mid-January) still clears down.
+    const s = Model.normalizeSettings({ mode: "sun", enabled: true })
+    const sun = Model.sunTimes(Date.UTC(2027, 0, 15, 8), 69.65, 18.96)
+    out.push(sun.noDay ? "no sunrise" : Model.kelvinAt(s, { latitude: 69.65, longitude: 18.96 }, sun.sunrise - 600000, false) > 3000)
+    console.log(out.join(","))`
+  assert.strictEqual(execFileSync(process.execPath, ["-e", code], { env: Object.assign({}, process.env, { TZ: "Europe/Oslo" }), encoding: "utf8" }).trim(), "3000,3000,3000,3000,true")
+})
+
 test("custom hours through the autumn clock change: one off, one on (R2-L5)", () => {
   // New York, 1 Nov 2026: 01:00 to 02:00 happens twice. An off time at 01:30
   // came round twice and turned the night back on in between.
@@ -1170,6 +1194,15 @@ const bedNight = (patch) => settings(Object.assign({ mode: "custom", onTime: "21
   bedtime: true, bedtimeAt: "22:30", bedtimeTemperature: 2200, weekendDelay: 60, fadeIn: 60, fadeOut: 30 }, patch))
 const steadySteps = (run, s) => run.steps.filter((x) => x.from !== null)
   .forEach((x) => assert.ok(miredGap(x.from, x.to) <= 5, "a step the eye could catch: " + x.from + " to " + x.to + " at " + new Date(x.at).toString()))
+
+test("a bedtime up to 12 hours before the night starts covers the whole night; earlier is the day's", () => {
+  // clockInNight: a time already past when the night starts, if within 12
+  // hours, has been reached; one further back belongs to the day.
+  const at = (hours) => new Date(2026, 2, 10, 23, 0).getTime() + hours * 3600000
+  const level = (bedtimeAt) => Model.kelvinAt(Model.normalizeSettings({ mode: "custom", enabled: true, onTime: "22:00", offTime: "07:00",
+    ramp: false, bedtime: true, bedtimeAt, bedtimeTemperature: 2000, temperature: 3000 }), null, at(0), false)
+  assert.deepStrictEqual(["20:00", "15:00", "09:00", "23:30"].map(level), [2000, 2000, 3000, 3000])
+})
 
 test("bedtime is off by default and changes nothing until turned on", () => {
   const s = settings({ mode: "custom", onTime: "21:00", offTime: "07:00", temperature: 3000 })

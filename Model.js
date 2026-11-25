@@ -9,7 +9,7 @@ var EXTRA_STEPS = 10 // Shader strengths below HYPRSUNSET_MIN
 // omarchy-toggle-nightlight both read as off.
 var MAX_TEMP = 5500
 var OFF_TEMP = 6500 // Reported while off, matching omarchy-toggle-nightlight
-var FRESH_TEMP = 6000 // hyprsunset's default; only ever reported right after it starts
+var FRESH_TEMP = 6000 // hyprsunset's default: reported right after it starts, and after an identity profile or one with no temperature
 var DAY_MS = 86400000
 // Sun and Custom follow a schedule; Always is warm whenever Locus is on.
 var MODES = ["sun", "custom", "always"]
@@ -662,7 +662,17 @@ function sunTimes(nowMs, latitude, longitude) {
     sunset = sunrise + DAY_MS
     return { sunrise: sunrise, sunset: sunset, noNight: true }
   }
+  // The polar night: the solver clamps both to solar noon. The schedule stays
+  // on through that instant, but its edge there has no fades (polarEdge).
+  if (sunset - sunrise < MINUTE_MS) return { sunrise: sunrise, sunset: sunset, noDay: true }
   return { sunrise: sunrise, sunset: sunset }
+}
+
+// Whether a Sun mode edge (a night's start or end) is the polar night's
+// noon, where the sun never rose: no warm-up or clear-down there. They once
+// cleared the screen to nearly neutral around noon every day (R3-L4).
+function polarEdge(settings, location, at) {
+  return settings.mode === "sun" && !!location && sunTimes(at, location.latitude, location.longitude).noDay === true
 }
 
 // Civil dawn and dusk on the place's solar day containing nowMs: the sun 6
@@ -686,10 +696,14 @@ function followsTwilight(settings, location) {
 // twilight), otherwise fadeIn. Falls back to fadeIn when there's no dusk, or
 // the night starts after it.
 function fadeInMs(settings, location, nightStart) {
+  if (polarEdge(settings, location, nightStart)) return 0
   if (followsTwilight(settings, location)) {
     // The dusk of the evening the night belongs to: a night starting after
-    // midnight (Start after a late sunset) belongs to the day before, not to
-    // the coming evening's dusk 20 hours away.
+    // solar midnight belongs to the day before, not to the coming evening's
+    // dusk 20 hours away. (Since days became solar days that needs a night
+    // starting over 2 hours after sunset with civil dusk still to come, which
+    // Start's limits rule out: a scan of every latitude found no case. Kept
+    // for the meaning.)
     var dusk = twilightTimes(nightStart - 12 * 3600000, location.latitude, location.longitude).dusk
     if (Number.isFinite(dusk) && dusk > nightStart) return dusk - nightStart
   }
@@ -699,6 +713,7 @@ function fadeInMs(settings, location, nightStart) {
 // How long the clear-down before the night ends at nightEnd (sunrise) lasts:
 // from civil dawn when following twilight, otherwise fadeOut.
 function fadeOutMs(settings, location, nightEnd) {
+  if (polarEdge(settings, location, nightEnd)) return 0
   if (followsTwilight(settings, location)) {
     var dawn = twilightTimes(nightEnd, location.latitude, location.longitude).dawn
     if (Number.isFinite(dawn) && dawn < nightEnd) return nightEnd - dawn
@@ -865,7 +880,7 @@ function movieKelvin(settings, nowMs) {
 
 // The night under way, if the schedule (and no hold off) has the night light on:
 // its start and end, and the evening it belongs to, for placing clock times
-// like bedtime in it. Null otherwise, and in Manual mode.
+// like bedtime in it. Null otherwise, and in Always mode.
 function nightAt(settings, location, nowMs) {
   if (!settings.enabled || noSchedule(settings, location)) return null
   if (!desiredState(settings, location, nowMs).on) return null

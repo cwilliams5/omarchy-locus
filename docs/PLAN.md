@@ -786,8 +786,8 @@ reviewers'; Cody finds it backwards. Agreed instead:
 Round 2's 14 survivors (their tests had been tightened, but the re-run was
 stopped before it finished) and the 4 new controls mutants, on `0b823f8`:
 11 of 18 killed. Every survivor was replayed alone in a scenario harness
-(`~/Work/locus-review/tools-author/scen.sh`: the service test's own setup,
-one mutant planted, a few lines of scenario):
+(kept outside the repo: the service test's own setup, one mutant planted,
+a few lines of scenario):
 
 - [x] `profile-boot-is-a-hand` (R2-M1): the check passed only because the
       profile grace set by the checks before it was still running. Cleared
@@ -814,6 +814,125 @@ one mutant planted, a few lines of scenario):
       CLAUDE.md's platform fact corrected.
 - [x] `preview-own-level-not-own` (mine): dropped, the change reverted (see
       Controls).
+
+## Strict review, round 3 (2026-11-25/26, on 136187a, overnight)
+
+Fresh reviewers, reports `locus-review3-safety.md` and `locus-review3-fit.md`
+(outside the repo, with their harnesses). Safety's own mutants: 5 of 18
+killed. Every safety finding below was reproduced by the author with the
+reviewer's scenarios on 136187a before fixing.
+
+Safety, high:
+- [x] R3-H1. After any shell restart or plugin reload, "Turned off
+      elsewhere" ended at the second look (a fresh instance's `ownTarget` was
+      0, and R2-L4's rule ended any neutral hold then): the dimming came back
+      at once and the next fade step re-tinted over the user's "off".
+      Fixed: the first look sets Locus's own level (`ownTarget = level`), and
+      the `ownTarget === 0` clause is gone. Tested: a reload and a shell
+      restart after Omarchy's "off" at night, more looks, nothing sent.
+
+Safety, medium:
+- [x] R3-M1. The `locus-last` note (and `Registry.lastApplied`) recorded
+      every send, an outside tint given back after a preview included, so a
+      later reload or restart took that tint for Locus's own and cleared it,
+      Locus off too; and the teardown's give-back (R2-L3) was undone by the
+      reloaded instance through the "between" rule.
+      Fixed: a give-back isn't noted; whenever an outside hold starts the note
+      is cleared (`forgetApplied`, 0 in both); the teardown clears
+      `Registry.lastApplied` when it gives a tint back. Tested: reload and
+      restart after a preview over 4000K (Locus off), and the reload after
+      removal mid-preview.
+- [x] R3-M2. A preview's end sent without looking: a change made during the
+      preview was overwritten unless a look happened to come between.
+      Fixed: the end goes through a look (`endPreview` starts one,
+      `finishPreview` runs on its answer; a hand seen then is kept). Tested
+      with no look before the end (the command line's preview).
+
+Safety, low:
+- [x] R3-L1. The reload-cleanup window took any reading for a minute, and
+      carried into a second reload. Fixed: only a neutral reading counts, and
+      the window is used once (cleared at the first look). Tested: two reloads
+      with an outside "off" between, and 4000K set right after a cleanup.
+- [x] R3-L2. A look that only timed out (a hung hyprsunset) was read as "not
+      running": Locus forgot its dimming, so switching off and removal left
+      the screen dim. Fixed: gamma is forgotten only when hyprsunset is known
+      down (a socket error, or hyprctl's own message), not on an empty
+      timeout. Tested with a hang.
+- [x] R3-L3. Dimming left on by a killed shell stayed when the next start
+      didn't want it (Locus off, the night over). Fixed: the note also says
+      whether Locus's dimming is on screen (`Registry.dimLeft` for a reload);
+      the next first look then sends whatever gamma is wanted, once. Tested:
+      killed while dimmed, started with Locus off.
+- [x] R3-L4. The polar night cleared towards neutral around solar noon
+      every day (the solver puts sunrise and sunset both at noon; both fades
+      ran there). Worse than reported: up to about 6300K. Fixed: no fades at a
+      polar-night edge (`sun.noDay`, `polarEdge`). Node test in Tromso and
+      Longyearbyen, with and without twilight; the first real sunrise still
+      clears down.
+- [ ] Nit, not changed: after a failed send, any reading is re-sent over
+      once (a hand landing while hyprsunset wasn't answering). Read only;
+      the window is a hung or starting hyprsunset.
+- [x] Nit: the test shell reached the real session bus (Qt's portal
+      registration). `launch_qs` now unsets `DBUS_SESSION_BUS_ADDRESS`,
+      `WAYLAND_DISPLAY` and `DISPLAY`.
+
+Fit (`locus-review3-fit.md`; its own mutants: 8 of 26 killed, the QML side
+1 of 17):
+- [x] R3-FM1 (medium): the same bug as R3-M1, found independently, with a
+      third way in: a tint set elsewhere early in a warm-up, then a reload
+      once Locus's level had passed it ("between" what Locus last sent and
+      its level). Fixed with R3-M1 (the note is cleared when the hold
+      starts, in a running instance and at a start's first look). Tested
+      both ways, with bedtime moving the level past the outside tint.
+- [x] R3-FL1 (low): deep red over a user's own shader whose output has a
+      layout qualifier (`layout(location = 0) out vec4 fragColor;`)
+      appended `gl_FragColor`, which doesn't compile in GLSL ES 3.00.
+      Fixed: the qualifier is matched; a `#version 3xx` shader with no
+      output found is left alone (exit 1). Tested, with the base shader run
+      first and put back after (both were untested).
+- [x] R3-FL2 (low): the slider's thumb and label jumped back for the 400 ms
+      before a drag's save (PanelSlider resets to its value on release).
+      Fixed: they show the pending value (`sliderTemp`). Tested.
+- [x] R3-FL3 (low): a private path came back into this plan (the round 2
+      re-run notes). Removed. The privacy scan didn't flag it: noted for the
+      go-public skill's scan (outside this repo).
+- [x] T1: "nothing else ran" read only the commands after the last of four
+      `: > calls.txt`. Now `reset_calls` keeps a copy and the check reads the
+      whole run, with `curl` pinned to the two URLs. (Mutants: an extra
+      `hyprctl keyword` at every hyprsunset start, the geocoder's host
+      swapped.)
+- [x] Nits fixed: the dead `switching` guard removed; stale comments
+      (the socket watch, `FRESH_TEMP`, Manual mode, "no room on the bar",
+      "its own process"); the README's process count says "plus once each way
+      when an app pauses it"; "a test enforces it" for the location field is
+      "a source check".
+- [ ] Nits not changed: `Model.shownTemperature` and `restingKelvin` twin
+      `Service.activeTemperature`; the command line answers `ok` or nothing
+      for some input it ignores; a `locus.json` write per wheel notch on the
+      icon and indicator; a second tick after every settings change
+      (`location` is a new object). Cost or tidiness only.
+- [x] The fit reviewer's surviving mutants now have checks: the bar icon's
+      right-click, left-click and wheel, the indicator's wheel, the tooltip's
+      on/off text, the panel's 5 s pace and its look on opening, a panel
+      destroyed while open, a renewed preview, no `j/clients` with fullscreen
+      pausing off, the base shader, and the two T1 mutants.
+- For the live test: watch whether the socket watch notices Omarchy's
+      toggle starting hyprsunset over a stale socket (the 2.0.1 live test
+      saw two misses, one explained).
+
+Safety's surviving mutants: `R3-between-rule-dropped`, `R3-near-level-loose`,
+`R3m-near-strict`, `R3-profile-own-without-want`, `R3-double-probe`,
+`R3-probe-during-send`, both `warm-shader.sh` guards and
+`R3m-clock-in-night-6h` now each have a test and are in `mutations.json`.
+Not added: `R3-stale-hold-ownTarget-zero` (its clause is gone),
+`R3-cleared-window-wide` (equivalent: the window is used once now),
+`R3-fresh-wait-short` (R1-L2's 1.5 s wait: a shorter one ends in the same
+state, Omarchy's toggle re-sends its 4000K for 2 s and Locus then sees a
+hand; only a flash differs), and `R3m-twilight-dusk-day-before` (equivalent
+on real inputs: a scan of every latitude and longitude, all year, Start up to
+2 h after sunset, found no difference; the comment says so). Also dropped:
+`off-sets-gamma` (round 1), now equivalent, since R2-L10's "never changed
+full brightness" guard returns first whenever Locus is off.
 
 ## Log
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the

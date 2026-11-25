@@ -15,3 +15,9 @@ var clearedAt = 0
 // The last temperature a Locus instance set (null for none yet). Survives a
 // plugin reload, so the new instance recognizes its own tint at the first look.
 var lastApplied = null
+
+// Whether Locus's own dimming is on the screen (null for unknown). Its
+// teardown takes the dimming off and says so here, so the next instance
+// doesn't send gamma again for nothing; a shell restart reads the
+// $XDG_RUNTIME_DIR/locus-last note instead (R3-L3).
+var dimLeft = null
