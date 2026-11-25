@@ -23,8 +23,8 @@ in the same commit as the work.
 ## Where things stand (update this when you stop)
 
 - **2026-11-24: 2.0.1 in progress on branch `release-2.0.1`** (see "Release
-  2.0.1" at the end). Built and tested offscreen; waiting on Cody for the
-  Omarchy Night Light choice, a live test, release notes and the merge.
+  2.0.1" at the end). Built and tested offscreen; live test next, then
+  release notes and the merge (Cody approves).
 - **2026-11-22: released and listed on the marketplace** (#15493,
   approved-and-verified at 25ff262). Every phase is done (B8 and phase C
   skipped by Cody's decision); v2.0.0 is public; fixes since the tag are
@@ -471,8 +471,8 @@ plugin design"), and thoughts on Omarchy's own Night Light.
       unknown keys kept, re-read before saving, failed saves rolled back and
       said, an empty read waits half a second, a panel line and one
       notification. `Model.readHalf`, `unknownKeys`, `patchBlocked` with node tests.
-- [x] `tests/service.test.sh` (31 checks, offscreen), `tests/run`,
-      `tests/mutate.js` with 14 mutants, all killed with `--all`. Dropped one,
+- [x] `tests/service.test.sh` (38 checks with the item below, offscreen),
+      `tests/run`, `tests/mutate.js` with 17 mutants, all killed with `--all`. Dropped one,
       `reattach-load-failure-not-ignored` (removing `if (reattaching) return`
       in `halfLoadFailed`): measured equivalent, since clearing and re-setting
       a FileView's path emits no load failure in Quickshell 0.3.2 (a mutant
@@ -483,7 +483,10 @@ plugin design"), and thoughts on Omarchy's own Night Light.
       route hides the icon with `omarchy-shell shell setBarWidget` and warns
       not to drag it off; Developing lists the new tests.
 - [x] `manifest.json` 2.0.1; `omarchy plugin validate .` passes
-- [ ] Omarchy's Night Light: Cody's choice (CLAUDE.md "Status")
+- [x] Omarchy's Night Light (Cody chose 2026-11-24): no shell.json writes;
+      the status line says "Set elsewhere to 4000K until ..." / "Turned off
+      elsewhere until ..." while an outside change holds the screen, and Back
+      to schedule shows to hand it back. 7 service-test checks, 3 mutants.
 - [ ] Live test on Cody's machine (branch into the installed clone,
       `omarchy restart shell`): a daytime preview from the panel, a typo in
       locus.json (the panel line and notification), then put it back

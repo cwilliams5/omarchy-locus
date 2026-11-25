@@ -233,6 +233,11 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   look after a restart).
 - The panel's 24-hour strip comes from `Model.daySamples`, worked out only
   while the panel is open.
+- A change Locus didn't make (Omarchy's toggle, a `hyprctl` command) is
+  `externalHold`: left alone until the plan's next on/off change
+  (`plan.until`), shown as "Set elsewhere" / "Turned off elsewhere" (6000K
+  and up reads as off, as Omarchy's toggle reads it), and ended at once by
+  Back to schedule.
 - Pausing is bindings, not polling: `ToplevelManager.activeToplevel` for the
   app's class, `Hyprland.activeToplevel.lastIpcObject.fullscreen` for real
   fullscreen, refreshed on Hyprland's `fullscreen`/`activewindowv2`/
@@ -335,7 +340,7 @@ Quickshell 0.3.2.
   - `node tests/model.test.js`, in New York, Los Angeles and UTC; the "sun
     schedule follows the day" test assumes New York and fails in Asia/Tokyo
     (inherited).
-  - `tests/service.test.sh` (31 checks): the real `Service.qml` and
+  - `tests/service.test.sh` (38 checks): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, no Hyprland
     connection, Omarchy's `KeyboardPanel` stubbed. Every command Locus runs
@@ -415,16 +420,17 @@ fb8763a, 25ff262 (marketplace review), then on the branch: the preview fix
 the schedule back, undoing it), the settings rules (rule 13), the offscreen
 service test and mutation check, and the README (hyprsunset#103 fixed
 upstream; the indicators route hides the icon by command, with a warning
-not to drag it off). Version is 2.0.1 in `manifest.json`. Left: Cody's
-choice on Omarchy's Night Light (below), a live test, release notes he
-approves, merge, release, then the Plugin verification form.
+not to drag it off). Version is 2.0.1 in `manifest.json`. Also the "set elsewhere" status line (below). Left: a live test, release
+notes Cody approves, merge, release, then the Plugin verification form.
 
-**Open, Cody to decide:** what Locus does about Omarchy's own Night Light.
-Writing `shell.json` to remove it is out (rule 10 and the README's promise;
-and a disabled Locus would leave no night light). Proposed instead: while
-something outside Locus holds the temperature (`externalHold`, usually
-Omarchy's toggle at 4000K), the status line says so instead of "Off ·
-Warms at ..." (today it doesn't), with the Resume button to hand back.
+**Omarchy's own Night Light** (Cody, 2026-11-24): no `shell.json` writes to
+remove it (rule 10 and the README's promise; and a disabled Locus would
+leave no night light). Instead, while something outside Locus holds the
+temperature (`externalHold`, usually Omarchy's toggle), the status line says
+so ("Set elsewhere to 4000K until 6:42 PM", "Turned off elsewhere until
+6:30 AM"; `Service.elsewhere`, `Status.line`) instead of what Locus would
+show, and Back to schedule (`hold("clear")`) shows to hand the screen back.
+In 2.0.1.
 
 **Upstream:** hyprwm/hyprsunset#103 fixed 2026-11-24 (7d75ea3), unreleased;
 see the platform fact for what to do when it arrives.

@@ -96,5 +96,26 @@
     "find": "    if (blocked.state && STATE_KEYS.indexOf(key) !== -1) return true",
     "replace": "    if (false && STATE_KEYS.indexOf(key) !== -1) return true",
     "why": "a change to a broken state file isn't refused"
+  },
+  {
+    "name": "elsewhere-not-said",
+    "file": "Status.js",
+    "find": "  if (service.elsewhere) {",
+    "replace": "  if (false) {",
+    "why": "2.0.0's behaviour: the panel says Off (or Warm) while something else holds the screen"
+  },
+  {
+    "name": "resume-hidden-when-set-elsewhere",
+    "file": "Panel.qml",
+    "find": "(root.service.holding || root.service.elsewhere)",
+    "replace": "root.service.holding",
+    "why": "no button to hand the screen back after an outside change"
+  },
+  {
+    "name": "elsewhere-off-misread",
+    "file": "Service.qml",
+    "find": "elsewhere && actualTemp >= Model.FRESH_TEMP",
+    "replace": "elsewhere && actualTemp < Model.FRESH_TEMP",
+    "why": "turned off elsewhere reads as set to a temperature, and the other way round"
   }
 ]

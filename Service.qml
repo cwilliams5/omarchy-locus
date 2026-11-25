@@ -155,8 +155,14 @@ Item {
   property var lastScheduleOn: null
   // The temperature tick() last sent, to spot the next ramp step.
   property var lastLevel: null
-  // Something else set the temperature, so ramp steps wait for the next change.
+  // Something else set the temperature (usually Omarchy's Night Light toggle,
+  // at 4000K or off), so ramp steps wait for the next change. The status line
+  // says so, and Back to schedule (hold "clear") hands the screen back.
   property bool externalHold: false
+  // What the panel says about it: whether the outside change turned the tint
+  // off (anything from 6000K up reads as off, as Omarchy's toggle reads it).
+  readonly property bool elsewhere: externalHold && actualTemp !== null
+  readonly property bool elsewhereOff: elsewhere && actualTemp >= Model.FRESH_TEMP
   // switchTo fades for itself, so tick() leaves the screen alone meanwhile.
   property bool switching: false
   property int fadeFrom: 0

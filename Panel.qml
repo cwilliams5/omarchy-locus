@@ -302,8 +302,10 @@ Panel {
             onClicked: if (root.serviceReady) root.service.hold("morning", 0)
           }
 
+          // Ends a hold, or hands the screen back after something else set it.
           Button {
-            visible: root.serviceReady && root.service.holding
+            objectName: "resumeButton"
+            visible: root.serviceReady && (root.service.holding || root.service.elsewhere)
             text: root.locusOn ? strings.t("hold.resume") : strings.t("hold.end")
             tooltipText: root.locusOn ? strings.t("hold.resumeTip") : strings.t("hold.endTip")
             bordered: true

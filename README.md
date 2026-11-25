@@ -285,7 +285,10 @@ changes; while the panel is open only the mark moves, once a minute.
 
 `omarchy toggle nightlight` still works. It uses Omarchy's fixed 4000K, and
 Locus leaves that alone until its next scheduled change, even during a
-gradual change.
+gradual change. Meanwhile Locus's panel says so ("Set elsewhere to 4000K
+until 6:42 PM", or "Turned off elsewhere until 6:30 AM"), and **Back to
+schedule** hands the screen back to Locus at once. The same goes for any
+other change Locus didn't make, such as a `hyprctl hyprsunset` command.
 
 ## Pausing for apps
 

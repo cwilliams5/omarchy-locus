@@ -134,9 +134,12 @@ ShellRoot {
       return JSON.stringify({
         loaded: svc.settingsLoaded, problem: svc.settingsProblem, previewing: svc.previewing,
         temperature: svc.temperature, twilight: svc.twilight, holding: svc.holding,
-        panelReady: !!p && p.serviceReady, lineShown: !!line && line.visible, lineText: line ? line.text : "missing"
+        panelReady: !!p && p.serviceReady, lineShown: !!line && line.visible, lineText: line ? line.text : "missing",
+        statusLine: p ? p.statusText() : "", resumeShown: !!find(p, "resumeButton") && find(p, "resumeButton").visible
       })
     }
+    // A look now, instead of waiting up to a minute for the next one.
+    function look(): string { svc.tick(); return "ok" }
   }
 }
 EOF
@@ -156,6 +159,7 @@ qs_pid=$!
 fail=0
 st() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest state 2>/dev/null | jq -r "$1"; }
 ctl() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call io.github.cwilliams5.locus.control "$@" 2>/dev/null; }
+qs_look() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest look >/dev/null 2>&1; }
 sfile() { jq -c "$1" "$settings_dir/locus.json" 2>/dev/null; }
 statefile() { jq -c "$1" "$settings_dir/locus-state.json" 2>/dev/null; }
 notes() { grep -c '^notify-send' "$dir/calls.txt" 2>/dev/null || true; }
@@ -190,6 +194,24 @@ check "...and still shows once hyprsunset is up" "$(st .previewing),$(cat "$dir/
 check "...without a clear in between" "$(grep -c '^hyprctl hyprsunset identity' "$dir/calls.txt")" "0"
 sleep 7.5
 check "...then ends after its ten seconds (Locus is off)" "$(st .previewing),$(cat "$dir/sunset")" "false,6500"
+check "...the status line says Off, no Back to schedule button" "$(st .statusLine),$(st .resumeShown)" "Off,false"
+
+# Something else sets the temperature (Omarchy's Night Light toggle): the
+# panel says so instead of "Off", and the button hands the screen back.
+echo 4000 > "$dir/sunset"; qs_look; sleep 0.6
+check "set elsewhere while Locus is off: said, with the button" "$(st .statusLine),$(st .resumeShown)" "Set elsewhere to 4000K,true"
+check "...and left alone" "$(cat "$dir/sunset")" "4000"
+ctl resume >/dev/null; sleep 2.6
+check "...the button clears it (Locus is off)" "$(cat "$dir/sunset"),$(st .statusLine),$(st .resumeShown)" "6500,Off,false"
+# Locus on and warm (custom hours around now), then turned off elsewhere.
+ctl hours "$(date -d '-2 hours' +%H:%M)" "$(date -d '+2 hours' +%H:%M)" >/dev/null; ctl schedule custom >/dev/null; ctl on >/dev/null; sleep 2.6
+warm=$(cat "$dir/sunset")
+echo 6500 > "$dir/sunset"; qs_look; sleep 0.6
+check "turned off elsewhere while warm: said, with when Locus takes over" "$(st '.statusLine | test("^Turned off elsewhere until ")'),$(st .resumeShown)" "true,true"
+check "...and left alone" "$(cat "$dir/sunset")" "6500"
+ctl resume >/dev/null; sleep 2.6
+check "...Back to schedule warms it again" "$(cat "$dir/sunset"),$(st '.statusLine | test("elsewhere")')" "$warm,false"
+ctl off >/dev/null; ctl schedule sun >/dev/null; sleep 2.6
 
 # Broken while running: the last good settings keep running, nothing is
 # saved to that file, the state file still saves.

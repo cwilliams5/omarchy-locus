@@ -9,6 +9,15 @@
 function line(service, t, clock) {
   if (!service) return t("status.off")
   if (service.previewing) return t("status.preview")
+  // Something else set the temperature (Omarchy's Night Light, usually): say
+  // so, and when Locus takes over again, rather than what Locus would show.
+  if (service.elsewhere) {
+    var until = service.plan && service.plan.until ? service.plan.until : 0
+    if (service.elsewhereOff)
+      return until ? t("status.elsewhereOffUntil").arg(clock(until)) : t("status.elsewhereOff")
+    return until ? t("status.elsewhereUntil").arg(service.actualTemp).arg(clock(until))
+      : t("status.elsewhere").arg(service.actualTemp)
+  }
   if (service.pausedNow)
     return service.frontLabel !== "" ? t("status.paused").arg(service.frontLabel) : t("status.pausedPlain")
   var status = service.status
@@ -21,6 +30,6 @@ function line(service, t, clock) {
 
 function tooltip(service, t, clock, kelvin) {
   var text = line(service, t, clock)
-  if (service && service.nightOn) text = t("tooltip.withKelvin").arg(text).arg(kelvin)
+  if (service && service.nightOn && !service.elsewhere) text = t("tooltip.withKelvin").arg(text).arg(kelvin)
   return (service && service.locusOn ? t("tooltip.turnOff") : t("tooltip.turnOn")).arg(text)
 }
