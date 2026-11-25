@@ -1231,6 +1231,34 @@ ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 t unload; sleep 0.3; t load; for _ in $(seq 1 20); do [ "$(st .loaded)" = true ] && break; sleep 0.05; done; ctl off >/dev/null; sleep 2.5; t poke previewMilliseconds 3000
 check "a switch before the first look after a reload: the cleanup marker is used up (R6-F3)" "$(awk '{ print $1 }' "$dir/run/locus-cleared")" "0"
 await sun 6500 5 >/dev/null; sleep 2.5
+# Strict review round 7.
+# A crash early in a preview (Locus off): the note says a preview was
+# showing, written at once, so the next start clears it (R7-F1).
+ctl off >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5
+t poke previewMilliseconds 10000; ctl preview 2000 >/dev/null; await sun 2000 3 >/dev/null; sleep 0.3
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; relaunch_qs; qs_look; sleep 1
+check "a crash half a second into a preview: cleared at the next start, no hold (R7-F1)" "$(await sun 6500 5),$(st .externalHold)" "6500,false"
+sleep 2.5
+# A preview over a tint set elsewhere that has gone since Locus last looked:
+# nothing stale is given back (R7-F2).
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6; echo 6500 > "$state/sunset"
+ctl preview 2500 >/dev/null
+check "a preview after a tint set elsewhere went unseen: it ends at neutral, no hold (R7-F2)" "$(await sun 2500 3),$(await sun 6500 6),$(st .externalHold)" "2500,6500,false"
+# ...and one over a tint that hyprsunset's restart wiped during the preview.
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+t poke previewMilliseconds 6000; ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null
+stop_sunset; start_sunset 6000; qs_look; sleep 1
+check "hyprsunset restarted during a preview over 4000K: the end doesn't bring 4000K back (R7-F2)" "$(await sun 6500 10),$(st .externalHold)" "6500,false"
+t poke previewMilliseconds 3000; sleep 1
+# A look that answers ends a run of timed-out looks (the 1 s pace's count).
+t timedOutLook; qs_look; sleep 0.5
+check "an answered look resets the timed-out count" "$(valof timedOutLooks)" "0"
+# Removed during a preview over a tint set elsewhere, after an unseen change:
+# the teardown looks first and gives nothing back over the newer tint.
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4500 > "$state/sunset"; t unload; sleep 1.5
+check "removed during a preview, a newer tint set unseen: the teardown leaves it (it looks first)" "$(sun)" "4500"
+t load; t poke previewMilliseconds 3000; sleep 2; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 

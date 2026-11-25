@@ -998,7 +998,8 @@ Safety, low:
 - [ ] R4-F6. A shell crash during a preview over an outside tint loses that
       tint (the next start clears the stranded preview to Locus's level). Not
       changed: the note would need the outside tint too, for a crash inside a
-      10 s window; the result is Locus's own level, not a wrong tint.
+      10 s window; the result is Locus's own level, not a wrong tint (since
+      R7-F1, also within the preview's first 2 s).
 - [x] R4-F7. `hours 9pm 7am` and `schedule Custom` reset the saved values to
       the defaults (the patch went through `normalizeSettings`). Fixed: both
       validate and answer `invalid`. Tested.
@@ -1208,6 +1209,36 @@ Fit (no critical, high or medium; its own mutants: 22 of 32 killed):
 - [ ] Nits not changed: a failed `identity` after switching off isn't retried;
       R5-FF1 brings the night back once over "turned off elsewhere" when
       updating from 2.0.0 (by design: the old cleanup can't be told apart).
+
+## Strict review, round 7 (2026-11-26, on c65e522, Cody's go)
+
+Reports `locus-review7-safety.md` and `locus-review7-fit.md`.
+
+Safety (no critical, high or medium; restarts, reloads, updates from 2.0.0,
+hangs, settings abuse, stale runtime files and slow cleanups all held):
+- [x] R7-F1 (low): a crash early in a preview (the note is written 2 s after
+      a change, and a drag keeps restarting that) stranded the preview,
+      read as "Set elsewhere" (with Locus off, until Back to schedule).
+      Fixed: while a preview shows, the note carries a "p" flag, written at
+      once; the next start takes whatever is on screen as that preview
+      (Locus's own), once. Tested (a crash half a second in). R4-F6's
+      reason updated: a crash during a preview over an outside tint still
+      loses that tint, by design.
+- [x] R7-F2 (low): a preview took the tint to give back from a look up to a
+      minute old (a tint turned off since came back at its end), and kept it
+      when hyprsunset restarted mid-preview. Fixed: a preview starting over a
+      tint set elsewhere looks first (drag values during that look are kept,
+      the latest sent); a restart clears the tint to give back. Tested both.
+- [x] R7-F3 (low): `localAt` probed only 12 hours either side, wrong at clock
+      changes in UTC+13 and +13:45 (Auckland, Chatham). Now 26 hours; a sweep
+      of all 312 zones in `zone1970.tab` passes. Node tests for both.
+- [x] Tests: the reset of the timed-out count, and the teardown's give-back
+      looking first (both untested, the reviewer's mutants survived): checked.
+      Not added: `R7-teardown-dimleft-kept` (a cost guard, one extra gamma
+      send after a reload).
+- [ ] Nit, not changed: an outside tint that comes back to exactly Locus's
+      level counts as Locus's own, so removal then takes it off (Omarchy's
+      toggle did set it; defensible).
 
 ## Log
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the

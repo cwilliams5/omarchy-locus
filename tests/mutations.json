@@ -1577,8 +1577,8 @@
   {
     "name": "F-preview-timer-not-restarted",
     "file": "Service.qml",
-    "find": "      previewEnding = false\n      previewTimer.restart()",
-    "replace": "      previewEnding = false\n      previewTimer.start()",
+    "find": "    } else {\n      previewing = true\n      previewEnding = false\n      previewTimer.restart()",
+    "replace": "    } else {\n      previewing = true\n      previewEnding = false\n      previewTimer.start()",
     "why": "a second preview (slider still moving) ends at the first one's time",
     "from": "review3-fit"
   },
@@ -1913,8 +1913,8 @@
   {
     "name": "R5-renewed-preview-keeps-hand",
     "file": "Service.qml",
-    "find": "      if (externalHold) {\n        previewOutside = actualTemp",
-    "replace": "      if (!previewing && externalHold) {\n        previewOutside = actualTemp",
+    "find": "    } else if (externalHold) {\n      // Over a tint set elsewhere: look first",
+    "replace": "    } else if (externalHold && !previewing) {\n      // Over a tint set elsewhere: look first",
     "why": "a preview renewed after an outside change leaves its own tint on (R5-F2)",
     "from": "round5"
   },
@@ -2077,5 +2077,53 @@
     "replace": "        freshSeenAt = 0\n        step()\n        return",
     "why": "Locus off: a hold stays after hyprsunset's own 6000K (R6-FF3)",
     "from": "round6"
+  },
+  {
+    "name": "R7-timedout-count-never-reset",
+    "file": "Service.qml",
+    "find": "    if (!(reported === null && trimmed === \"\" && !sunsetDown)) timedOutLooks = 0\n",
+    "replace": "",
+    "why": "after one long hang, the 1 s pace for a failed send never comes back",
+    "from": "review7-safety"
+  },
+  {
+    "name": "R7-giveback-without-look",
+    "file": "Service.qml",
+    "find": "Quickshell.execDetached([\"sh\", \"-c\", look + 'timeout 3 hyprctl hyprsunset temperature \"$2\"",
+    "replace": "Quickshell.execDetached([\"sh\", \"-c\", 'timeout 3 hyprctl hyprsunset temperature \"$2\"",
+    "why": "the teardown's give-back of a preview's outside tint sends blind (R4-F5's give-back half)",
+    "from": "review7-safety"
+  },
+  {
+    "name": "R7-preview-note-ignored",
+    "file": "Service.qml",
+    "find": "    if (previewNoteSeen && Registry.lastApplied === null) return true\n",
+    "replace": "",
+    "why": "a crash early in a preview leaves its tint, read as set elsewhere (R7-F1)",
+    "from": "round7"
+  },
+  {
+    "name": "R7-stale-outside-given-back",
+    "file": "Service.qml",
+    "find": "        var neutral = seen === null || (seen >= Model.FRESH_TEMP && root.currentLevel() >= Model.FRESH_TEMP)",
+    "replace": "        var neutral = seen === null",
+    "why": "a preview gives back an outside tint that has already gone (R7-F2)",
+    "from": "round7"
+  },
+  {
+    "name": "R7-restart-keeps-preview-outside",
+    "file": "Service.qml",
+    "find": "      previewOutside = null\n      if (previewEnding) previewing = false",
+    "replace": "      if (previewEnding) { previewOutside = null; previewing = false }",
+    "why": "hyprsunset restarted mid-preview: the end brings back the tint the restart wiped (R7-F2)",
+    "from": "round7"
+  },
+  {
+    "name": "R7-localat-probes-12h",
+    "file": "Model.js",
+    "find": "  for (var p = -26; p <= 26; p += 2) probes.push(wall + p * 3600000)",
+    "replace": "  for (var p = -12; p <= 12; p += 2) probes.push(wall + p * 3600000)",
+    "why": "local times wrong at clock changes in UTC+13 and +13:45 (R7-F3)",
+    "from": "round7"
   }
 ]

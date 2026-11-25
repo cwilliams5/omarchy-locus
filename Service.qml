@@ -272,6 +272,9 @@ Item {
   property var lastAppliedNote: null
   // The note says Locus's dimming was on screen when it was written.
   property bool dimLeftNote: false
+  // The note says a preview was showing (a crash during it): whatever is on
+  // screen at the first look is that preview, Locus's own (R7-F1).
+  property bool previewNoteSeen: false
   // A freshly started hyprsunset (6000K) seen while Locus wants the screen
   // neutral: Omarchy's toggle may have just started it to set its own value,
   // so Locus waits a moment before clearing it.
@@ -284,7 +287,12 @@ Item {
   property int applyTarget: 0
   // A preview's time is up; it ends at the next look's answer (endPreview).
   property bool previewEnding: false
-  onPreviewingChanged: if (!previewing) previewEnding = false
+  onPreviewingChanged: {
+    if (!previewing) previewEnding = false
+    // The note says a preview is on screen, at once (not after 2 s): a crash
+    // early in a preview left its tint, read as "set elsewhere" (R7-F1).
+    if (appliedFile.path !== "") appliedFile.setText(noteText())
+  }
   // The tint being sent is one set elsewhere, given back (a preview's end):
   // not noted as Locus's own (R3-M1).
   property bool applyOutside: false
@@ -591,24 +599,51 @@ Item {
     if (!settingsLoaded) return
     var clamped = Model.clampTemp(kelvin)
     fadeTimer.stop()
+    // A look is under way before this preview's first send (below): the
+    // latest value waits for it.
+    if (previewLooking) {
+      previewPending = clamped
+      return
+    }
     if (clamped === currentLevel() && !externalHold && previewOutside === null) {
       previewing = false
       previewTimer.stop()
+    } else if (externalHold) {
+      // Over a tint set elsewhere: look first, so what's given back at the
+      // end is what's on screen now, not what a look up to a minute ago saw
+      // (R7-F2: a tint turned off since came back). A preview renewed after
+      // such a change gives back that newer one (R5-F2). Another change
+      // during the preview is watched for (externalHold again then).
+      previewing = true
+      previewEnding = false
+      previewTimer.restart()
+      previewLooking = true
+      previewPending = clamped
+      sunsetRequest(["temperature"], function(reply) {
+        root.previewLooking = false
+        if (!root.previewing) return
+        var text = String(reply).trim()
+        var seen = /^[0-9]+$/.test(text) ? Number(text) : null
+        // Still a tint set elsewhere: give that back. Neutral while Locus
+        // wants neutral (or nothing read): there's nothing to give back.
+        var neutral = seen === null || (seen >= Model.FRESH_TEMP && root.currentLevel() >= Model.FRESH_TEMP)
+        root.previewOutside = neutral ? null : seen
+        root.externalHold = false
+        root.apply(root.previewPending, "preview")
+      })
+      return
     } else {
-      // Over a tint set elsewhere: remember it to give back, and watch for
-      // another change during the preview (externalHold again then). A
-      // preview renewed after such a change gives back that newer one
-      // (R5-F2: its own value stayed on, called someone else's).
-      if (externalHold) {
-        previewOutside = actualTemp
-        externalHold = false
-      }
       previewing = true
       previewEnding = false
       previewTimer.restart()
     }
     apply(clamped, "preview")
   }
+
+  // A preview's first look over a tint set elsewhere is under way, and the
+  // value to show once it answers.
+  property bool previewLooking: false
+  property int previewPending: 0
 
   // The temperature showing now: the bedtime one once bedtime has come. In Movie
   // mode this also ends the milder temperature, keeping the hold's end.
@@ -1081,6 +1116,11 @@ Item {
   }
 
   function consumeCleanup() {
+    // The note's preview flag is the first look's too: used once.
+    if (previewNoteSeen) {
+      previewNoteSeen = false
+      if (appliedFile.path !== "") appliedFile.setText(noteText())
+    }
     Registry.clearedAt = 0
     if (clearedMarkerPath !== "" && cleanupStamp() > 0) clearedFile.setText("0\n")
   }
@@ -1096,6 +1136,8 @@ Item {
     // A reload's own cleanup leaves the screen neutral; anything else isn't it
     // (R3-L1: any reading used to pass for a minute).
     if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true
+    // A preview a crash stranded: the note says one was showing (R7-F1).
+    if (previewNoteSeen && Registry.lastApplied === null) return true
     // No note at all in this session's runtime folder: a fresh login, or an
     // update from a version that kept none (2.0.0), whose teardown at
     // `omarchy restart shell` cleared the night without a marker. A neutral
@@ -1248,10 +1290,11 @@ Item {
   }
 
   // The note's text: the temperature Locus last set (0 for none of its own),
-  // then 1 while its own dimming is on screen.
+  // then 1 while its own dimming is on screen, then "p" while a preview shows.
   function noteText() {
     var kelvin = Registry.lastApplied !== null ? Registry.lastApplied : lastAppliedNote
-    return String(kelvin || 0) + " " + (dimmedByUs ? "1" : "0") + "\n"
+    // (Not once a change made elsewhere is seen during it: that's on screen.)
+    return String(kelvin || 0) + " " + (dimmedByUs ? "1" : "0") + (previewing && !externalHold ? " p" : "") + "\n"
   }
 
   // The screen holds a tint set elsewhere: nothing on it is Locus's to claim
@@ -1291,6 +1334,7 @@ Item {
       var kelvin = parseInt(parts[0], 10)
       if (root.lastAppliedNote === null && kelvin >= 500 && kelvin <= 20000) root.lastAppliedNote = kelvin
       if (parts[1] === "1") root.dimLeftNote = true
+      if (parts[2] === "p") root.previewNoteSeen = true
     }
   }
 
@@ -1445,12 +1489,11 @@ Item {
       freshSeenAt = 0
       fadeTimer.stop()
       externalHold = false
-      // A preview ending now: hyprsunset restarted, so neither it nor a tint
-      // it was shown over is on screen any more. The schedule goes back.
-      if (previewEnding) {
-        previewOutside = null
-        previewing = false
-      }
+      // hyprsunset restarted: a tint a preview was shown over is gone, so
+      // nothing to give back at its end (R7-F2: it came back). A preview
+      // ending now ends here; the schedule goes back.
+      previewOutside = null
+      if (previewEnding) previewing = false
       lastLevel = currentLevel()
       // A slider preview keeps showing until it ends: in the day hyprsunset is
       // usually down, so a preview is what starts it, and putting the schedule

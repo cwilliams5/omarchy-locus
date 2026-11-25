@@ -751,7 +751,10 @@ function localAt(nowMs, dayOffset, minutes) {
   // candidate; the earliest that really shows the wanted time is the first
   // occurrence (R2-L5).
   var offsets = []
-  var probes = [wall - 43200000, wall - 10800000, wall, wall + 10800000, wall + 43200000]
+  // Offsets run from -12 to +14 hours, so the probes reach a day and two
+  // hours either side (12 hours missed UTC+13 and +13:45, R7-F3).
+  var probes = []
+  for (var p = -26; p <= 26; p += 2) probes.push(wall + p * 3600000)
   for (var i = 0; i < probes.length; i++) {
     var offset = new Date(probes[i]).getTimezoneOffset()
     if (offsets.indexOf(offset) === -1) offsets.push(offset)
@@ -1441,6 +1444,7 @@ function modePatch(settings, mode) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    localAt: localAt,
     MIN_TEMP: MIN_TEMP,
     MAX_TEMP: MAX_TEMP,
     OFF_TEMP: OFF_TEMP,

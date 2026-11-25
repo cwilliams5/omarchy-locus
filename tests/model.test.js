@@ -175,6 +175,18 @@ test("custom hours starting in the spring-forward gap: the night is the part tha
   assert.strictEqual(execFileSync(process.execPath, ["-e", code], { env: Object.assign({}, process.env, { TZ: "America/New_York" }), encoding: "utf8" }).trim(), "2")
 })
 
+test("local times at clock changes in UTC+13 and +13:45 too (R7-F3: Auckland, Chatham)", () => {
+  const { execFileSync } = require("child_process")
+  const run = (zone, code) => execFileSync(process.execPath, ["-e", `const M = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))}); ${code}`],
+    { env: Object.assign({}, process.env, { TZ: zone }), encoding: "utf8" }).trim()
+  // Auckland, 5 April 2026: 03:00 goes back to 02:00; 02:30 first happens at 13:30 UTC (the day before).
+  assert.strictEqual(run("Pacific/Auckland", "console.log(M.localAt(Date.UTC(2026, 3, 4, 12), 0, 150) === Date.UTC(2026, 3, 4, 13, 30))"), "true")
+  // Auckland, 27 September 2026: 02:00 jumps to 03:00; 02:30 doesn't exist, so the jump itself (14:00 UTC the day before).
+  assert.strictEqual(run("Pacific/Auckland", "console.log(new Date(M.localAt(Date.UTC(2026, 8, 26, 12), 0, 150)).toISOString())"), "2026-09-26T14:00:00.000Z")
+  // Chatham, 27 September 2026: 02:45 jumps to 03:45; 03:00 doesn't exist: the jump (14:00 UTC).
+  assert.strictEqual(run("Pacific/Chatham", "console.log(new Date(M.localAt(Date.UTC(2026, 8, 26, 12), 0, 180)).toISOString())"), "2026-09-26T14:00:00.000Z")
+})
+
 test("custom hours through the autumn clock change: one off, one on (R2-L5)", () => {
   // New York, 1 Nov 2026: 01:00 to 02:00 happens twice. An off time at 01:30
   // came round twice and turned the night back on in between.

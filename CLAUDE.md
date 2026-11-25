@@ -120,10 +120,12 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      tint, Locus off too (R3-M1). The first look also sets `ownTarget` to
      Locus's level, or a fresh instance dropped "turned off elsewhere" at
      its second look (R3-H1);
-   - a preview (over an outside tint it ends back at it, `previewOutside`; a
-     change made during it is kept, since its end is a look too:
-     `endPreview` then `finishPreview`, R3-M2): the command line's
-     `preview`, and the slider and presets while Locus is off;
+   - a preview (over an outside tint it ends back at it, `previewOutside`,
+     taken from a look made as the preview starts, R7-F2; a change made
+     during it is kept, since its end is a look too: `endPreview` then
+     `finishPreview`, R3-M2): the command line's `preview`, and the slider
+     and presets while Locus is off. While one shows, the note carries a
+     "p" flag at once, so a crash's stranded preview is cleared (R7-F1);
    - the moment right after a send (a different reading is a hand, unless
      it's a profile's value or the send itself failed, `applyFailed`).
    - the teardown (removal, every plugin reload): its detached shell reads
