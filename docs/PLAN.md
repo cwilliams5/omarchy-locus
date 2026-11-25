@@ -487,9 +487,19 @@ plugin design"), and thoughts on Omarchy's own Night Light.
       the status line says "Set elsewhere to 4000K until ..." / "Turned off
       elsewhere until ..." while an outside change holds the screen, and Back
       to schedule shows to hand it back. 7 service-test checks, 3 mutants.
-- [ ] Live test on Cody's machine (branch into the installed clone,
-      `omarchy restart shell`): a daytime preview from the panel, a typo in
-      locus.json (the panel line and notification), then put it back
+- [x] Live test on Cody's machine, 2026-11-24 evening, 850fc44 (Locus off,
+      hyprsunset down, so the daytime case): a 3000K preview started
+      hyprsunset and held for its ten seconds, then cleared; Omarchy's toggle
+      showed "Set elsewhere to 4000K" with End hold, which cleared it; a typo
+      in locus.json showed the red panel line and one notification, a change
+      was refused with the file untouched, and the restored file read clean.
+      No QML errors. Both files byte-identical afterwards; back on main.
+      Found, existing since 25ff262 (for the strict review): when Omarchy's
+      toggle starts hyprsunset, Locus noticed only at its next one-minute
+      look, not through the socket watch (twice: with and without a look
+      since hyprsunset went down). Within rule 2's minute, but the "within
+      about 2 s" platform fact didn't hold here; check whether Locus is
+      probing every minute while hyprsunset is down (the cost 25ff262 removed).
 - [ ] Release notes (Cody approves), privacy scan, merge to main, tag,
       `gh release create v2.0.1`
 - [ ] Marketplace "Plugin verification" request with the full SHA (Cody
