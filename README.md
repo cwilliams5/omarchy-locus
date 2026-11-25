@@ -61,7 +61,7 @@ through lie on a curve called the Planckian locus.)
   (a short command, about twice a night, plus once each way when an app
   pauses it), and it looks
   only when something is due (at least once a minute while hyprsunset runs,
-  so changes made elsewhere are noticed): about 1,500 to 1,700 looks a day at a
+  so changes made elsewhere are noticed): about 1,500 to 1,900 looks a day at a
   fraction of a millisecond each. See [Battery](#battery).
 - **Plays well with Omarchy.** Omarchy's own Night Light toggle still works:
   Locus treats it as a hold until its next scheduled change. Locus never

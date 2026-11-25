@@ -1190,13 +1190,23 @@ ctl hours "$(hm '-2 hours')" "$(hm '+3 hours')" >/dev/null; sleep 0.6
 check "turned off elsewhere, then the hours changed: the until time follows" "$([ "$(st .untilText)" != "$until1" ] && [ -n "$until1" ] && echo follows || echo "$until1 -> $(st .untilText)"),$(st .externalHold)" "follows,true"
 ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Strict review round 6.
+# Locus off: a tint set elsewhere, then hyprsunset's own 6000K (its identity
+# profile at 07:00, or a restart): the tint is gone, and so is the hold
+# (R6-FF3: "Turned off elsewhere" stayed all day).
+ctl off >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5; echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+check "Locus off, 4000K set elsewhere: held" "$(st .externalHold)" "true"
+echo 6000 > "$state/sunset"; qs_look; sleep 0.6
+check "...then hyprsunset's own 6000K: no hold left (R6-FF3)" "$(st .externalHold),$(st .resumeShown)" "false,false"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 # Daylight saving in the shell's own engine, not only in node (R6-F4).
 check "the spring gap in the shell's own engine: the night is the part that exists (R5-F5, R6-F4)" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest dstSpring 2>/dev/null)" "2"
 check "the autumn repeat in the shell's own engine: off once, at the first 01:30 (R2-L5, R6-F4)" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest dstAutumn 2>/dev/null)" "05:30 off"
 # Switched off during a long hang: timed-out looks don't use up the re-send
 # tries; once hyprsunset answers, off, not "set elsewhere" (R6-F1).
 ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
-touch "$state/nostart" "$state/hang"; ctl off >/dev/null; sleep 7; t poke applyAttempts 29; qs_look; sleep 6.5; rm -f "$state/hang"; qs_look
+# (The switch-off's sends fail one by one first, 5 s each; a look waits for
+# them, so the tries are set once they've drained and a look has timed out.)
+touch "$state/nostart" "$state/hang"; ctl off >/dev/null; sleep 20; t poke applyAttempts 29; sleep 7; rm -f "$state/hang"; qs_look
 check "switched off during a long hang: once it answers, off, not set elsewhere (R6-F1)" "$(await sun 6500 15),$(st .externalHold),$(st .statusLine)" "6500,false,Off"
 hung_cleanup; sleep 2.5
 # A graceful restart during a preview over a tint set elsewhere (Locus off):

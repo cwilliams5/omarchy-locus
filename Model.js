@@ -315,8 +315,13 @@ function realFullscreen(bits) {
   return (Number(bits) & 2) !== 0
 }
 
+// Omarchy's own screensaver runs fullscreen: not a reason to pause the night
+// (it went neutral and full brightness while it ran, R6-FF2). Listing it by
+// hand still works.
+var SCREENSAVER_CLASS = "org.omarchy.screensaver"
+
 function pausedFor(settings, appClass, fullscreen) {
-  if (settings.pauseFullscreen && fullscreen === true) return true
+  if (settings.pauseFullscreen && fullscreen === true && appClass !== SCREENSAVER_CLASS) return true
   if (!appClass) return false
   for (var i = 0; i < settings.pauseApps.length; i++)
     if (appMatches(settings.pauseApps[i], appClass)) return true

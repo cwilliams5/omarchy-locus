@@ -1425,6 +1425,10 @@ Item {
       gammaSent = Model.FULL_GAMMA
       dimmedByUs = false
       if (!inCharge()) {
+        // Whatever tint was set elsewhere is gone too (hyprsunset restarted,
+        // or its identity profile ran): no hold left to show (R6-FF3:
+        // "Turned off elsewhere" stayed all day with Locus off).
+        externalHold = false
         freshSeenAt = 0
         step()
         return

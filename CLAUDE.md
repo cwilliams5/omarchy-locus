@@ -132,9 +132,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    - a look that times out (a hung hyprsunset): it changes nothing at all;
      the next look that answers decides (R4-F1).
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
-   without looking. Strict review rounds 1 to 4 found sixteen ways this used
+   without looking. Strict review rounds 1 to 6 found eighteen ways this used
    to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1, M2;
-   R4-F1, F3, F5).
+   R4-F1, F3, F5; R5-F2; R6-F2).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
@@ -469,7 +469,7 @@ Quickshell 0.3.2.
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 240 checks, 9 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 280 checks, 10 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
@@ -512,8 +512,8 @@ Quickshell 0.3.2.
     Locus's own two-second switch fade overwriting a change made during it
     (by design), the socket watch's fallback `reload()` while hyprsunset
     is down (the watch itself fires first), the hidden icon's one pixel and
-    visibility on the indicators route (no bar entry settings in the
-    harness), the IP lookup's 3-hour pace (the stand-in never answers) and
+    visibility on the indicators route (testable through `Panel.settings`,
+    not done yet), the IP lookup's 3-hour pace (the stand-in never answers) and
     the 24-hour strip's minute timer.
 - `omarchy plugin validate .` checks the manifest.
 - To try a branch live: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus fetch <working copy> <branch>`,

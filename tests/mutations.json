@@ -313,8 +313,8 @@
   {
     "name": "fullscreen-pause-ungated",
     "file": "Model.js",
-    "find": "if (settings.pauseFullscreen && fullscreen === true) return true",
-    "replace": "if (fullscreen === true) return true",
+    "find": "  if (settings.pauseFullscreen && fullscreen === true && appClass !== SCREENSAVER_CLASS) return true",
+    "replace": "  if (fullscreen === true && appClass !== SCREENSAVER_CLASS) return true",
     "why": "reviewer mutant",
     "from": "review1-fit"
   },
@@ -825,7 +825,7 @@
   {
     "name": "off-clears-fresh-hyprsunset",
     "file": "Service.qml",
-    "find": "      if (!inCharge()) {\n        freshSeenAt = 0\n        step()\n        return\n      }",
+    "find": "      if (!inCharge()) {\n        // Whatever tint was set elsewhere is gone too (hyprsunset restarted,\n        // or its identity profile ran): no hold left to show (R6-FF3:\n        // \"Turned off elsewhere\" stayed all day with Locus off).\n        externalHold = false\n        freshSeenAt = 0\n        step()\n        return\n      }",
     "replace": "",
     "why": "Locus off clears a hyprsunset someone else started (R1-M7)",
     "from": "round1"
@@ -2060,6 +2060,22 @@
     "find": "  if (best !== null) return best\n",
     "replace": "  return new Date(y, m, d, h, min).getTime()\n",
     "why": "local times built the engine's way: QV4 and node disagree at clock changes (R6-F4)",
+    "from": "round6"
+  },
+  {
+    "name": "R6-screensaver-pauses",
+    "file": "Model.js",
+    "find": " && appClass !== SCREENSAVER_CLASS) return true",
+    "replace": ") return true",
+    "why": "Omarchy's screensaver pauses the night (R6-FF2)",
+    "from": "round6"
+  },
+  {
+    "name": "R6-fresh-keeps-hold",
+    "file": "Service.qml",
+    "find": "        externalHold = false\n        freshSeenAt = 0\n        step()\n        return",
+    "replace": "        freshSeenAt = 0\n        step()\n        return",
+    "why": "Locus off: a hold stays after hyprsunset's own 6000K (R6-FF3)",
     "from": "round6"
   }
 ]

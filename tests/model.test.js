@@ -139,6 +139,13 @@ test("a pause list with an app name Locus can't use is reported, not silently dr
   assert.deepStrictEqual(Model.invalidKeys({ pauseApps: ["gimp", "steam_app_*"] }), [])
 })
 
+test("pausing for fullscreen apps leaves out Omarchy's own screensaver (R6-FF2)", () => {
+  const s = Model.normalizeSettings({ pauseFullscreen: true })
+  assert.strictEqual(Model.pausedFor(s, "org.omarchy.screensaver", true), false)
+  assert.strictEqual(Model.pausedFor(s, "mpv", true), true)
+  assert.strictEqual(Model.pausedFor(Model.normalizeSettings({ pauseFullscreen: true, pauseApps: ["org.omarchy.screensaver"] }), "org.omarchy.screensaver", true), true)
+})
+
 test("a bare * is never a pause entry (it would pause for every app, so never tint)", () => {
   assert.strictEqual(Model.cleanAppName("*"), null)
   assert.strictEqual(Model.cleanAppName("steam_app_*"), "steam_app_*")

@@ -1155,6 +1155,30 @@ the settings files held):
       agree on), choosing the first occurrence and the jump's moment itself.
       The service test now runs on New York's clock and checks both changes
       inside the shell.
+Fit (no critical, high or medium; its own mutants: 22 of 32 killed):
+- [x] R6-FF1 (low): the same as R6-F2 (fixed there).
+- [x] R6-FF2 (low): with "For fullscreen apps" on, Locus paused for Omarchy's
+      own screensaver (it runs fullscreen): neutral and full brightness at
+      night while it ran. Not paused for `org.omarchy.screensaver` now
+      (listing it by hand still works). Node test.
+- [x] R6-FF3 (low): Locus off, a tint set elsewhere, then hyprsunset's own
+      6000K (its 07:00 identity profile, the README's "Locus off, use
+      hyprsunset.conf" setup) left "Turned off elsewhere" up all day. A fresh
+      6000K ends the hold with Locus off too. Tested.
+- [ ] R6-FF4 (low, for Cody): no "restart the shell to finish" signal and no
+      version in `status` after an update; the README's Updating section
+      says to restart.
+- [ ] Design, for later: the previous instance's record lives in three places
+      (`Registry.js`, `locus-last`, `locus-cleared`) that can disagree; one
+      runtime file would remove that class. Some guards can't fire
+      (`reattaching`, measured).
+- [ ] Untested README promises noted (all work today): Enter and `m` in the
+      panel, the indicator's left-click and peek hold, the hidden icon's size
+      (`Panel.settings` makes it testable), the detected place deleted when
+      detection is turned off.
+- [x] Round 5-6's mutation run: `R6-hang-uses-resend-tries` survived (the
+      check lifted the hang while the switch-off's failed sends were still
+      queued, so no look timed out): it now waits them out.
 - [x] Round 4's full mutation run (46, on 0eca22a): 42 killed. Survivors:
       `R4-first-look-raw-kelvin` (now checked with no note),
       `R4-teardown-stale-outside` (equivalent, dropped in round 5),
