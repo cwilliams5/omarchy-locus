@@ -134,6 +134,11 @@ test("Start after sunset in the far north: no gap in the polar night, no start a
   assert.strictEqual(got[5], "none")
 })
 
+test("a pause list with an app name Locus can't use is reported, not silently dropped (rule 13)", () => {
+  assert.deepStrictEqual(Model.invalidKeys({ pauseApps: ["gimp", "<b>bad</b>"] }), ["pauseApps"])
+  assert.deepStrictEqual(Model.invalidKeys({ pauseApps: ["gimp", "steam_app_*"] }), [])
+})
+
 test("a bare * is never a pause entry (it would pause for every app, so never tint)", () => {
   assert.strictEqual(Model.cleanAppName("*"), null)
   assert.strictEqual(Model.cleanAppName("steam_app_*"), "steam_app_*")

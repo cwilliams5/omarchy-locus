@@ -1130,6 +1130,35 @@ hung_cleanup; qs_look; await sun 2700 6 >/dev/null; sleep 2.5
 # On/off commands take only on or off (R5-F6).
 ramp=$(ctl status | jq -r .ramp)
 check "an on/off command with neither: refused, the setting kept (R5-F6)" "$(ctl ramp true),$(ctl status | jq -r .ramp)" "invalid,$ramp"
+# Strict review round 5, fit.
+# An update at night from a version that kept no note (2.0.0): its teardown
+# at `omarchy restart shell` cleared the night without a marker. With no note
+# at all in the runtime folder, a neutral screen is Locus's own (R5-FF1).
+ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$dir/run/locus-last" "$dir/run/locus-cleared"; echo 6500 > "$state/sunset"
+relaunch_qs; qs_look; sleep 2; qs_look; sleep 1
+check "an update at night from a version with no note, its cleanup on screen: the night comes back (R5-FF1)" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
+sleep 2.5
+# The status line's words: warm at night, warms later in the day, paused,
+# Movie mode; and full brightness while an app has the night paused.
+ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; await gam 80 6 >/dev/null; sleep 2.5
+check "the status at night: Warm until" "$(st '.statusLine | test("^Warm until ")')" "true"
+ctl pauseapp gimp on >/dev/null; t front gimp; sleep 0.5
+check "a paused app at night: Paused for gimp, neutral, full brightness" "$(st .statusLine),$(await sun 6500 6),$(await gam 100 6)" "Paused for gimp,6500,100"
+t front -; ctl pauseapp gimp off >/dev/null
+check "...it leaves: warm and dimmed again" "$(await sun 2700 6),$(await gam 80 6)" "2700,80"
+ctl dim off >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
+ctl movie >/dev/null; sleep 2.5
+check "Movie mode: said" "$(st '.statusLine | test("^Movie mode until ")')" "true"
+ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 6 >/dev/null
+check "the status in the day: Warms at" "$(st '.statusLine | test("^Warms at ")')" "true"
+# "Turned off elsewhere until": the time follows a change to the hours.
+ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6; until1=$(st .untilText)
+ctl hours "$(hm '-2 hours')" "$(hm '+3 hours')" >/dev/null; sleep 0.6
+check "turned off elsewhere, then the hours changed: the until time follows" "$([ "$(st .untilText)" != "$until1" ] && [ -n "$until1" ] && echo follows || echo "$until1 -> $(st .untilText)"),$(st .externalHold)" "follows,true"
+ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 

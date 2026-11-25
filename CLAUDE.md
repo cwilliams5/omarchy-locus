@@ -131,7 +131,7 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    - a look that times out (a hung hyprsunset): it changes nothing at all;
      the next look that answers decides (R4-F1).
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
-   without looking. Strict review rounds 1 to 4 found fourteen ways this used
+   without looking. Strict review rounds 1 to 4 found sixteen ways this used
    to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1, M2;
    R4-F1, F3, F5).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
@@ -143,7 +143,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    is open, 1 s only while hyprsunset is starting or a send hasn't settled
    (at most 30 tries, a look that timed out counting as one, then the usual
    pace and a launch every 5 minutes: R1-L1, R5-F4). The fork began at a fixed
-   15 s (5,760 checks a day); this is about 1,470. A one-minute ceiling is
+   15 s (5,760 checks a day); this is about 1,470 checks (a round-5
+   simulation counted 1,590 to 1,730 looks, with the look after each send
+   and fade step). A one-minute ceiling is
    what lets changes made elsewhere, and a restarted hyprsunset, be noticed.
 3. **Fade steps are spaced `STEP_MIREDS` (3) apart and sent only from
    `MIN_SEND_MIREDS` (1.5).** The half step is not a typo: temperatures are
@@ -260,7 +262,8 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   `shell.json` (README: how to take it out of the indicators by hand). Its
   indicator only reads hyprsunset at start and after its own toggle, so Locus
   runs `omarchy-shell -q nightlight refresh` once its tint settles warm or
-  neutral (`nightLightRefresh`, R1-L14): about two short processes a night.
+  neutral (`nightLightRefresh`, R1-L14): about two short commands a night
+  (each a handful of processes), plus one each way when an app pauses it.
 
 ## How it works, in one screen
 

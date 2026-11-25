@@ -1083,6 +1083,13 @@ Item {
     // A reload's own cleanup leaves the screen neutral; anything else isn't it
     // (R3-L1: any reading used to pass for a minute).
     if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true
+    // No note at all in this session's runtime folder: a fresh login, or an
+    // update from a version that kept none (2.0.0), whose teardown at
+    // `omarchy restart shell` cleared the night without a marker. A neutral
+    // screen then can't be told from Locus's own cleanup, so it's Locus's
+    // (R5-FF1: an update at night lost the night).
+    if (reading >= Model.FRESH_TEMP && Registry.lastApplied === null && appliedFile.path !== ""
+        && readNow(appliedFile.path).trim() === "") return true
     if (!want && reading >= Model.FRESH_TEMP) return true
     // Compared as hyprsunset reports them: anything below 1000K reads 1000
     // (the deep red is a shader on top), so a level of 800K is "near" 1000

@@ -1092,6 +1092,35 @@ Safety:
       elsewhere (the README's central promise) had no check; nor did switch-off
       and removal ending at `identity`. All three mutants now killed by checks.
 
+Fit (no critical or high; its own mutants: 7 of 17 killed, 8 real gaps):
+- [x] R5-FF1 (medium): updating at night the README's way loses the night
+      once: after `omarchy plugin update`, the old 2.0.0 QML still runs until
+      `omarchy restart shell`, whose teardown clears the tint with no marker
+      and no note; 2.0.1's first look then said "Turned off elsewhere" all
+      night. Fixed: with no note at all in the runtime folder (a fresh login,
+      or an update from a version that kept none), a neutral screen is
+      Locus's own. Tested (no note, neutral, at night: the night comes back);
+      a note of an outside hold still keeps the hold.
+- [x] R5-FF2 (low): on/off command typos: fixed with R5-F6.
+- [ ] R5-FF3 (low, not changed): the icon wheel, the indicator wheel and the
+      arrow keys write `locus.json` once per notch (the slider waits 400 ms).
+      Cost only, a few small writes.
+- [x] R5-FF4 (low): untested words and wiring: the status line's "Warm
+      until", "Warms at", "Paused for", "Movie mode until"; full brightness
+      while paused; the "until" time following a change to the hours; a bad
+      `pauseApps` entry reported. All now checked. Not added: the 24-hour
+      strip's once-a-day cache (cost only, not observable here).
+- [ ] R5-FF6 (release, for Cody): about 3,300 lines of test machinery ship to
+      every install (`tests/`, with `pkill -f` and small socket servers); the
+      marketplace reviewer reads every file. Round 4 ran its security
+      baseline offline: passed.
+- [x] Claims: the README's "writes only" now names `locus-cleared`; looks a
+      day "about 1,500 to 1,700"; "sixteen ways"; "two short commands a night
+      (each a handful of processes)"; test times 9 minutes.
+- [ ] Nits not changed: the duplicate tick through `onLocationChanged`,
+      `Model.shownTemperature` used only by tests, English command-line
+      replies.
+
 ## Log
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the
   handoff (`ba52be5`): 144 node tests, 171 service checks green; 179 mutants,

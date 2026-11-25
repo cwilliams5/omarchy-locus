@@ -61,7 +61,7 @@ through lie on a curve called the Planckian locus.)
   (a short command, about twice a night, plus once each way when an app
   pauses it), and it looks
   only when something is due (at least once a minute while hyprsunset runs,
-  so changes made elsewhere are noticed): about 1,500 looks a day at a
+  so changes made elsewhere are noticed): about 1,500 to 1,700 looks a day at a
   fraction of a millisecond each. See [Battery](#battery).
 - **Plays well with Omarchy.** Omarchy's own Night Light toggle still works:
   Locus treats it as a hold until its next scheduled change. Locus never
@@ -134,8 +134,9 @@ Quickshell shell, `jq` and `curl`, which Omarchy ships. Only for development:
 **What it changes:** it writes only its own two settings files,
 `~/.local/state/omarchy/settings/locus.json` and `locus-state.json` (readable
 only by you), a one-line note of the temperature it last set in
-`$XDG_RUNTIME_DIR/locus-last` (so a shell restart can tell its own tint from
-another's; gone at logout), and, once the deep-red shader has been used, its
+`$XDG_RUNTIME_DIR/locus-last` and one of its last cleanup in
+`$XDG_RUNTIME_DIR/locus-cleared` (so a shell restart can tell its own tint,
+and its own cleanup, from another's; both gone at logout), and, once the deep-red shader has been used, its
 shader files in `$XDG_RUNTIME_DIR/locus`, which Hyprland's `screen_shader`
 setting points to until Locus takes it off. It starts `hyprsunset` when the
 screen needs a tint.

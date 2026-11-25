@@ -4,7 +4,7 @@
 // A mutant the suite survives is behaviour no test really covers.
 //
 //   node tests/mutate.js            the node tests (about a second each)
-//   node tests/mutate.js --all      also the service test (tests/service.test.sh, ~5.5 min each; use --jobs)
+//   node tests/mutate.js --all      also the service test (tests/service.test.sh, ~9 min each; use --jobs)
 //   node tests/mutate.js <name>...  only these mutants
 //   --jobs N                        run N mutants at once (each in its own copy)
 //

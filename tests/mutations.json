@@ -1997,5 +1997,61 @@
     "replace": "'timeout 3 hyprctl hyprsunset temperature 6500; '",
     "why": "removal leaves the 6500K matrix on screen, not identity",
     "from": "review5-safety"
+  },
+  {
+    "name": "r5-status-warmuntil-says-warmsat",
+    "file": "Status.js",
+    "find": "if (status.kind === \"warmUntil\") return t(\"status.warmUntil\")",
+    "replace": "if (status.kind === \"warmUntil\") return t(\"status.warmsAt\")",
+    "why": "the panel's headline says 'Warms at' while the night is on",
+    "from": "review5-fit"
+  },
+  {
+    "name": "r5-status-paused-not-said",
+    "file": "Status.js",
+    "find": "  if (service.pausedNow)\n",
+    "replace": "  if (false)\n",
+    "why": "the headline never says an app has it paused",
+    "from": "review5-fit"
+  },
+  {
+    "name": "r5-status-movie-as-warm",
+    "file": "Status.js",
+    "find": "if (status.kind === \"movieUntil\") return t(\"status.movieUntil\")",
+    "replace": "if (status.kind === \"movieUntil\") return t(\"status.warmUntil\")",
+    "why": "Movie mode reads as a plain warm night",
+    "from": "review5-fit"
+  },
+  {
+    "name": "r5-dim-while-paused",
+    "file": "Service.qml",
+    "find": "var target = Model.gammaAt(settings, location, Date.now(), pausedNow)",
+    "replace": "var target = Model.gammaAt(settings, location, Date.now(), false)",
+    "why": "dimming stays on while an app has the night light paused (README: full brightness then)",
+    "from": "review5-fit"
+  },
+  {
+    "name": "r5-elsewhere-until-frozen",
+    "file": "Service.qml",
+    "find": "    elsewhereUntil = externalHold ? Model.planFlipAt(settings, location, now) : 0\n",
+    "replace": "",
+    "why": "'Set elsewhere ... until' never follows a schedule change during the hold",
+    "from": "review5-fit"
+  },
+  {
+    "name": "r5-pauseapps-bad-name-silent",
+    "file": "Model.js",
+    "find": "return Array.isArray(v) && v.every(function(app) { return cleanAppName(app) !== null })",
+    "replace": "return Array.isArray(v)",
+    "why": "a hand-typed app name Locus cannot use is dropped silently, not reported (rule 13)",
+    "from": "review5-fit"
+  },
+  {
+    "name": "R5-no-note-neutral-is-a-hand",
+    "file": "Service.qml",
+    "find": "    if (reading >= Model.FRESH_TEMP && Registry.lastApplied === null && appliedFile.path !== \"\"\n        && readNow(appliedFile.path).trim() === \"\") return true\n",
+    "replace": "",
+    "why": "an update at night from a version with no note: its cleanup is taken for turned off elsewhere (R5-FF1)",
+    "from": "round5"
   }
 ]
