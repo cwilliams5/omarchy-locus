@@ -97,15 +97,25 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    let a fade step overwrite a change made elsewhere (Omarchy's toggle)
    before Locus had seen it. A reading Locus didn't cause is `externalHold`,
    left alone until the plan's next on/off flip (`plan.on`, not a paused app
-   coming and going), Back to schedule, or Locus being switched on. That holds
-   through the first look after a start or reload (`step`: what's on screen
-   is Locus's own only if it agrees with the plan on warm or not, or is a
-   reload's own cleanup, `Registry.clearedAt`), a preview (it ends back at
-   the other tint, `previewOutside`), and the moment right after a send (a
-   different reading is a hand unless it's a `hyprsunset.conf` profile's
-   value). The one exception: Locus's own two-second switch fade
-   (`fadeTimer`) sends without looking. Strict review round 1 found five ways
-   this used to break (R1-M2, M3, L2, L3, L19).
+   coming and going), Back to schedule, Locus being switched on, or the
+   screen coming back to Locus's own level (`ownTarget`: never "what Locus
+   last sent", which is the outside tint itself after a preview gives it
+   back). That holds through:
+   - the first look after a start or reload (`isOwnReading`): the screen is
+     Locus's own when it's within 8 mireds of what Locus would show now, of
+     what it last set (`Registry.lastApplied` for a reload, the
+     `$XDG_RUNTIME_DIR/locus-last` note for a shell restart) or between the
+     two (mid-fade), a reload's own cleanup (`Registry.clearedAt`), neutral
+     while Locus wants neutral, or at night a `hyprsunset.conf` profile's
+     value. Judging by the 6000K line once took Locus's own early warm-up
+     for "turned off elsewhere" and lost the night (R2-H2);
+   - a preview (over an outside tint it ends back at it, `previewOutside`; a
+     change made during it is kept), from the slider and presets too;
+   - the moment right after a send (a different reading is a hand, unless
+     it's a profile's value or the send itself failed, `applyFailed`).
+   The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
+   without looking. Strict review rounds 1 and 2 found eight ways this used
+   to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
@@ -314,6 +324,24 @@ Quickshell 0.3.2.
   which explains one of the 2.0.1 live-test misses. Locus logs "hyprsunset
   started; looking" when the watch fires. Re-check this after hyprsunset
   updates (it's hyprctl's protocol, not a documented API).
+- **Never close a Quickshell `Socket` inside its own `error` signal**:
+  when hyprsunset closed a connection before answering (exiting
+  mid-request), doing so segfaulted Quickshell 0.3.2, and with it the whole
+  Omarchy shell, even with Locus off (R2-H1, reproduced offscreen). The
+  reaction runs a moment later (`Qt.callLater`, `sunsetSocketFailed`).
+- **hyprsunset 0.4.0 applies the current `hyprsunset.conf` profile before it
+  opens its socket** (`main.cpp` `loadCurrentProfile`, then `init()`): a
+  fresh hyprsunset reports the profile's value, not 6000K, whenever a
+  temperature profile is current. A profile's value on the first answer
+  after hyprsunset was down counts as its start (R2-M1).
+- **A FileView watch only sees a file that exists:** with no socket file at
+  all (a fresh login), nothing fires when hyprsunset creates one, so while
+  it's down each check asks again (`sunsetWatch.reload()`: opening a socket
+  file fails with something other than "not found"). R2-L15.
+- **An update needs a shell restart:** Quickshell 0.3.2 has no
+  `Qt.clearComponentCache`, so a plugin reload keeps the old compiled QML
+  (and the old `.pragma library` state). The README's Updating section says
+  so (R2-L8).
 - **`hyprctl` waits forever on a socket that accepts and never answers** (a
   hung hyprsunset; round 1 measured it still waiting at 30 s). The fallback
   runs it under `timeout 3`, with a watchdog, and drops a late answer
@@ -383,22 +411,31 @@ Quickshell 0.3.2.
 
 ## Working on it
 
-- Tests: `tests/run` before every commit (about 3.5 minutes, nothing on
+- Tests: `tests/run` before every commit (about 6 minutes, nothing on
   screen, nothing written outside temp folders):
   - `node tests/model.test.js`, in New York, Los Angeles and UTC (the
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (118 checks, about 3 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (166 checks, about 5.5 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
     Omarchy's `KeyboardPanel` stubbed. hyprsunset is `tests/fake-hyprsunset.py`
     on the real socket path, speaking its protocol; `uwsm-app` starts it,
     `hyprctl` (the fallback, and the shader script's) reads the same files.
-    Test seams: `frontForTests` (the app in front), `hyprlandEvent()`,
-    `previewMilliseconds`, the rows' `wheel()`, and properties set through
-    the harness's `poke`. It fails if any command but the expected ones ran.
+    `tests/fake-hyprland.py` serves Hyprland's two sockets, so Quickshell's
+    own Hyprland integration runs: fullscreen comes from its events and
+    `j/clients`, config reloads from its `configreloaded` event. The fake
+    hyprsunset can hang, close a connection without answering, and start at
+    a profile's value. Test seams: `frontForTests` (the app in front, a
+    class name: no Wayland toplevels offscreen), `previewMilliseconds`, the
+    rows' `wheel()` and the slider's `sliderWheel()`, object names on the
+    key catcher, the bar icon, the twilight row and the slider, and
+    properties set through the harness's `poke`. The real panel is opened
+    and closed (two of them for two monitors), the indicator is loaded, and
+    a shell restart is a real `kill -9` and relaunch. It fails if any
+    command but the expected ones ran.
   - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about an hour)
     plants each entry of `tests/mutations.json` (the fixes, and the reviews'
     own one-line breaks to the core: `from` says which) on a scratch copy and
@@ -407,9 +444,11 @@ Quickshell 0.3.2.
     new tests).
   - **Not covered by a test** (checked by reading): the late-answer guard
     after the `hyprctl` watchdog gives up (the `timeout` normally ends it
-    first), an empty-file recheck cancelled by a broken read, the panel's
-    real wheel events (the rows' `wheel()` is tested, not Qt's
-    `WheelHandler`), the panel opened and laid out on a real screen, and
+    first), an empty-file recheck cancelled by a broken read, Qt's own
+    `WheelHandler`/`MouseArea` delivering wheel events (the rows' `wheel()`
+    and the slider's `sliderWheel()` are tested), Up/Down scrolling (the
+    stub panel never needs to scroll), the panel and indicator's service
+    lookup backing off, a backward clock jump ending a switch fade, and
     Locus's own two-second switch fade overwriting a change made during it
     (by design).
 - `omarchy plugin validate .` checks the manifest.

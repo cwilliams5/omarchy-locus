@@ -653,61 +653,87 @@ profile applied in `init()` before the socket opens), the rest by reading
 the cited code.
 
 High:
-- [ ] R2-H1. hyprsunset closing a connection before it answers (exiting
+- [x] R2-H1. hyprsunset closing a connection before it answers (exiting
       mid-request) segfaults Quickshell, which is the whole Omarchy shell:
       `Socket.onError` closed the socket inside its own error signal. Even
       with Locus off.
-- [ ] R2-H2. A shell restart or plugin reload in the first minutes of a
+      Fixed: `onError` reacts a moment later (`Qt.callLater`, `sunsetSocketFailed`); reproduced first (a test Quickshell segfaulted on the old code), then a service check with the fake closing without answering.
+- [x] R2-H2. A shell restart or plugin reload in the first minutes of a
       warm-up (or with a preview stranded by a crash) loses the night: the
       first look judged by the 6000K line and took Locus's own barely warm
       tint for "turned off elsewhere". (Round 1's R1-M2 fix introduced it.)
+      Fixed: `isOwnReading` (near what Locus would show, near or between what it last set: `Registry.lastApplied`, the `$XDG_RUNTIME_DIR/locus-last` note; a reload's cleanup; neutral while wanting neutral; a profile's value at night). Tested: a real shell restart early in an hour's warm-up, a preview a crash stranded, a reload with Locus off, a restart at night on a profile's value.
 
 Medium:
-- [ ] R2-M1. hyprsunset started while a `hyprsunset.conf` temperature profile
+- [x] R2-M1. hyprsunset started while a `hyprsunset.conf` temperature profile
       is current reports the profile's value, not 6000K: taken for a hand,
       no night tint.
-- [ ] R2-M2. The midnight sun with Start before sunset still tints daily.
-- [ ] R2-M3. The panel's slider and presets clear a tint set elsewhere (even
+      Fixed: a profile's value right after hyprsunset was down counts as its start. Tested with the fake starting at the profile's 4000K (and the test no longer passes on a stale value: stopping the fake zeroes its file).
+- [x] R2-M2. The midnight sun with Start before sunset still tints daily.
+      Fixed: a day with no night has no Start before sunset (`sun.noNight`); node test in Tromso.
+- [x] R2-M3. The panel's slider and presets clear a tint set elsewhere (even
       with Locus off): R1-L3 was fixed only for the IPC preview.
-- [ ] R2-M4. The temperature slider (Omarchy's PanelSlider) swallows the
+      Fixed: `setTemperature` no longer takes over; a slider release or preset over an outside tint is a preview that ends back at it. Tested on and off. Found on the way: the stale-hold check compared with what Locus last sent, which after a preview is the outside tint itself; it now compares with Locus's own level (`ownTarget`).
+- [x] R2-M4. The temperature slider (Omarchy's PanelSlider) swallows the
       panel's scrolling and steps 100K per touchpad event, sideways too:
       R1-M6 fixed the rows only.
+      Fixed: a MouseArea over the slider takes the wheel (`sliderWheel`: whole notches, sideways ignored, the panel scrolled instead while it scrolls). Tested.
 
 Low:
-- [ ] R2-L1. A failed send makes Locus call its own previous value a hand.
-- [ ] R2-L2. A preview's end overwrites a change made during the preview.
-- [ ] R2-L3. Removal leaves a tint: a preview over an outside tint, or
+- [x] R2-L1. A failed send makes Locus call its own previous value a hand.
+      Fixed: `applyFailed` re-sends after a failed send. Tested with a hung hyprsunset recovering.
+- [x] R2-L2. A preview's end overwrites a change made during the preview.
+      Fixed: an outside hold seen during a preview is kept at its end (the hold is cleared at the preview's start and remembered in `previewOutside`). Tested.
+- [x] R2-L3. Removal leaves a tint: a preview over an outside tint, or
       Locus's own 6000-6490K; the teardown's hyprctl has no timeout.
-- [ ] R2-L4. An outside hold is never re-evaluated: stale "Turned off
+      Fixed: teardown gives back a preview's outside tint, clears Locus's own 6000-6490K, and runs hyprctl under `timeout 3`. Tested (removal during a preview, early in a warm-up, while hyprsunset hangs).
+- [x] R2-L4. An outside hold is never re-evaluated: stale "Turned off
       elsewhere" (and End hold while Locus is off) after the reading returns.
-- [ ] R2-L5. Custom hours in the repeated hour of an autumn DST change turn
+      Fixed: the hold ends when the screen is back at Locus's own level. Tested on and off.
+- [x] R2-L5. Custom hours in the repeated hour of an autumn DST change turn
       the night back on and run both commands twice.
-- [ ] R2-L6. A state key typed into locus.json is dropped silently and the
+      Fixed: Custom hours by the edges' real times (`lastEdge`/`nextEdge`); node test on New York's autumn change.
+- [x] R2-L6. A state key typed into locus.json is dropped silently and the
       tracked file rewritten at load.
-- [ ] R2-L7. Omarchy's Night Light indicator is refreshed at the warm-up's
+      Fixed: `combineSettings` reports misplaced keys (problem `misplaced`), no silent rewrite. Node and service tests.
+- [x] R2-L7. Omarchy's Night Light indicator is refreshed at the warm-up's
       start (still 6500K), so it shows off all night (R1-L14's second door).
-- [ ] R2-L8. Updates run the old code until a shell restart (Quickshell
+      Fixed: refreshed when what Omarchy reads crosses 6000K (`omarchyReadsOn`). Tested: the last refresh comes at a warm value.
+- [x] R2-L8. Updates run the old code until a shell restart (Quickshell
       0.3.2 has no `Qt.clearComponentCache`); nothing tells updaters. The
       omarchy-plugin skill's platform.md says the opposite.
-- [ ] R2-L9. Any plugin's add, remove or update blinks the tint off at night
+      Fixed: README Updating section; release notes to say it too. (The omarchy-plugin skill's platform.md corrected.)
+- [x] R2-L9. Any plugin's add, remove or update blinks the tint off at night
       (teardown can't tell reload from removal): state it.
-- [ ] R2-L10. Every start or reload sends gamma 100 over another tool's
+      Stated in the README's Known limits.
+- [x] R2-L10. Every start or reload sends gamma 100 over another tool's
       dimming.
-- [ ] R2-L11. A 4 Hz service lookup forever when there is no service.
-- [ ] R2-L12. Up/Down are taken and ignored by the panel.
-- [ ] R2-L13. `warm-shader.sh` trusts `hyprctl eval`'s exit status.
-- [ ] R2-L14. Nits: a failed shader run retried on every sync; the slider's
+      Fixed: no gamma 100 when Locus never dimmed. Tested with another tool's gamma 70 across a reload.
+- [x] R2-L11. A 4 Hz service lookup forever when there is no service.
+      Fixed: the lookup backs off to every 10 s after 10 s (Panel, Indicator). Not covered by a test.
+- [x] R2-L12. Up/Down are taken and ignored by the panel.
+      Fixed: Up/Down scroll the panel. Not covered by a test (the stub panel never scrolls).
+- [x] R2-L13. `warm-shader.sh` trusts `hyprctl eval`'s exit status.
+      Fixed: `warm-shader.sh` reads the shader back; a failed step isn't retried until it changes. Tested with a refusing stand-in.
+- [x] R2-L14. Nits: a failed shader run retried on every sync; the slider's
       save landing after the panel closed; network place names not through
       displayName; a backward clock jump stretching the switch fade;
       `frontAppListed` ignoring wildcards; claims (off "doesn't touch",
       processes, detection retry, stale timings, how to put the icon back,
       the NightLight items list, the deep-red shader's GPU cost).
+      Fixed: failed shader runs remembered, the slider's pending save flushed on close (tested), place names through displayName, a backward clock jump ends a switch fade, `frontAppListed` with wildcards (tested), and the README claims.
+
+- [x] R2-L15. With no socket file at all (a fresh login), the socket watch
+      never fires, so hyprsunset starting went unseen while Locus idled.
+      New, found while verifying R2-H1: with no socket file at all, the watch never fires; each check while down asks again. Tested.
 
 Tests (false confidence):
-- [ ] R2-T1. The fake hyprsunset starts only at 6000K and never closes a
+- [x] R2-T1. The fake hyprsunset starts only at 6000K and never closes a
       connection early; the post-send hand test is built by hand; reloads
       and restarts start from rest only; `await` steps never fail; fade
       checks accept any movement; the outside-tint preview test uses the IPC
       only; seams bypass the fullscreen wiring, the configreloaded wiring
       and the panel's open counting; Indicator.qml is never loaded.
-- [ ] R2-T2. Add both reviewers' surviving mutants.
+      Fixed: the fake can close early and start at a profile's value; tests/fake-hyprland.py drives the real fullscreen and configreloaded wiring; the real panel is opened (two of them); the indicator is loaded; a shell restart is a real kill and relaunch; key waits are checks; timing rules (fade and ease ends due, one look a step, the big-jump threshold) are node tests. 166 service checks.
+- [x] R2-T2. Add both reviewers' surviving mutants.
+      Fixed: 180 mutants (both round 2 reviewers' and one or more per fix).

@@ -56,8 +56,9 @@ through lie on a curve called the Planckian locus.)
   ![Locus's panel in five Omarchy themes: Catppuccin Latte, Tokyo Night, Ristretto, Hackerman and Everforest](media/themes.png)
 
 - **Light on your battery.** Locus talks to hyprsunset directly over its
-  socket, so in normal running it starts no processes at all (two short ones
-  a night tell Omarchy's own Night Light icon to look again), and it looks
+  socket, so in normal running it starts no processes, apart from telling
+  Omarchy's own Night Light icon to look again as the tint turns on and off
+  (a short command, twice a night), and it looks
   only when something is due (at least once a minute while hyprsunset runs,
   so changes made elsewhere are noticed): about 1,500 looks a day at a
   fraction of a millisecond each. See [Battery](#battery).
@@ -76,7 +77,7 @@ A night light runs all day, so Locus is built to cost almost nothing:
 |---|---|---|
 | Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,500 a day |
 | How | a new `hyprctl` process each time (about 9 ms of processor time) | a message on hyprsunset's own socket (about 0.1 ms) |
-| Processes started | about 35,000 a day, counting its shader script | none in normal running |
+| Processes started | about 35,000 a day, counting its shader script | a short command twice a night (Omarchy's indicator) |
 | Processor time | more than a minute a day | a few seconds a day |
 
 How it stays that small:
@@ -94,7 +95,9 @@ How it stays that small:
 - **Nothing runs for the panel while it's closed,** and the 24-hour strip is
   worked out once per day and setting, not every time the panel opens.
 - **The deep-red shader script runs only when the shader changes,** not on
-  every look.
+  every look. While the deep red itself is on (below 1000K), Hyprland draws
+  through a screen shader every frame, a small GPU cost that hyprsunset's own
+  tint doesn't have.
 - **No network** unless you turn on location detection or type a city, and
   never once your own coordinates are set.
 
@@ -110,13 +113,16 @@ The icon appears at the right end of the bar. Left-click it for the panel.
 The icon is how Omarchy knows Locus is on: installed this way, dragging it off
 the bar (or `omarchy plugin disable`) turns Locus off entirely, and its tint,
 dimming and deep red come off the screen. Your settings stay; put the icon
-back and Locus carries on as it was.
+back (`omarchy plugin enable io.github.cwilliams5.locus`) and Locus carries on
+as it was.
 
 Then, optionally:
 
 - **One night light icon instead of two:** Omarchy's own Night Light stays in
-  its indicators widget. To leave only Locus's, take `NightLight` out of that
-  widget's `items` in `~/.config/omarchy/shell.json`.
+  its indicators widget. To leave only Locus's, give the `omarchy.indicators`
+  entry in `~/.config/omarchy/shell.json` an `items` list without it (a stock
+  file has none, so list the rest: `["PasswordlessSudo", "ScreenRecording",
+  "RemoteSession", "Reminder", "Dnd", "StayAwake"]`).
 - **Locus among Omarchy's indicators** instead of on its own: see
   [Show it with Omarchy's indicators](#show-it-with-omarchys-indicators).
 
@@ -126,12 +132,25 @@ Quickshell shell, `jq` and `curl`, which Omarchy ships. Only for development:
 
 **What it changes:** it writes only its own two settings files,
 `~/.local/state/omarchy/settings/locus.json` and `locus-state.json` (readable
-only by you), and, while the deep-red shader is on, a shader file in
-`$XDG_RUNTIME_DIR/locus` that Hyprland's `screen_shader` setting points to
-until Locus takes it off. It starts `hyprsunset` when the screen needs a tint.
+only by you), a one-line note of the temperature it last set in
+`$XDG_RUNTIME_DIR/locus-last` (so a shell restart can tell its own tint from
+another's; gone at logout), and, once the deep-red shader has been used, its
+shader files in `$XDG_RUNTIME_DIR/locus`, which Hyprland's `screen_shader`
+setting points to until Locus takes it off. It starts `hyprsunset` when the
+screen needs a tint.
 It never edits `hyprsunset.conf`, your Hyprland config or anything else of
 Omarchy's. It makes no network requests unless you turn on location detection
 or look up a city.
+
+## Updating
+
+```bash
+omarchy plugin update io.github.cwilliams5.locus
+omarchy restart shell
+```
+
+The restart matters: the shell keeps running the code it already loaded
+(Quickshell 0.3.2 caches it), so until then the update hasn't taken effect.
 
 ## Uninstall
 
@@ -178,6 +197,10 @@ tint survived a suspend and resume.
   that file, looks just after each of its switch times, and puts the tint
   back within seconds (a minute if hyprsunset switches late, as it can after
   a sleep). To avoid the blink, remove the profile from the file.
+- **Installing, removing or updating any shell plugin blinks the tint off at
+  night for a second or two:** Omarchy reloads every plugin's service then,
+  and Locus can't tell that from being removed, so it takes its tint off and
+  puts it back.
 - **While Locus is on, it overrides your own `hyprsunset.conf` profiles:** a
   profile's switch is put back to Locus's schedule within seconds. Switch
   Locus off to schedule with `hyprsunset.conf` instead; off, Locus leaves it
@@ -199,8 +222,9 @@ and command, and notes for changing Locus.
 | Right-click the icon | Turn Locus on or off |
 | Scroll on the icon | Change the temperature |
 
-In the panel, Left and Right change the temperature, Enter turns Locus on or
-off, and `m` changes the mode.
+In the panel, Left and Right change the temperature, Up and Down scroll it on
+a screen too short for all of it, Enter turns Locus on or off, and `m` changes
+the mode. The mouse wheel over the slider steps 100K a notch.
 
 ![Locus's panel, top and bottom: the switch, hold buttons, the 24-hour strip, temperature and presets, the schedule, bedtime and dimming, and pausing for apps](media/panel.png)
 
@@ -208,8 +232,9 @@ off, and `m` changes the mode.
 
 The switch at the top of the panel turns Locus on or off. On, it follows the
 mode. Off, it leaves the screen alone until you turn it on again, through
-restarts too: it doesn't touch hyprsunset at all, so Omarchy's toggle and
-your own `hyprsunset.conf` work as if Locus weren't there. A tint set
+restarts too: it doesn't change hyprsunset at all (it still looks once a
+minute while hyprsunset runs, to keep its status right), so Omarchy's toggle
+and your own `hyprsunset.conf` work as if Locus weren't there. A tint set
 elsewhere stays when you switch Locus off (as when you remove it); **End
 hold** clears it. The icon shows the arc without its point. The line under the
 title says what happens next: "Warm until 6:30 AM", "Warms at 4:47 PM",
@@ -269,7 +294,7 @@ hyprsunset stops at 1000K, and on some screens that is more orange than red.
 Below 1000K, Locus leaves hyprsunset there and adds a Hyprland screen shader
 that takes away more green and blue, until 500K shows only red. A screen
 shader you already use, like a grayscale one, keeps working underneath. The
-shader goes away on a config reload and comes back within a minute.
+shader goes away on a config reload and comes back at once.
 
 ### Bedtime and dimming
 
@@ -307,11 +332,12 @@ until 6:42 PM", or "Turned off elsewhere until 6:30 AM"), and **Back to
 schedule** hands the screen back to Locus at once. The same goes for any
 other change Locus didn't make, such as a `hyprctl hyprsunset` command, and
 it holds through a shell restart or plugin update, a paused app coming and
-going, and a preview (which ends back at the other tint). Omarchy's Night
-Light icon only reads hyprsunset when it starts and after its own toggle, so
-Locus tells it to look again once its own tint settles warm or neutral; at
-night that icon then shows as on, and pressing it turns the tint off until
-Locus's next change.
+going, and a preview from the slider, a preset or the command line (which ends
+back at the other tint; a change made during the preview is kept). Omarchy's
+Night Light icon only reads hyprsunset when it starts and after its own
+toggle, so Locus tells it to look again once the tint crosses 6000K, the line
+Omarchy reads as on; at night that icon then shows as on, and pressing it
+turns the tint off until Locus's next change.
 
 ## Pausing for apps
 
@@ -378,7 +404,8 @@ Always mode, until you enter a location.
 
 Location detection is off by default. It asks `geo.omarchy.org` for the city
 of your IP address, as Omarchy's weather widget does, when the shell starts,
-every few hours, and after a long sleep. The last answer is kept so it works
+every three hours (every five minutes until a lookup works), and after a long
+sleep. The last answer is kept so it works
 offline, and is deleted when you turn this off. A VPN will make it report the
 VPN's location.
 
