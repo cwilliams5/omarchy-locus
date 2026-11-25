@@ -505,3 +505,100 @@ plugin design"), and thoughts on Omarchy's own Night Light.
 - [ ] Marketplace "Plugin verification" request with the full SHA (Cody
       approves the text)
 
+
+## Strict review, round 1 (2026-11-24, on e63254a)
+
+Cody's strict-review skill, Locus's first: two fresh reviewers, reports
+`~/Work/locus-review/locus-review1-safety.md` and `locus-review1-fit.md`
+(their harnesses and mutant lists: `~/Work/locus-review/tools-review1-*`).
+Every item below was verified by the author too (by running, or by reading
+the cited code). Mutation kill rates before fixing: safety reviewer 5 of 25,
+fit reviewer 26 of 53 (service and panel side 2 of 27); the shipped list
+(17) re-plants only 2.0.1's own fixes.
+
+High:
+- [ ] R1-H1. The Sun schedule is a day off where the clock is far from solar
+      time: `sunTimes` read the local date as a UTC date. Samoa, Tonga,
+      Kiritimati, Tokelau, the Chathams on all year; Tokyo's coordinates on a
+      Los Angeles clock most of it; tints in the polar midnight sun. Fix:
+      count in the place's solar days. (Verified: node, a year every 5 min.)
+
+Medium:
+- [ ] R1-M1. The `hyprctl` fallback has no deadline: one hung request wedges
+      every later look and send for good.
+- [ ] R1-M2. A shell start or plugin reload overwrites what's on screen
+      (Omarchy's 4000K, even with Locus off): the first look clears
+      `externalHold`.
+- [ ] R1-M3. A paused app coming and going ends an outside hold and re-tints.
+- [ ] R1-M4. Wrong-type values in a valid file are silently defaulted and
+      then saved over (`"enabled": "false"` turns Locus on); a test asserted
+      it as intended.
+- [ ] R1-M5. A preview at night never ends (`preview 2000` stays); a slider
+      change refused by a settings problem stays on screen while status says
+      the saved value; a refused switch leaves a preview showing.
+- [ ] R1-M6. Scrolling the panel changes settings: row wheel handlers step
+      once per touchpad event (sideways = minus), swallow the panel's own
+      scrolling, and write locus.json each step; the slider saves on every
+      wheel event.
+- [ ] R1-M7. Locus off still overrides hyprsunset: a `hyprsunset.conf`
+      profile and a freshly started hyprsunset are "put back" to neutral.
+
+Low:
+- [ ] R1-L1. hyprsunset that can't start (or answers oddly): a look a second
+      and a launch every 10 s, all night (rule 2).
+- [ ] R1-L2. The settle loop re-sends over any outside reading; with a
+      fresh hyprsunset (6000K) Locus can race Omarchy's toggle starting it.
+- [ ] R1-L3. A preview's end clears an outside tint instead of restoring it.
+- [ ] R1-L4. After hours without a look, any reading counts as
+      `hyprsunset.conf`'s own switch and is overwritten.
+- [ ] R1-L5. Teardown keys off cached values (gamma unknown, a shader run in
+      flight).
+- [ ] R1-L6. "Set elsewhere ... until X" names the plan's next change, not
+      the next real on/off flip (wrong under holds).
+- [ ] R1-L7. Sundown's one-time import isn't one-time: deleting both files
+      brings its old coordinates and hold back.
+- [ ] R1-L8. A settings file Locus can't read (permissions) leaves it
+      waiting with no panel line or notification.
+- [ ] R1-L9. The start-up shader clear can be skipped (Locus off, hyprsunset
+      down), and when it runs it creates `$XDG_RUNTIME_DIR/locus` for
+      everyone, unlike the README's "What it changes".
+- [ ] R1-L10. Switching Locus off clears an outside tint; removing it leaves
+      it. One rule for both.
+- [ ] R1-L11. The settings-problem line and notification aren't translated.
+- [ ] R1-L12. The hidden icon keeps 1 px, so Omarchy's numbered panel keys
+      count an invisible slot (a trade-off: state it in the README).
+- [ ] R1-L13. The drag-off warning is only in the optional indicators section.
+- [ ] R1-L14. Omarchy's own Night Light indicator is stale while Locus
+      drives the screen (it refreshes only on its own actions).
+- [ ] R1-L15. Overclaims: "pausing adds no checking of its own", looks a day,
+      uninstall leftovers (gamma, shader).
+- [ ] R1-L16. `tests/run` writes a predictable `/tmp` file.
+- [ ] R1-L17. Personal machine details and `~/Work` paths in public docs.
+- [ ] R1-L18. `panelOpen` is one flag for every monitor's panel.
+- [ ] R1-L19. A plugin reload's teardown (detached) can land after the new
+      instance's first send.
+- [ ] R1-L20. Nits: `lastStartAttempt` and a backwards clock jump;
+      `warm-shader.sh` passes a path to grep/sed without `--`; an outside
+      change during Locus's own 2 s switch fade is overwritten.
+- [ ] R1-L21. The socket-watch platform fact ("sees it start within about
+      2 s") vs the 2.0.1 live note: reconcile (both reviewers' harnesses say
+      the watch fires at once).
+
+Tests (false confidence):
+- [ ] R1-T1. The service test never runs the socket transport, runs with
+      Locus off almost throughout, and its "nothing else ran" allows any
+      hyprctl. Untested: rule 1 mid-fade, rule 2 in the service, rules 4, 6,
+      7, 11, teardown, pausing, night, fades, hold expiry, profile switches,
+      commands, the IP-lookup guard, curl's `@file` guard, the panel's wheel
+      rows and close.
+- [ ] R1-T2. The node runner stops at the first failure; fixtures assume New
+      York local time; a regex stands in for the text-field behaviour test;
+      `hyprsunsetProfiles`' comment stripping is untested.
+- [ ] R1-T3. The mutation list re-plants only 2.0.1's fixes: add both
+      reviewers' engine mutants.
+
+Claims to correct: README "always looks before it sends... never
+overwrites", "Omarchy's Night Light... a hold until its next scheduled
+change", `preview` "for 10 seconds", "Off, it leaves the screen alone",
+"What it changes"; CLAUDE.md rules 2, 6, 13, the socket-watch fact, "a test
+enforces" (text field), the "Not covered by a test" list.
