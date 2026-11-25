@@ -47,7 +47,8 @@ Item {
 
   readonly property int minTemp: Model.MIN_TEMP
   readonly property int maxTemp: Model.MAX_TEMP
-  readonly property int previewMilliseconds: 10000
+  // How long a preview shows (a test shortens it).
+  property int previewMilliseconds: 10000
   readonly property string home: Quickshell.env("HOME")
   readonly property string settingsDirectory: home + "/.local/state/omarchy/settings"
   // The user's choices, safe to keep in dotfiles. Holds, the on/off switch and typed
@@ -277,11 +278,16 @@ Item {
   // maximized window as fullscreen 1 and a real one with bit 2 set, so only bit
   // 2 counts, as in Omarchy's own bar.
   readonly property var frontWindow: ToplevelManager.activeToplevel
-  readonly property string frontApp: frontWindow ? String(frontWindow.appId || "") : ""
+  // For tests/service.test.sh only (no compositor offscreen): { app, fullscreen }
+  // stands in for the window in front. Always null in the shell.
+  property var frontForTests: null
+  readonly property string frontApp: frontForTests ? String(frontForTests.app || "")
+    : frontWindow ? String(frontWindow.appId || "") : ""
   readonly property bool frontFullscreen: {
+    if (frontForTests) return Model.realFullscreen(frontForTests.fullscreen)
     var window = Hyprland.activeToplevel
     var ipc = window ? window.lastIpcObject : null
-    return !!ipc && (Number(ipc.fullscreen) & 2) !== 0
+    return !!ipc && Model.realFullscreen(ipc.fullscreen)
   }
   readonly property bool pausedNow: settingsLoaded && Model.pausedFor(settings, frontApp, frontFullscreen)
   readonly property string frontLabel: Model.displayName(frontApp)
@@ -337,6 +343,18 @@ Item {
   readonly property bool canHoldUntilMorning: scheduled
 
   onPausedNowChanged: tick()
+
+  // Omarchy's own Night Light indicator reads hyprsunset only at start and
+  // after its own toggle, so while Locus drives the screen it showed the
+  // wrong state (and a click then did the opposite of what it showed). Tell
+  // it to look again once Locus's tint settles warm or neutral: two quick
+  // commands a night, none while nothing changes.
+  onNightOnChanged: nightLightRefresh.restart()
+  Timer {
+    id: nightLightRefresh
+    interval: 2500
+    onTriggered: if (root.actualTemp !== null) Quickshell.execDetached(["omarchy-shell", "-q", "nightlight", "refresh"])
+  }
   onPanelOpenChanged: tick()
 
   // Applies a change and saves it. False when it wasn't made: before the files
@@ -746,7 +764,9 @@ Item {
   function fadeStep() {
     var progress = (Date.now() - fadeStart) / Model.FADE_MS
     if (progress >= 1) fadeTimer.stop()
-    apply(Model.mixKelvin(fadeFrom, fadeTarget, progress))
+    // Near the end several 100 ms steps round to the same value: send it once.
+    var kelvin = Model.mixKelvin(fadeFrom, fadeTarget, progress)
+    if (kelvin !== applyTarget) apply(kelvin)
     syncGamma()
   }
 
@@ -1137,9 +1157,8 @@ Item {
     var bothOff = reported >= Model.FRESH_TEMP && (applyTarget === 0 || applyTarget >= Model.FRESH_TEMP)
     if (!applySettled && reported === applyTarget) {
       applySettled = true
-    } else if (!applySettled && applyAttempts < 30 && (profileMove || cleanupLanding(now))) {
-      // A booting hyprsunset applied a profile over the send, or a reload's
-      // cleanup landed after it: send again.
+    } else if (!applySettled && applyAttempts < 30 && profileMove) {
+      // A booting hyprsunset applied a profile over the send: send again.
       applyAttempts++
       runApply()
       checkSoon()
@@ -1162,12 +1181,6 @@ Item {
       if (!bothOff) externalHold = true
     }
     step()
-  }
-
-  // A reload's cleanup (the old instance's, detached) can land just after this
-  // instance's first send; for a few seconds a neutral reading is that, not a hand.
-  function cleanupLanding(now) {
-    return now - Registry.clearedAt < 5000
   }
 
   // One of the two files was read. Nothing is decided until both have been
@@ -1625,11 +1638,14 @@ Item {
   Connections {
     target: Hyprland
     enabled: root.shaderStep > 0
-    function onRawEvent(event) {
-      if (String(event.name) !== "configreloaded") return
-      root.shaderStep = -1
-      root.syncShader()
-    }
+    function onRawEvent(event) { root.hyprlandEvent(String(event.name)) }
+  }
+
+  // Hyprland's events that matter here (the test harness calls this too).
+  function hyprlandEvent(name) {
+    if (name !== "configreloaded" || shaderStep <= 0) return
+    shaderStep = -1
+    syncShader()
   }
 
   Timer {

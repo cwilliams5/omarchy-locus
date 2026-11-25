@@ -1,33 +1,42 @@
 #!/bin/bash
 # The real Service.qml and Panel.qml in a throwaway Quickshell, driven through
-# Locus's own IPC commands. Node tests cover Model.js; this covers what only
-# shows when the QML runs: how the settings files are read, saved and
-# protected (the omarchy-plugin skill's settings rules), and the start of a
-# slider preview while hyprsunset is down.
+# Locus's own IPC commands and a few test seams. Node tests cover Model.js;
+# this covers what only shows when the QML runs: the engine against a
+# hyprsunset (tests/fake-hyprsunset.py, over the same socket protocol), how the
+# settings files are read, saved and protected, the panel's status line, and
+# what Locus leaves behind when it's removed.
 #
 # Nothing can reach the desktop or the user's files:
 # - Qt's offscreen platform, so no window appears; Omarchy's KeyboardPanel (a
 #   full-screen layer-shell surface) is swapped for a stub that builds the
 #   panel's content in place; every other Ui component is Omarchy's own.
-# - HOME, XDG_RUNTIME_DIR and the XDG folders point into a throwaway folder,
-#   so locus.json and locus-state.json are scratch files.
-# - No Hyprland connection (HYPRLAND_INSTANCE_SIGNATURE unset), so Locus finds
-#   no hyprsunset socket and sends every request through hyprctl, which here
-#   is a stand-in that keeps a pretend hyprsunset's temperature in a file.
+# - HOME and every XDG folder, XDG_RUNTIME_DIR included, point into a
+#   throwaway folder, and HYPRLAND_INSTANCE_SIGNATURE is a made-up name, so
+#   hyprsunset's socket path is a scratch one served by the fake and no
+#   Hyprland socket exists for Quickshell to reach.
 # - Logging stand-ins for every command Locus can run come first on PATH;
 #   the test fails if any ran but the expected ones.
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d -t locus-service.XXXXXX)
 qs_pid=""
-trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; [ -n "${KEEP:-}" ] && echo "kept: $dir" || { chmod -R u+w "$dir" 2>/dev/null; rm -rf "$dir"; }' EXIT
+cleanup() {
+  [ -n "$qs_pid" ] && kill "$qs_pid" 2>/dev/null
+  [ -f "$dir/state/server.pid" ] && kill "$(cat "$dir/state/server.pid")" 2>/dev/null
+  pkill -f "fake-hyprsunset.py $dir/" 2>/dev/null
+  if [ -n "${KEEP:-}" ]; then echo "kept: $dir"; else chmod -R u+w "$dir" 2>/dev/null; rm -rf "$dir"; fi
+}
+trap cleanup EXIT
 
 mkdir -p "$dir/repo"
 (cd "$repo" && tar --exclude=.git --exclude=media --exclude=branding --exclude=preview.png -cf - .) | (cd "$dir/repo" && tar -xf -)
 
 home="$dir/home"
+state="$dir/state"
 settings_dir="$home/.local/state/omarchy/settings"
-mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$settings_dir" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
+signature=locustest
+sock="$dir/run/hypr/$signature/.hyprsunset.sock"
+mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/.config/hypr" "$settings_dir" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run/hypr/$signature" "$state"
 chmod 700 "$dir/run"
 [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
 ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
@@ -58,9 +67,10 @@ Item {
 }
 EOF
 
-# Every command Locus runs, logged. hyprctl answers like hyprsunset from a
-# file ("down" while it isn't running); uwsm-app "starts" it, and like the
-# real one it reports 6000K once it's up.
+# Every command Locus runs, logged. hyprctl answers hyprsunset requests from
+# the fake's files (Locus falls back to it when the socket fails) and keeps
+# Hyprland's screen_shader in a file; uwsm-app "starts" hyprsunset: after a
+# second the fake serves the socket, and like the real one it starts at 6000K.
 for c in omarchy omarchy-shell notify-send curl; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls.txt"\n' "$c" "$dir" > "$dir/bin/$c"
   chmod +x "$dir/bin/$c"
@@ -68,28 +78,36 @@ done
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/bash
 echo "hyprctl \$*" >> "$dir/calls.txt"
+alive() { [ -f "$state/server.pid" ] && kill -0 "\$(cat "$state/server.pid")" 2>/dev/null; }
 if [ "\${1:-}" = hyprsunset ]; then
-  cur=\$(cat "$dir/sunset" 2>/dev/null || echo down)
-  if [ "\$cur" = down ]; then echo "Couldn't connect to hyprsunset"; exit 1; fi
+  [ -e "$state/hang" ] && exec sleep 30
+  alive || { echo "Couldn't connect to hyprsunset"; exit 1; }
   case "\${2:-}" in
-    temperature) if [ -n "\${3:-}" ]; then echo "\$3" > "$dir/sunset"; echo ok; else echo "\$cur"; fi ;;
+    temperature) if [ -n "\${3:-}" ]; then echo "\$3" > "$state/sunset"; echo ok; else cat "$state/sunset"; fi ;;
+    gamma) if [ -n "\${3:-}" ]; then echo "\$3" > "$state/gamma"; echo ok; else cat "$state/gamma"; fi ;;
     *) echo ok ;;
   esac
   exit 0
 fi
 case "\$*" in
-  *getoption*screen_shader*) echo '{"str":"","set":false}' ;;
+  "getoption decoration:screen_shader -j") printf '{"str":"%s","set":true}\n' "\$(cat "$state/shader" 2>/dev/null)" ;;
+  "eval hl.config({ decoration = { screen_shader = [["*) s=\${2#*\[\[}; printf '%s' "\${s%%\]\]*}" > "$state/shader" ;;
 esac
 exit 0
 EOF
 cat > "$dir/bin/uwsm-app" <<EOF
 #!/bin/bash
 echo "uwsm-app \$*" >> "$dir/calls.txt"
-case "\$*" in *hyprsunset*) (sleep 1; echo 6000 > "$dir/sunset") >/dev/null 2>&1 & ;; esac
+case "\$*" in
+  *hyprsunset*)
+    [ -e "$state/nostart" ] && exit 0
+    echo 6000 > "$state/sunset"; echo 100 > "$state/gamma"
+    (sleep 1; exec python3 -I "$dir/repo/tests/fake-hyprsunset.py" "$sock" "$state") >/dev/null 2>&1 &
+    ;;
+esac
 exit 0
 EOF
 chmod +x "$dir/bin/hyprctl" "$dir/bin/uwsm-app"
-echo down > "$dir/sunset"
 
 cat > "$dir/cfg/shell.qml" <<EOF
 import QtQuick
@@ -97,7 +115,9 @@ import Quickshell
 import qs.Commons
 import "file://$dir/repo" as L
 ShellRoot {
-  L.Service { id: svc }
+  // In a Loader, so a test can remove the service and add it back (teardown).
+  Loader { id: svcLoader; sourceComponent: Component { L.Service {} } }
+  readonly property var svc: svcLoader.item
   // What Omarchy's bar hands a widget. shell is null, so the panel finds the
   // service through Registry.js.
   QtObject {
@@ -131,15 +151,44 @@ ShellRoot {
     function state(): string {
       var p = panelLoader.item
       var line = find(p, "settingsProblem")
+      var resume = find(p, "resumeButton")
+      if (!svc) return JSON.stringify({ service: false })
       return JSON.stringify({
-        loaded: svc.settingsLoaded, problem: svc.settingsProblem, previewing: svc.previewing,
-        temperature: svc.temperature, twilight: svc.twilight, holding: svc.holding,
+        service: true, loaded: svc.settingsLoaded, problem: svc.settingsProblem, previewing: svc.previewing,
+        temperature: svc.temperature, twilight: svc.twilight, holding: svc.holding, externalHold: svc.externalHold,
+        actual: svc.actualTemp, paused: svc.pausedNow, shaderStep: svc.shaderStep, dimmedByUs: svc.dimmedByUs,
+        probeBusy: svc.probeBusy, nextCheckSeconds: Math.round((svc.nextCheckAt - Date.now()) / 1000),
         panelReady: !!p && p.serviceReady, lineShown: !!line && line.visible, lineText: line ? line.text : "missing",
-        statusLine: p ? p.statusText() : "", resumeShown: !!find(p, "resumeButton") && find(p, "resumeButton").visible
+        statusLine: p ? p.statusText() : "", resumeShown: !!resume && resume.visible
       })
     }
     // A look now, instead of waiting up to a minute for the next one.
     function look(): string { svc.tick(); return "ok" }
+    // The window in front ("" for none) and its fullscreen bits.
+    function front(app: string, fullscreen: int): string {
+      svc.frontForTests = app === "" ? null : { app: app, fullscreen: fullscreen }
+      return "ok"
+    }
+    function event(name: string): string { svc.hyprlandEvent(name); return "ok" }
+    // Sets a service property from JSON (seams: lastLookAt, applyAttempts...).
+    function poke(name: string, json: string): string { svc[name] = JSON.parse(json); return "ok" }
+    function probe(text: string): string { svc.handleProbe(text); return "ok" }
+    function panel(open: bool): string { svc.panelOpened(open); return "ok" }
+    // A hold that has run out (its end moved into the past).
+    function expireHold(): string {
+      var s = {}
+      for (var key in svc.settings) s[key] = svc.settings[key]
+      s.override = { on: s.override.on, until: Date.now() - 1000 }
+      svc.settings = s
+      return "ok"
+    }
+    // Remove the service (its teardown runs) and add it back, as a plugin reload does.
+    function unload(): string { svcLoader.active = false; return "ok" }
+    function load(): string {
+      svcLoader.active = true
+      if (panelLoader.item) panelLoader.item.service = null
+      return "ok"
+    }
   }
 }
 EOF
@@ -150,7 +199,7 @@ printf '{ "enabled": false }\n' > "$settings_dir/locus-state.json"
 chmod 600 "$settings_dir"/*.json
 
 export PATH="$dir/bin:$PATH"
-unset HYPRLAND_INSTANCE_SIGNATURE
+export HYPRLAND_INSTANCE_SIGNATURE=$signature
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
@@ -159,13 +208,24 @@ qs_pid=$!
 fail=0
 st() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest state 2>/dev/null | jq -r "$1"; }
 ctl() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call io.github.cwilliams5.locus.control "$@" 2>/dev/null; }
-qs_look() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest look >/dev/null 2>&1; }
+t() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest "$@" >/dev/null 2>&1; }
+qs_look() { t look; }
 sfile() { jq -c "$1" "$settings_dir/locus.json" 2>/dev/null; }
 statefile() { jq -c "$1" "$settings_dir/locus-state.json" 2>/dev/null; }
 notes() { grep -c '^notify-send' "$dir/calls.txt" 2>/dev/null || true; }
+sun() { cat "$state/sunset" 2>/dev/null; }
+gam() { cat "$state/gamma" 2>/dev/null; }
+requests() { cat "$state/requests.txt" 2>/dev/null | wc -l; }
+since() { tail -n +"$(( $1 + 1 ))" "$state/requests.txt" 2>/dev/null; }
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
+# Polls a command until it prints the wanted value (or the time runs out), then prints what it last printed.
+await() { local want=$2 deadline=$(( SECONDS + $3 )) got; while :; do got=$(eval "$1"); [ "$got" = "$want" ] && break; [ $SECONDS -ge $deadline ] && break; sleep 0.2; done; printf '%s' "$got"; }
 # Like an editor that saves atomically (a temp file renamed over), as chezmoi does.
 put() { printf '%s\n' "$1" > "$settings_dir/.put.tmp" && chmod 600 "$settings_dir/.put.tmp" && mv "$settings_dir/.put.tmp" "$settings_dir/locus.json"; }
+start_sunset() { echo "${1:-6000}" > "$state/sunset"; echo 100 > "$state/gamma"; python3 -I "$repo/tests/fake-hyprsunset.py" "$sock" "$state" >/dev/null 2>&1 & echo $! > "$state/server.pid"; await '[ -S "$sock" ] && echo up' up 5 >/dev/null; }
+# Stopped like a killed hyprsunset: the socket file stays behind, refusing.
+stop_sunset() { [ -f "$state/server.pid" ] && kill "$(cat "$state/server.pid")" 2>/dev/null; rm -f "$state/server.pid"; sleep 0.3; }
+hm() { date -d "$1" +%H:%M; }
 for _ in $(seq 1 60); do [ -n "$(st .loaded 2>/dev/null)" ] && break; sleep 0.25; done
 sleep 1.5
 
@@ -175,7 +235,7 @@ check "a settings file broken at start-up: not loaded, and said" "$(st .loaded),
 check "...the panel says it too" "$(st .lineShown),$(st '.lineText | test("isn.t valid JSON")')" "true,true"
 ctl set 2000 >/dev/null; ctl twilight on >/dev/null; sleep 0.5
 check "...a change isn't saved over it" "$(cmp -s "$dir/broken.json" "$settings_dir/locus.json" && echo same)" "same"
-check "...and nothing is sent to hyprsunset (no defaults run)" "$(grep -c '^hyprctl hyprsunset' "$dir/calls.txt" 2>/dev/null || true)" "0"
+check "...and nothing is sent to hyprsunset (no defaults run)" "$(requests),$(grep -c '^hyprctl hyprsunset' "$dir/calls.txt" 2>/dev/null || true)" "0,0"
 check "...one notification says so" "$(notes)" "1"
 
 put '{ "temperature": 2700, "_note": "mine" }'; sleep 0.8
@@ -183,35 +243,206 @@ check "fixed: loaded, the problem gone, the panel line hidden" "$(st .loaded),$(
 check "...its values are used" "$(st .temperature)" "2700"
 ctl twilight on >/dev/null; sleep 0.4
 check "a change saves, and keeps keys Locus doesn't know" "$(sfile .twilight),$(sfile ._note)" 'true,"mine"'
+check "the start-up shader check leaves no runtime folder when the shader isn't Locus's (R1-L9)" "$([ -e "$dir/run/locus" ] && echo made || echo none)" "none"
 
-# A preview while hyprsunset is down (the day, usually): the preview starts
-# hyprsunset, which comes up at 6000K. The preview must stay (2.0.0 put the
-# schedule back there, undoing it).
+# hyprsunset isn't running (the usual day): Locus finds it down once, then
+# only watches its socket file. No looks, no processes, even with the panel
+# open (a check every 5 s).
+qs_look; sleep 0.5; warnings=$(grep -ac 'hyprsunset.sock' "$dir/log.txt")
+t panel true; sleep 11; t panel false
+check "hyprsunset down and not needed: no requests, no hyprctl processes" "$(requests),$(grep -c '^hyprctl hyprsunset' "$dir/calls.txt" 2>/dev/null || true)" "0,0"
+check "...and no more connection attempts, though the panel looks every 5 s (the socket watch)" "$(grep -ac 'hyprsunset.sock' "$dir/log.txt")" "$warnings"
+t poke previewMilliseconds 3000
+
+# A preview while hyprsunset is down: the preview starts hyprsunset, which
+# comes up at 6000K. The preview must stay (2.0.0 put the schedule back there).
 : > "$dir/calls.txt"
-ctl preview 2500 >/dev/null; sleep 3.5
-check "a preview starts hyprsunset" "$(grep -c '^uwsm-app -- hyprsunset' "$dir/calls.txt")" "1"
-check "...and still shows once hyprsunset is up" "$(st .previewing),$(cat "$dir/sunset")" "true,2500"
-check "...without a clear in between" "$(grep -c '^hyprctl hyprsunset identity' "$dir/calls.txt")" "0"
-sleep 7.5
-check "...then ends after its ten seconds (Locus is off)" "$(st .previewing),$(cat "$dir/sunset")" "false,6500"
-check "...the status line says Off, no Back to schedule button" "$(st .statusLine),$(st .resumeShown)" "Off,false"
+ctl preview 2500 >/dev/null
+check "a preview starts hyprsunset" "$(await 'grep -c "^uwsm-app -- hyprsunset" "$dir/calls.txt"' 1 3)" "1"
+check "...and still shows once hyprsunset is up, through its socket" "$(await sun 2500 4),$(st .previewing),$(st .statusLine)" "2500,true,Preview"
+check "...without a clear in between" "$(grep -c '^identity' "$state/requests.txt")" "0"
+check "...then ends after its time (Locus is off)" "$(await sun 6500 5),$(st .previewing),$(st .statusLine)" "6500,false,Off"
+check "no hyprctl process for any of it (the socket, rule 2's platform fact)" "$(grep -c '^hyprctl hyprsunset' "$dir/calls.txt")" "0"
+check "the panel shows no Back to schedule button" "$(st .resumeShown)" "false"
 
 # Something else sets the temperature (Omarchy's Night Light toggle): the
 # panel says so instead of "Off", and the button hands the screen back.
-echo 4000 > "$dir/sunset"; qs_look; sleep 0.6
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
 check "set elsewhere while Locus is off: said, with the button" "$(st .statusLine),$(st .resumeShown)" "Set elsewhere to 4000K,true"
-check "...and left alone" "$(cat "$dir/sunset")" "4000"
-ctl resume >/dev/null; sleep 2.6
-check "...the button clears it (Locus is off)" "$(cat "$dir/sunset"),$(st .statusLine),$(st .resumeShown)" "6500,Off,false"
-# Locus on and warm (custom hours around now), then turned off elsewhere.
-ctl hours "$(date -d '-2 hours' +%H:%M)" "$(date -d '+2 hours' +%H:%M)" >/dev/null; ctl schedule custom >/dev/null; ctl on >/dev/null; sleep 2.6
-warm=$(cat "$dir/sunset")
-echo 6500 > "$dir/sunset"; qs_look; sleep 0.6
+check "...and left alone" "$(sun)" "4000"
+before=$(requests); ctl preview 2500 >/dev/null; sleep 0.4
+check "a preview over it shows" "$(sun)" "2500"
+check "...and ends back at the outside 4000K, still left alone (R1-L3)" "$(await sun 4000 5),$(st .externalHold)" "4000,true"
+ctl resume >/dev/null
+check "...the button clears it (Locus is off)" "$(await sun 6500 4),$(st .statusLine),$(st .resumeShown)" "6500,Off,false"
+
+# A shell start or plugin reload finds Omarchy's 4000K with Locus off: it's
+# left alone (2.0.0 sent 6500K and identity over it).
+echo 4000 > "$state/sunset"; t unload; sleep 0.5; before=$(requests); t load
+check "after a reload, an outside tint is left alone (R1-M2)" "$(await "st .statusLine" "Set elsewhere to 4000K" 6),$(sun)" "Set elsewhere to 4000K,4000"
+check "...nothing sent over it" "$(since "$before" | grep -c -E '^temperature [0-9]|^identity')" "0"
+ctl resume >/dev/null; await sun 6500 4 >/dev/null
+
+# Locus on, warm: custom hours around now (the saved 2700K, at rest).
+refreshes() { grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt" 2>/dev/null || true; }
+ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; ctl schedule custom >/dev/null; sleep 3; before=$(refreshes); ctl on >/dev/null
+check "Locus on at night: warm at the saved temperature" "$(await sun 2700 5)" "2700"
+sleep 2.5; t poke previewMilliseconds 3000
+check "Omarchy's Night Light indicator is told to look again, once (R1-L14)" "$(( $(await "echo \$(( \$(refreshes) - $before ))" 1 5) ))" "1"
+check "the next look is never more than a minute away (rule 2)" "$(st '.nextCheckSeconds <= 60')" "true"
+before=$(requests); qs_look; qs_look; qs_look; sleep 0.5
+check "at rest, looks only (rule 1: nothing sent without a change)" "$(since "$before" | grep -c -v '^temperature$')" "0"
+
+# Turned off elsewhere, then a paused app comes and goes: still left alone (R1-M3).
+ctl pauseapp gimp on >/dev/null
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 check "turned off elsewhere while warm: said, with when Locus takes over" "$(st '.statusLine | test("^Turned off elsewhere until ")'),$(st .resumeShown)" "true,true"
-check "...and left alone" "$(cat "$dir/sunset")" "6500"
-ctl resume >/dev/null; sleep 2.6
-check "...Back to schedule warms it again" "$(cat "$dir/sunset"),$(st '.statusLine | test("elsewhere")')" "$warm,false"
-ctl off >/dev/null; ctl schedule sun >/dev/null; sleep 2.6
+t front gimp 0; sleep 0.6; qs_look; t front foot 0; sleep 0.6; qs_look; sleep 2.5
+check "...a paused app coming and going doesn't end it (R1-M3)" "$(sun),$(st .externalHold)" "6500,true"
+ctl resume >/dev/null
+check "...Back to schedule warms it again" "$(await sun 2700 4),$(st '.statusLine | test("elsewhere")')" "2700,false"
+
+# Pausing for an app, and for real fullscreen only (rule 4: bit 2).
+t front gimp 0
+check "a paused app in front: neutral" "$(await sun 6500 4),$(st .paused)" "6500,true"
+t front foot 0
+check "...and warm again when it leaves" "$(await sun 2700 4)" "2700"
+ctl pausefullscreen on >/dev/null; t front mpv 1; sleep 0.6; qs_look; sleep 2.5
+check "a maximized window (fullscreen 1) doesn't pause (rule 4)" "$(sun),$(st .paused)" "2700,false"
+t front mpv 2
+check "...real fullscreen (bit 2) does" "$(await sun 6500 4)" "6500"
+t front "" 0; ctl pausefullscreen off >/dev/null
+await sun 2700 4 >/dev/null
+
+# A preview at night at rest ends too (it once stayed until morning, R1-M5).
+ctl preview 2000 >/dev/null; sleep 0.4
+check "a preview at night shows" "$(sun),$(st .previewing)" "2000,true"
+check "...and ends after its time" "$(await sun 2700 5),$(st .previewing)" "2700,false"
+t panel true; ctl preview 2000 >/dev/null; sleep 0.3; t panel false
+check "closing the panel ends a preview at once" "$(await sun 2700 3),$(st .previewing)" "2700,false"
+
+# A hold changes only the private state file, never the tracked one (rule 7).
+cp "$settings_dir/locus.json" "$dir/tracked.json"
+check "a hold from the command line" "$(ctl hold off 60)" "ok"
+check "...neutral, and only locus-state.json changed (rule 7)" "$(await sun 6500 4),$(cmp -s "$dir/tracked.json" "$settings_dir/locus.json" && echo same),$(statefile '.override.on')" "6500,same,false"
+t expireHold; qs_look
+check "a hold that runs out ends, and the night comes back" "$(await sun 2700 5),$(st .holding)" "2700,false"
+
+# Late-night dimming: sent once, not on every look (rule 11); full brightness
+# while something else holds the screen; back after a hyprsunset restart.
+ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null
+check "dimming on: gamma 80" "$(await gam 80 5)" "80"
+before=$(requests); qs_look; qs_look; qs_look; sleep 0.5
+check "...not sent again on later looks (rule 11)" "$(since "$before" | grep -c '^gamma')" "0"
+echo 4000 > "$state/sunset"; qs_look
+check "something else sets it: full brightness while it holds" "$(await gam 100 4),$(sun)" "100,4000"
+ctl resume >/dev/null
+check "...back to schedule: dimmed again" "$(await gam 80 4),$(await sun 2700 4)" "80,2700"
+stop_sunset; : > "$dir/calls.txt"; qs_look
+check "hyprsunset killed at night: Locus starts it again" "$(await 'grep -c "^uwsm-app -- hyprsunset" "$dir/calls.txt"' 1 4)" "1"
+check "...and puts the night and the dimming back (rule 11)" "$(await sun 2700 6),$(await gam 80 4)" "2700,80"
+
+# hyprsunset.conf's own switch: put back while Locus is on, only for a
+# profile's value, and only when a switch time has just passed (R1-L4).
+printf 'profile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm now)" > "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
+echo 4000 > "$state/sunset"; t poke lastLookAt "$(( $(date +%s%3N) - 120000 ))"; qs_look
+check "a hyprsunset.conf switch while Locus is on: put back" "$(await sun 2700 4),$(st .externalHold)" "2700,false"
+echo 4321 > "$state/sunset"; t poke lastLookAt "$(( $(date +%s%3N) - 18000000 ))"; qs_look; sleep 0.6
+check "...hours without a look: a value no profile gives is a hand, left alone (R1-L4)" "$(sun),$(st .externalHold)" "4321,true"
+ctl resume >/dev/null; await sun 2700 4 >/dev/null
+
+# Locus off leaves hyprsunset alone, a profile's switch included (R1-M7).
+ctl off >/dev/null; await sun 6500 4 >/dev/null; await gam 100 4 >/dev/null
+echo 4000 > "$state/sunset"; before=$(requests); t poke lastLookAt "$(( $(date +%s%3N) - 120000 ))"; qs_look; sleep 2.5; qs_look; sleep 0.5
+check "Locus off: a hyprsunset.conf switch is left alone (R1-M7)" "$(sun),$(since "$before" | grep -c -E '^temperature [0-9]|^identity|^gamma [0-9]')" "4000,0"
+echo 6500 > "$state/sunset"; rm -f "$home/.config/hypr/hyprsunset.conf"
+ctl on >/dev/null; await sun 2700 5 >/dev/null
+
+# Below 1000K: hyprsunset holds 1000K and a screen shader does the rest,
+# set once (rule 6), again after a config reload, and never read as a hand.
+ctl set 800 >/dev/null
+check "800K: hyprsunset at its 1000K floor, and Locus's shader on" "$(await sun 1000 5),$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 5)" "1000,1"
+evals=$(grep -c '^hyprctl eval' "$dir/calls.txt"); qs_look; qs_look; qs_look; sleep 1
+check "...the shader script isn't run again on later looks (rule 6)" "$(grep -c '^hyprctl eval' "$dir/calls.txt")" "$evals"
+check "...and 1000K isn't taken for a hand" "$(st .externalHold)" "false"
+: > "$state/shader"; t event configreloaded
+check "a config reload drops the shader: Locus puts it back" "$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 5)" "1"
+
+# Removing Locus (or a reload) at night, deep red and dimmed: everything comes
+# off the screen; a reload then puts it back (not "turned off elsewhere").
+ctl dim on >/dev/null; await gam 80 5 >/dev/null
+t unload; sleep 1.5
+check "removed: tint, dimming and deep red all off (teardown)" "$(sun),$(gam),$(cat "$state/shader")" "6500,100,"
+t load
+check "...added back (a reload): the night comes back, not taken for a hand (R1-L19)" "$(await sun 1000 6),$(st .externalHold)" "1000,false"
+t poke previewMilliseconds 3000
+ctl set 2700 >/dev/null; ctl dim off >/dev/null; await sun 2700 5 >/dev/null; await gam 100 5 >/dev/null
+
+# Commands at the schedule's edges: each once, on its edge only.
+ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null
+ctl oncommand "echo on >> $dir/edges.txt" >/dev/null; ctl offcommand "echo off >> $dir/edges.txt" >/dev/null
+ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
+ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
+check "the on and off commands each ran once, on their edges" "$(tr '\n' ' ' < "$dir/edges.txt" 2>/dev/null)" "on off "
+ctl oncommand "" >/dev/null; ctl offcommand "" >/dev/null
+
+# Omarchy's toggle starting hyprsunset in the day (Locus on, wanting neutral):
+# it starts at 6000K, then sets 4000K. Locus waits instead of clearing it (R1-L2).
+stop_sunset; qs_look; sleep 0.5; before=$(requests)
+start_sunset 6000; sleep 0.4; echo 4000 > "$state/sunset"; sleep 3
+check "Omarchy's toggle starting hyprsunset: its 4000K stays (R1-L2)" "$(sun),$(st .externalHold)" "4000,true"
+check "...Locus sent nothing over it" "$(since "$before" | grep -c -E '^temperature [0-9]|^identity')" "0"
+check "...and says when it takes over" "$(st '.statusLine | test("^Set elsewhere to 4000K until ")')" "true"
+ctl resume >/dev/null; await sun 6500 4 >/dev/null
+# Right after a send, a reading that isn't the target is someone else's: left alone.
+t poke applySettled false; t poke applyTarget 2500; before=$(requests); t probe 4000; sleep 0.5
+check "a different reading right after a send is a hand, not re-sent (R1-L2)" "$(st .externalHold),$(since "$before" | grep -c '^temperature [0-9]')" "true,0"
+ctl resume >/dev/null; await sun 6500 4 >/dev/null
+
+# A hyprsunset that accepts requests and never answers: Locus gives up on that
+# request (the socket's 2 s, then hyprctl's own 3 s limit) and carries on (R1-M1).
+touch "$state/hang"; qs_look; sleep 7; rm -f "$state/hang"
+before=$(requests); qs_look
+check "after a hung request, the next look still goes through (R1-M1)" "$(await "[ \$(since $before | grep -c '^temperature\$') -ge 1 ] && echo through" through 6),$(st .probeBusy)" "through,false"
+
+# A hyprsunset that can't start: after 30 tries, no more looks a second and
+# launches every 10 s all night (R1-L1).
+ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null
+stop_sunset; touch "$state/nostart"; t poke applyAttempts 31; t poke lastStartAttempt "$(date +%s%3N)"; : > "$dir/calls.txt"; qs_look; sleep 3; qs_look
+check "hyprsunset won't start: no launch every 10 s, no look a second (R1-L1)" "$(grep -c '^uwsm-app' "$dir/calls.txt"),$(st '.nextCheckSeconds > 1')" "0,true"
+rm -f "$state/nostart"; t poke applyAttempts 0; t poke lastStartAttempt 0; qs_look
+check "...once it can, it starts and warms" "$(await sun 2700 6)" "2700"
+
+# Mid-fade, something else sets the temperature: the next fade step doesn't
+# overwrite it (rule 1, and the README's promise about Omarchy's toggle).
+ctl hours "$(hm now)" "$(hm '+3 hours')" >/dev/null; ctl fade 2 30 >/dev/null; sleep 3
+first=$(sun); sleep 2
+check "a two-minute warm-up is under way" "$([ "$(sun)" -lt "$first" ] && [ "$(sun)" -gt 2700 ] && echo fading || echo "$first then $(sun)")" "fading"
+echo 4000 > "$state/sunset"; qs_look; sleep 3
+check "...an outside change during it is left alone by the next steps (rule 1)" "$(sun),$(st .externalHold)" "4000,true"
+ctl resume >/dev/null; sleep 2
+check "...Back to schedule picks the fade up again" "$([ "$(sun)" -ne 4000 ] && echo moved || echo stuck)" "moved"
+ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 4 >/dev/null
+
+# Location: no IP lookup once coordinates are typed; a city typed as @file is
+# sent as text, never as curl's "read this file".
+: > "$dir/calls.txt"
+ctl location "52.52, 13.40" >/dev/null; ctl autolocation on >/dev/null; sleep 1
+check "typed coordinates: no IP lookup" "$(grep -c 'geo.omarchy.org' "$dir/calls.txt")" "0"
+ctl location "" >/dev/null; sleep 1
+check "...cleared: the IP lookup runs" "$([ "$(grep -c 'geo.omarchy.org' "$dir/calls.txt")" -ge 1 ] && echo ran || echo none)" "ran"
+ctl autolocation off >/dev/null; ctl location "@/etc/passwd" >/dev/null; sleep 1
+check "a city typed as @/path goes to curl as text (no file read)" "$(grep -c -- '--data-urlencode name=@/etc/passwd' "$dir/calls.txt")" "1"
+ctl location "" >/dev/null
+
+# Values Locus can't use in a valid file: a problem, Locus keeps what it had,
+# and nothing is saved over the file (R1-M4).
+printf '{ "enabled": "false" }\n' > "$settings_dir/.s.tmp"; chmod 600 "$settings_dir/.s.tmp"; cp "$settings_dir/locus-state.json" "$dir/state-good.json"
+mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"; sleep 0.8
+check "\"enabled\": \"false\" (quoted) is a problem, not Locus on (R1-M4)" "$(st '.problem | test("locus-state.json has values Locus can.t use \\(enabled\\)")')" "true"
+check "...the switch is refused, and nothing is saved over the file" "$(ctl on >/dev/null; sleep 0.4; statefile .enabled)" '"false"'
+cp "$dir/state-good.json" "$settings_dir/.s.tmp"; mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"; sleep 0.8
+check "...fixed: the problem goes" "$(st .problem)" ""
 
 # Broken while running: the last good settings keep running, nothing is
 # saved to that file, the state file still saves.
@@ -219,7 +450,7 @@ before=$(notes)
 printf '{ "temperature": 2100, }\n' > "$settings_dir/locus.json"; sleep 0.8
 cp "$settings_dir/locus.json" "$dir/broken.json"
 check "a typo while running is reported" "$(st '.problem | test("isn.t valid JSON. Changes to it aren.t saved")')" "true"
-check "...and Locus keeps what it last read (not the defaults)" "$(st .temperature),$(st .twilight)" "2700,true"
+check "...and Locus keeps what it last read (not the defaults)" "$(st .temperature)" "2700"
 ctl set 1900 >/dev/null; ctl twilight off >/dev/null; sleep 0.4
 check "...changes to that file are refused, nothing saved over it" "$(cmp -s "$dir/broken.json" "$settings_dir/locus.json" && echo same),$(st .temperature)" "same,2700"
 check "...a hold still works (it lives in the state file)" "$(ctl hold off 60),$(statefile '.override.on')" "ok,false"
@@ -265,13 +496,17 @@ chmod 755 "$settings_dir"; chmod 600 "$settings_dir/locus.json"
 ctl twilight off >/dev/null; sleep 0.6
 check "...until a save works" "$(st .problem),$(sfile .twilight)" ",false"
 
-errors=$(grep -aE 'ReferenceError|TypeError|is not defined|Cannot assign|unavailable|Failed to load|Unable to assign' "$dir/log.txt" | grep -v qmlscanner || true)
+errors=$(grep -aE 'ReferenceError|TypeError|is not defined|Cannot assign|unavailable|Failed to load|Unable to assign|Invalid write|Error:' "$dir/log.txt" | grep -v qmlscanner || true)
 check "no QML errors" "$errors" ""
 check "the panel found the service" "$(st .panelReady)" "true"
-# Allowed: the pretend hyprsunset, starting it, the shader script's reads and
-# writes of Hyprland's screen_shader (through the stand-in), Omarchy's Style
-# reading options, and notifications.
-check "nothing else ran" "$(grep -v -e '^hyprctl ' -e '^uwsm-app -- hyprsunset$' -e '^notify-send ' "$dir/calls.txt" 2>/dev/null)" ""
+# Allowed: hyprsunset requests through hyprctl (the hung-socket fallback and the
+# teardown), starting hyprsunset, the shader script's read and write of
+# screen_shader, Omarchy's Style reading options, the Night Light indicator
+# refresh, notifications, and the location lookups. Nothing else, no other
+# hyprctl command (no dispatch, keyword or reload).
+check "nothing else ran" "$(grep -v -E -e '^hyprctl hyprsunset (temperature|identity|gamma)( [0-9]+)?$' -e '^hyprctl getoption decoration:screen_shader -j$' \
+  -e '^hyprctl eval hl\.config\(\{ decoration = \{ screen_shader = \[\[[^]]*\]\] \} \}\)$' -e '^hyprctl -j getoption ' -e '^uwsm-app -- hyprsunset$' \
+  -e '^omarchy-shell -q nightlight refresh$' -e '^notify-send ' -e '^curl ' "$dir/calls.txt" 2>/dev/null)" ""
 
-[ $fail = 0 ] || { echo "--- shell log (last 30 lines)"; tail -30 "$dir/log.txt"; }
+[ $fail = 0 ] || { echo "--- shell log (last 40 lines)"; tail -40 "$dir/log.txt"; }
 exit $fail

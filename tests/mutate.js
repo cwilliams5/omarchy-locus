@@ -6,6 +6,7 @@
 //   node tests/mutate.js            the node tests (about a second each)
 //   node tests/mutate.js --all      also the service test (tests/service.test.sh, ~35 s each)
 //   node tests/mutate.js <name>...  only these mutants
+//   --jobs N                        run N mutants at once (each in its own copy)
 //
 // It copies only files git knows about (`git add` new test files first),
 // runs the unmutated suite first and stops if that fails (a red baseline
@@ -15,12 +16,14 @@
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
-const { execFileSync, spawnSync } = require("child_process")
+const { execFileSync, spawn } = require("child_process")
 
 const repo = path.resolve(__dirname, "..")
 const args = process.argv.slice(2)
 const all = args.includes("--all")
-const only = args.filter((arg) => !arg.startsWith("--"))
+const jobsAt = args.indexOf("--jobs")
+const jobs = jobsAt >= 0 ? Math.max(1, Number(args[jobsAt + 1]) || 1) : 1
+const only = args.filter((arg, i) => !arg.startsWith("--") && !(jobsAt >= 0 && i === jobsAt + 1))
 const mutants = JSON.parse(fs.readFileSync(path.join(__dirname, "mutations.json"), "utf8"))
   .filter((mutant) => only.length === 0 || only.includes(mutant.name))
 
@@ -37,54 +40,72 @@ function copyRepo() {
   return dir
 }
 
-// Runs the suite in dir: { passed, failures: [names of failed checks] }.
-function runSuite(dir) {
+function run(command, commandArgs, dir) {
+  return new Promise((resolve) => {
+    const child = spawn(command, commandArgs, { cwd: dir, env: Object.assign({}, process.env, { TZ: "America/New_York" }) })
+    let out = ""
+    child.stdout.on("data", (data) => { out += data })
+    child.stderr.on("data", (data) => { out += data })
+    const timer = setTimeout(() => child.kill("SIGTERM"), 600000)
+    child.on("close", (status) => { clearTimeout(timer); resolve({ status, out }) })
+  })
+}
+
+// Runs the suite in dir: { passed, failures: [names of failed checks] }. Stops
+// at the first command that fails: a mutant the node tests catch doesn't wait
+// for the service test.
+async function runSuite(dir) {
   const commands = [["node", ["tests/model.test.js"]]]
   if (all) commands.push(["bash", ["tests/service.test.sh"]])
   const failures = []
   for (const [command, commandArgs] of commands) {
-    const run = spawnSync(command, commandArgs, { cwd: dir, encoding: "utf8", timeout: 180000, env: Object.assign({}, process.env, { TZ: "America/New_York" }) })
-    const out = (run.stdout || "") + (run.stderr || "")
-    for (const line of out.split("\n")) {
+    const result = await run(command, commandArgs, dir)
+    for (const line of result.out.split("\n")) {
       const match = line.match(/^(?:FAIL|not ok -) (.*)/)
       if (match) failures.push(match[1].trim())
     }
-    if (run.status !== 0 && failures.length === 0) failures.push(commandArgs.join(" ") + " exited " + run.status + (run.error ? " (" + run.error.message + ")" : ""))
+    if (result.status !== 0 && failures.length === 0) failures.push(commandArgs.join(" ") + " exited " + result.status)
+    if (failures.length > 0) break
   }
   return { passed: failures.length === 0, failures }
 }
 
-const baselineDir = copyRepo()
-const baseline = runSuite(baselineDir)
-fs.rmSync(baselineDir, { recursive: true, force: true })
-if (!baseline.passed) {
-  console.log("The unmutated suite fails, so no mutant can be judged:\n  " + baseline.failures.join("\n  "))
-  process.exit(2)
-}
-
-let survivors = 0
-for (const mutant of mutants) {
+async function judge(mutant) {
   const dir = copyRepo()
   try {
     const file = path.join(dir, mutant.file)
     const text = fs.readFileSync(file, "utf8")
     const count = text.split(mutant.find).length - 1
-    if (count !== 1) {
-      console.log("STALE   " + mutant.name + ": the text to change occurs " + count + " times in " + mutant.file)
-      survivors++
-      continue
-    }
+    if (count !== 1) return { mutant, line: "STALE   " + mutant.name + ": the text to change occurs " + count + " times in " + mutant.file, survived: true }
     fs.writeFileSync(file, text.replace(mutant.find, mutant.replace))
-    const result = runSuite(dir)
-    if (result.passed) {
-      survivors++
-      console.log("SURVIVED " + mutant.name + " (" + mutant.why + ")")
-    } else {
-      console.log("killed   " + mutant.name + "  <- " + result.failures[0] + (result.failures.length > 1 ? " (+" + (result.failures.length - 1) + ")" : ""))
-    }
+    const result = await runSuite(dir)
+    if (result.passed) return { mutant, line: "SURVIVED " + mutant.name + " (" + mutant.why + ")", survived: true }
+    return { mutant, line: "killed   " + mutant.name + "  <- " + result.failures[0] + (result.failures.length > 1 ? " (+" + (result.failures.length - 1) + ")" : ""), survived: false }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }
-console.log("\n" + (mutants.length - survivors) + " of " + mutants.length + " killed")
-process.exit(survivors ? 1 : 0)
+
+async function main() {
+  const baselineDir = copyRepo()
+  const baseline = await runSuite(baselineDir)
+  fs.rmSync(baselineDir, { recursive: true, force: true })
+  if (!baseline.passed) {
+    console.log("The unmutated suite fails, so no mutant can be judged:\n  " + baseline.failures.join("\n  "))
+    process.exit(2)
+  }
+  let survivors = 0
+  let next = 0
+  async function worker() {
+    while (next < mutants.length) {
+      const result = await judge(mutants[next++])
+      if (result.survived) survivors++
+      console.log(result.line)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(jobs, mutants.length) }, worker))
+  console.log("\n" + (mutants.length - survivors) + " of " + mutants.length + " killed")
+  process.exit(survivors ? 1 : 0)
+}
+
+main()

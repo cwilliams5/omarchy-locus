@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""A stand-in for hyprsunset's control socket, for tests/service.test.sh.
+
+It speaks the protocol `hyprctl hyprsunset` uses: one request per connection,
+a reply without a newline, and the connection left for the client to close.
+Its temperature and gamma live in files in STATE_DIR (`sunset`, `gamma`), so
+the test and the stand-in hyprctl read and change the same values. Every
+request is appended to `requests.txt`. While a file named `hang` exists it
+accepts requests and never answers, like a hung hyprsunset.
+
+Usage: python3 -I fake-hyprsunset.py SOCKET STATE_DIR
+"""
+import os
+import socket
+import sys
+import threading
+import time
+
+path, state = sys.argv[1], sys.argv[2]
+
+
+def read(name, default):
+    try:
+        with open(os.path.join(state, name)) as f:
+            return f.read().strip() or default
+    except OSError:
+        return default
+
+
+def write(name, value):
+    with open(os.path.join(state, name), "w") as f:
+        f.write(value)
+
+
+def answer(parts):
+    if parts[:1] == ["temperature"]:
+        if len(parts) == 1:
+            return read("sunset", "6000")
+        # hyprsunset 0.4.0 keeps 1000K to 20000K.
+        write("sunset", str(max(1000, min(20000, int(parts[1])))))
+        return "ok"
+    if parts[:1] == ["identity"]:
+        return "ok"
+    if parts[:1] == ["gamma"]:
+        if len(parts) == 1:
+            return read("gamma", "100")
+        write("gamma", parts[1])
+        return "ok"
+    return "unknown request"
+
+
+log_lock = threading.Lock()
+
+
+def handle(conn):
+    try:
+        conn.settimeout(2)
+        data = conn.recv(256).decode(errors="replace").strip()
+        with log_lock, open(os.path.join(state, "requests.txt"), "a") as log:
+            log.write(data + "\n")
+        if os.path.exists(os.path.join(state, "hang")):
+            time.sleep(30)
+            return
+        conn.sendall(answer(data.split()).encode())
+        # Left open, as hyprsunset does: the client closes it.
+        time.sleep(1)
+    except OSError:
+        pass
+    finally:
+        conn.close()
+
+
+try:
+    os.unlink(path)
+except FileNotFoundError:
+    pass
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(path)
+server.listen(16)
+write("server.pid", str(os.getpid()))
+while True:
+    conn, _ = server.accept()
+    threading.Thread(target=handle, args=(conn,), daemon=True).start()

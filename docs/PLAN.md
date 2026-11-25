@@ -10,15 +10,14 @@ in the same commit as the work.
 ## Resuming
 
 1. Read `CLAUDE.md` (rules and why), then this file.
-2. `git log --oneline -15` in `~/Work/omarchy-locus` to see what landed.
+2. `git log --oneline -15` in the working copy to see what landed.
 3. Check the live install matches: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus log --oneline -1`,
    and `omarchy-shell io.github.cwilliams5.locus.control status`.
-4. Cody's dotfiles rules: `~/Work/dotfiles/CLAUDE.md` (start with
-   `chezmoi status`). Claude's memory note `locus.md` has the short version.
+4. The maintainer's dotfiles have their own rules (their CLAUDE.md; start
+   with `chezmoi status`).
 5. This whole phase sits inside a run of Cody's go-public skill, which is
-   paused at the end of stage 3. The candid trial log of that skill is
-   `~/Work/go-public-trials/sundown.md` (outside every repo); after
-   development, go-public resumes at stage 4 (README + media).
+   paused at the end of stage 3. Its trial log is kept outside this repo;
+   after development, go-public resumes at stage 4 (README + media).
 
 ## Where things stand (update this when you stop)
 
@@ -31,9 +30,8 @@ in the same commit as the work.
   fb8763a and 25ff262. For what's next (2.0.1 and its verification request,
   the 2.1 quirk), see CLAUDE.md's "Status". Earlier session notes are in the
   status list below.
-- Cody's own Locus settings are tracked in his dotfiles
-  (`home/dot_local/state/omarchy/settings/private_locus.json`); his state
-  file (holds, location) is not. Tests that change his settings: save both
+- Cody's own Locus settings are tracked in his dotfiles; his state file
+  (holds, location) is not. Tests that change his settings: save both
   files first and restore them byte for byte by writing a temp file and
   renaming it over (never `cat >`), or through the IPC commands.
 
@@ -55,8 +53,8 @@ in the same commit as the work.
 - **Credits:** when a feature borrows an idea, add its source to the README's
   Credits in the same commit.
 - **After it lands:** push, `omarchy plugin update io.github.cwilliams5.locus`,
-  `omarchy restart shell` if QML changed, update the Locus row in
-  `~/Work/dotfiles/docs/customizations.md`, commit and push the dotfiles.
+  `omarchy restart shell` if QML changed, update the Locus row in the
+  dotfiles' customizations doc, commit and push the dotfiles.
 - Commit messages say what changed and why, ending with the Co-Authored-By
   line.
 
@@ -98,7 +96,7 @@ Phase D, back to go-public:
 ## Working procedure (the exact steps used for A1 to B1)
 
 ```bash
-cd ~/Work/omarchy-locus && git switch -c <item-branch>
+cd <working copy> && git switch -c <item-branch>
 # ... edit Model.js (+ tests), Service.qml, Panel.qml, i18n/en.json, README.md ...
 for tz in America/New_York America/Los_Angeles UTC; do TZ=$tz node tests/model.test.js >/dev/null && echo "$tz ok"; done
 omarchy plugin validate .
@@ -106,12 +104,12 @@ omarchy plugin validate .
 git commit ...                       # what and why, ending with the Co-Authored-By line
 # Live test: load the branch into the installed clone and restart the shell
 D=~/.config/omarchy/plugins/io.github.cwilliams5.locus
-git -C $D fetch -q ~/Work/omarchy-locus <item-branch> && git -C $D checkout -q --detach FETCH_HEAD
+git -C $D fetch -q <working copy> <item-branch> && git -C $D checkout -q --detach FETCH_HEAD
 omarchy restart shell; sleep 5
 omarchy-shell io.github.cwilliams5.locus.control status | jq .
 L=$(ls -td /run/user/$UID/quickshell/by-pid/*/ | head -1)log.log; grep -ciE 'ReferenceError|TypeError|SyntaxError' $L
 # Panel screenshot (warn Cody; the panel opens on screen): grim takes LOGICAL
-# coordinates (the laptop is 2400x1600 at scale 2 = 1200x800 logical)
+# coordinates (on a 2x-scaled screen, half the pixel size)
 omarchy-shell io.github.cwilliams5.locus open; sleep 0.8
 grim -g "780,0 420x800" <scratch>/panel.png; omarchy-shell io.github.cwilliams5.locus close
 # ...look at it, then delete it (it shows part of Cody's screen)
@@ -120,9 +118,9 @@ git switch main && git merge --ff-only <item-branch> && git branch -d <item-bran
 # tick the item in this file's Status (with the commit and "tested live"), commit, push
 git -C $D checkout -q main && omarchy plugin update io.github.cwilliams5.locus --yes
 # (plus omarchy restart shell if QML changed since the live test)
-# Dotfiles: update the Locus row in ~/Work/dotfiles/docs/customizations.md;
-# if Locus's settings changed shape, chezmoi re-add ~/.local/state/omarchy/settings/locus.json
-cd ~/Work/dotfiles && chezmoi status && chezmoi git -- add -A && chezmoi git -- commit -m ... && chezmoi git -- push
+# Dotfiles: update the Locus row in the dotfiles' customizations doc; if
+# Locus's settings changed shape, chezmoi re-add ~/.local/state/omarchy/settings/locus.json
+chezmoi status && chezmoi git -- add -A && chezmoi git -- commit -m ... && chezmoi git -- push
 ```
 
 Gotchas met so far:
@@ -176,7 +174,7 @@ Gotchas met so far:
   `dimAt`, `gammaAt`, `gammaStepMs`. The service's gamma is its own process
   (`syncGamma`, `gammaSent`), run only when the wanted value changes, and
   not read back (see CLAUDE.md rule 11).
-- Screenshots: Cody's Bitwarden window blanks itself out of screen captures
+- Screenshots: a password manager's window blanks itself out of screen captures
   (a black rectangle), even under the panel. Don't move it; read around it.
 
 ## Phase A
@@ -371,7 +369,7 @@ dark theme at night. Credit f.lux (dark mode at sunset) and Redshift's hooks.
 - **C1. Screen effects:** Darkroom (inverted red), pure red, grayscale, via a
   Hyprland screen shader like `warm-shader.sh`. A per-frame GPU cost while on:
   toggle, off by default.
-- **C2. Ambient light sensor:** check what the Surface's sensor reports
+- **C2. Ambient light sensor:** check what the laptop's sensor reports
   (`/sys/bus/iio/devices/*`); it may give brightness only, which could drive
   dimming. Needs polling: toggle, off by default.
 - **C3. Off during calls or screen sharing:** find what Omarchy exposes (its
@@ -509,8 +507,8 @@ plugin design"), and thoughts on Omarchy's own Night Light.
 ## Strict review, round 1 (2026-11-24, on e63254a)
 
 Cody's strict-review skill, Locus's first: two fresh reviewers, reports
-`~/Work/locus-review/locus-review1-safety.md` and `locus-review1-fit.md`
-(their harnesses and mutant lists: `~/Work/locus-review/tools-review1-*`).
+`locus-review1-safety.md` and `locus-review1-fit.md`, kept outside the repo
+with the reviewers' harnesses and mutant lists.
 Every item below was verified by the author too (by running, or by reading
 the cited code). Mutation kill rates before fixing: safety reviewer 5 of 25,
 fit reviewer 26 of 53 (service and panel side 2 of 27); the shipped list

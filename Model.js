@@ -299,6 +299,12 @@ function appMatches(pattern, appClass) {
 
 // Whether the screen should stay neutral for the app in front: a real
 // fullscreen window when that's turned on, or a class in the list.
+// Real fullscreen is Hyprland's fullscreen bit 2: a maximized window reports 1
+// (Omarchy's Super+Shift+F can use that mode), as Omarchy's own bar reads it.
+function realFullscreen(bits) {
+  return (Number(bits) & 2) !== 0
+}
+
 function pausedFor(settings, appClass, fullscreen) {
   if (settings.pauseFullscreen && fullscreen === true) return true
   if (!appClass) return false
@@ -1417,6 +1423,7 @@ if (typeof module !== "undefined") {
     MOVIE_MINUTES: MOVIE_MINUTES,
     MAX_HOLD_MINUTES: MAX_HOLD_MINUTES,
     readHalf: readHalf,
+    realFullscreen: realFullscreen,
     invalidKeys: invalidKeys,
     planFlipAt: planFlipAt,
     solarDate: solarDate,

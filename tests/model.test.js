@@ -56,6 +56,15 @@ test("the sun schedule is right on any clock: date-line zones, distant coordinat
   }
 })
 
+test("only real fullscreen (Hyprland's bit 2) counts, never maximized (rule 4)", () => {
+  assert.strictEqual(Model.realFullscreen(0), false)
+  assert.strictEqual(Model.realFullscreen(1), false, "maximized")
+  assert.strictEqual(Model.realFullscreen(2), true)
+  assert.strictEqual(Model.realFullscreen(3), true, "both bits")
+  assert.strictEqual(Model.realFullscreen("2"), true)
+  assert.strictEqual(Model.realFullscreen(undefined), false)
+})
+
 test("custom hours across midnight", () => {
   const s = settings({ mode: "custom", onTime: "21:00", offTime: "07:00" })
   assert.deepStrictEqual(Model.scheduleAt(s, place, at(2026, 11, 5, 20, 59)), { on: false, next: at(2026, 11, 5, 21) })

@@ -53,11 +53,11 @@ hyprsunset will switch by itself.
     workspaces. Sash catches Hyprland's maximize (fullscreen mode 1) there and
     turns it into a resize. Locus only pauses for real fullscreen (bit 2), so
     the two never interact.
-- **On Cody's laptop:** the working copy is `~/Work/omarchy-locus`. The
-  installed copy, `~/.config/omarchy/plugins/io.github.cwilliams5.locus`, is
-  a plain clone that updates with `omarchy plugin update`. Cody's dotfiles
-  (`~/Work/dotfiles`, chezmoi) list it by URL in `plugins.yaml` and describe
-  it in `docs/customizations.md`. Settings live in
+- **On the maintainer's machine:** the working copy is a clone of its own,
+  separate from the installed copy,
+  `~/.config/omarchy/plugins/io.github.cwilliams5.locus`, a plain clone that
+  updates with `omarchy plugin update`. The maintainer's dotfiles (chezmoi)
+  list it by URL and describe it. Settings live in
   `~/.local/state/omarchy/settings/locus.json`, which the dotfiles track;
   holds, Locus on/off and coordinates in `locus-state.json`, never
   tracked.
@@ -91,17 +91,29 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
 
 ## Rules that must not be broken (and why)
 
-1. **Look before you send.** Every check reads `hyprctl hyprsunset
-   temperature` first (`probeProcess` -> `handleProbe`) and only then decides
-   what to send (`step`). Sending first let a fade step overwrite a change
-   made elsewhere (Omarchy's toggle) before Locus had seen it.
+1. **Look before you send, and leave a change made elsewhere alone.** Every
+   check reads hyprsunset's temperature first (`startProbe` ->
+   `handleProbe`) and only then decides what to send (`step`). Sending first
+   let a fade step overwrite a change made elsewhere (Omarchy's toggle)
+   before Locus had seen it. A reading Locus didn't cause is `externalHold`,
+   left alone until the plan's next on/off flip (`plan.on`, not a paused app
+   coming and going), Back to schedule, or Locus being switched on. That holds
+   through the first look after a start or reload (`step`: what's on screen
+   is Locus's own only if it agrees with the plan on warm or not, or is a
+   reload's own cleanup, `Registry.clearedAt`), a preview (it ends back at
+   the other tint, `previewOutside`), and the moment right after a send (a
+   different reading is a hand unless it's a `hyprsunset.conf` profile's
+   value). The one exception: Locus's own two-second switch fade
+   (`fadeTimer`) sends without looking. Strict review round 1 found five ways
+   this used to break (R1-M2, M3, L2, L3, L19).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
    facts.) `scheduleNext` wakes for whatever `Model.nextDueAt` says is
    due (a switch, the clear-down starting, the next visible fade step, a hold
    ending, just after a `hyprsunset.conf` switch time), 5 s while the panel
-   is open, 1 s only while hyprsunset is starting. The fork began at a fixed
+   is open, 1 s only while hyprsunset is starting (at most 30 tries, then the
+   usual pace and a launch every 5 minutes: R1-L1). The fork began at a fixed
    15 s (5,760 checks a day); this is about 1,470. A one-minute ceiling is
    what lets changes made elsewhere, and a restarted hyprsunset, be noticed.
 3. **Fade steps are spaced `STEP_MIREDS` (3) apart and sent only from
@@ -112,16 +124,18 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    changes colour at whole hundreds of Kelvin, see the platform facts; Locus
    stays fine-grained so it's right the day hyprsunset is.)
 4. **Real fullscreen only: Hyprland's fullscreen bit 2.** A maximized window
-   reports fullscreen 1 (Cody's Super+Shift+F uses maximized mode), and a
-   workspace reports both as `hasFullscreen`. Omarchy's own bar uses the same
-   bit-2 test.
+   reports fullscreen 1 (Omarchy's Super+Shift+F can use maximized mode),
+   and a workspace reports both as `hasFullscreen`. Omarchy's own bar uses the
+   same bit-2 test (`Model.realFullscreen`, node-tested).
 5. **`MAX_TEMP` stays below `FRESH_TEMP` (6000K).** 6000K is what a
    just-started hyprsunset reports, and how Locus recognizes a restart (or an
    identity profile in `hyprsunset.conf`); it's also the line both Locus and
    `omarchy-toggle-nightlight` read as off. A test enforces it.
 6. **The shader script runs only when its step changes** (`shaderStep`), after
    Hyprland's `configreloaded` event (a reload drops the shader, so the step
-   goes back to -1), and once after a shell start to clear a leftover. Running
+   goes back to -1), and once after a shell start to clear a leftover (it
+   exits at once, creating nothing, when the shader on screen isn't Locus's:
+   R1-L9). Running
    it on every check cost about 29,000 short-lived processes a day (and each
    run is about 80 ms and a dozen processes). Removing Locus while it's on
    runs it once with 0 (`Component.onDestruction`).
@@ -155,7 +169,10 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
     as the last step, after every file (this one included) is final.
 13. **Never save over a settings file Locus couldn't fully read** (the
     omarchy-plugin skill's settings rules, applied 2026-11-24 for 2.0.1).
-    `Model.readHalf` reports text that isn't a JSON object; while a file has
+    `Model.readHalf` reports text that isn't a JSON object, or values Locus
+    can't use (`Model.invalidKeys`: the wrong type, a time it can't read, a
+    mode it doesn't know; `"enabled": "false"` in quotes used to turn Locus
+    on, R1-M4), or a file it can't open (`unreadable`); while a file has
     a problem nothing is saved to it (`saveHalves`), a change that belongs
     in it is refused (`Model.patchBlocked`; automatic ones, a hold ending or
     a detected place, apply in memory), the panel says so, and one
@@ -192,11 +209,27 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   that setting (the widget removed and re-added) only brings the icon back,
   which the skill allows in a bar entry.
 - **Settings** live only in Locus's own two files (rule 7), protected by rule 13.
+- **Locus off is hands off** (R1-M7): while it's off with no hold of its own
+  and no preview (`Service.inCharge`), Locus sends hyprsunset nothing: no
+  putting back after a `hyprsunset.conf` switch or a freshly started
+  hyprsunset, no gamma it didn't set. Switching off leaves a tint set
+  elsewhere, as removal does (R1-L10). While on, Locus does override the
+  user's own `hyprsunset.conf` profiles (README, Known limits).
 - **Omarchy's own Night Light** stays as it is; Locus never edits
-  `shell.json` (README: how to take it out of the indicators by hand).
+  `shell.json` (README: how to take it out of the indicators by hand). Its
+  indicator only reads hyprsunset at start and after its own toggle, so Locus
+  runs `omarchy-shell -q nightlight refresh` once its tint settles warm or
+  neutral (`nightLightRefresh`, R1-L14): about two short processes a night.
 
 ## How it works, in one screen
 
+- **The sun is counted in the place's own solar days** (`Model.solarDate`:
+  the UTC date at its mean solar time, four minutes per degree), and a day is
+  stepped as exactly 24 hours. Local days once read the local date as a UTC
+  date: Samoa was "night" all year, Tokyo's coordinates on a Los Angeles
+  clock most of it (R1-H1). A sun that never sets is a day with no night.
+  `tests/zones-check.js` checks it on date-line clocks and with distant
+  coordinates against an independent formula.
 - `Model.kelvinAt(settings, location, now, paused)` is the whole schedule as
   a pure function of the time: off, the temperature, or a point along a fade
   (`rampAt`; even steps in mireds via `mixKelvin`). A paused app forces off.
@@ -274,9 +307,24 @@ Quickshell 0.3.2.
   refused). So when a look finds it down and no tint is needed, Locus stops
   looking (`sunsetDown`) and watches the socket file, which hyprsunset
   recreates when it starts. Measured 2026-11-21: one warning when it goes
-  down, then none; Locus sees it start again within about 2 s.
-  Re-check this after hyprsunset updates (it's hyprctl's protocol, not a
-  documented API).
+  down, then none. Both round 1 reviewers measured the watch firing within
+  milliseconds of the socket being bound (stale socket or none). The watch
+  only acts once a look has found hyprsunset down: killed while Locus
+  thought it running, it's noticed at the next look (within the minute),
+  which explains one of the 2.0.1 live-test misses. Locus logs "hyprsunset
+  started; looking" when the watch fires. Re-check this after hyprsunset
+  updates (it's hyprctl's protocol, not a documented API).
+- **`hyprctl` waits forever on a socket that accepts and never answers** (a
+  hung hyprsunset; round 1 measured it still waiting at 30 s). The fallback
+  runs it under `timeout 3`, with a watchdog, and drops a late answer
+  (R1-M1); one hung request used to stop every later look and send.
+- **A `.pragma library` JS module survives a plugin reload** (it's cached per
+  engine) and **refuses writes to anything it doesn't declare**: an
+  undeclared `Registry.clearedAt` made the teardown throw silently, before
+  it took the tint off. Declare every shared value in `Registry.js`.
+- **Omarchy's Night Light indicator** (`plugins/services/nightlight`) reads
+  hyprsunset only at shell start and after its own toggle;
+  `omarchy-shell -q nightlight refresh` makes it look again.
 - `hyprctl hyprsunset temperature [K]`, `identity`, `gamma`. Even 6500K tints
   slightly, so "off" also sends `identity`, which then reads back as 6500K.
 - An identity profile in `hyprsunset.conf` (Omarchy ships one at 07:00), or a
@@ -335,28 +383,37 @@ Quickshell 0.3.2.
 
 ## Working on it
 
-- Tests: `tests/run` before every commit (about 40 s, nothing on screen,
-  nothing written outside temp folders):
-  - `node tests/model.test.js`, in New York, Los Angeles and UTC; the "sun
-    schedule follows the day" test assumes New York and fails in Asia/Tokyo
-    (inherited).
-  - `tests/service.test.sh` (38 checks): the real `Service.qml` and
+- Tests: `tests/run` before every commit (about 2.5 minutes, nothing on
+  screen, nothing written outside temp folders):
+  - `node tests/model.test.js`, in New York, Los Angeles and UTC (the
+    fixtures are New York's clock; the sun test runs other zones itself, in
+    child processes, through `tests/zones-check.js`). A failing test doesn't
+    stop the rest.
+  - `tests/service.test.sh` (about 90 checks): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
-    XDG folders and `XDG_RUNTIME_DIR` in a temp folder, no Hyprland
-    connection, Omarchy's `KeyboardPanel` stubbed. Every command Locus runs
-    is a logging stand-in; `hyprctl` pretends to be hyprsunset (its
-    temperature in a file, "down" until `uwsm-app` starts it, then 6000K).
-    The test fails if anything but those and notifications ran. Copied from
-    Transom's `tests/widget.test.sh` (the omarchy-plugin skill's template).
-  - **Mutation check:** `node tests/mutate.js --all` (about 10 min) plants each
-    entry of `tests/mutations.json` on a scratch copy and expects a test to
-    fail; plain `node tests/mutate.js` runs only the node tests. Add an
-    entry for every fix. It copies only files git knows (`git add` new tests).
-  - **Not covered by a test** (checked by reading): the preview kept through
-    a `hyprsunset.conf` switch (the same one-line fix as the restart case),
-    and an empty-file recheck cancelled by a broken read.
+    XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
+    `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
+    Omarchy's `KeyboardPanel` stubbed. hyprsunset is `tests/fake-hyprsunset.py`
+    on the real socket path, speaking its protocol; `uwsm-app` starts it,
+    `hyprctl` (the fallback, and the shader script's) reads the same files.
+    Test seams: `frontForTests` (the app in front), `hyprlandEvent()`,
+    `previewMilliseconds`, the rows' `wheel()`, and properties set through
+    the harness's `poke`. It fails if any command but the expected ones ran.
+  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about an hour)
+    plants each entry of `tests/mutations.json` (the fixes, and the reviews'
+    own one-line breaks to the core: `from` says which) on a scratch copy and
+    expects a test to fail; plain `node tests/mutate.js` runs only the node
+    tests. Add an entry for every fix. It copies only files git knows (`git add`
+    new tests).
+  - **Not covered by a test** (checked by reading): the late-answer guard
+    after the `hyprctl` watchdog gives up (the `timeout` normally ends it
+    first), an empty-file recheck cancelled by a broken read, the panel's
+    real wheel events (the rows' `wheel()` is tested, not Qt's
+    `WheelHandler`), the panel opened and laid out on a real screen, and
+    Locus's own two-second switch fade overwriting a change made during it
+    (by design).
 - `omarchy plugin validate .` checks the manifest.
-- To try a branch live: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus fetch ~/Work/omarchy-locus <branch>`,
+- To try a branch live: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus fetch <working copy> <branch>`,
   check out `FETCH_HEAD`, `omarchy restart shell`. **The restart is not
   optional:** changing the files makes the shell reload the plugin by itself
   ("Local plugin changed, reloading"), but with the QML it already compiled,
@@ -398,8 +455,7 @@ temperatures as `3000K`). Commit messages say what changed and why.
 
 **Released and public.** v2.0.0 (tag on e590349, 2026-11-20); the history of
 how it got here is `docs/PLAN.md`. The go-public run (Cody's skill) is done;
-its candid trial log is `~/Work/go-public-trials/sundown.md` (outside the
-repo).
+its trial log is kept outside the repo.
 
 **Marketplace: listed 2026-11-22** (omacom/omarchy-plugin-marketplace#15493,
 closed approved-and-verified at 25ff262; category Appearance; tags bar,

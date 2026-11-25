@@ -56,10 +56,11 @@ through lie on a curve called the Planckian locus.)
   ![Locus's panel in five Omarchy themes: Catppuccin Latte, Tokyo Night, Ristretto, Hackerman and Everforest](media/themes.png)
 
 - **Light on your battery.** Locus talks to hyprsunset directly over its
-  socket, so in normal running it starts no processes at all, and it looks
-  only when something is due (at least once a minute, so changes made
-  elsewhere are noticed): about 1,500 looks a day at a fraction of a
-  millisecond each. See [Battery](#battery).
+  socket, so in normal running it starts no processes at all (two short ones
+  a night tell Omarchy's own Night Light icon to look again), and it looks
+  only when something is due (at least once a minute while hyprsunset runs,
+  so changes made elsewhere are noticed): about 1,500 looks a day at a
+  fraction of a millisecond each. See [Battery](#battery).
 - **Plays well with Omarchy.** Omarchy's own Night Light toggle still works:
   Locus treats it as a hold until its next scheduled change. Locus never
   edits `hyprsunset.conf` or any of Omarchy's files.
@@ -106,6 +107,11 @@ omarchy restart shell
 
 The icon appears at the right end of the bar. Left-click it for the panel.
 
+The icon is how Omarchy knows Locus is on: installed this way, dragging it off
+the bar (or `omarchy plugin disable`) turns Locus off entirely, and its tint,
+dimming and deep red come off the screen. Your settings stay; put the icon
+back and Locus carries on as it was.
+
 Then, optionally:
 
 - **One night light icon instead of two:** Omarchy's own Night Light stays in
@@ -137,8 +143,10 @@ rm ~/.local/state/omarchy/settings/locus.json ~/.local/state/omarchy/settings/lo
 Locus takes its tint, dimming and deep-red shader off the screen as it's
 removed (a tint set by Omarchy's own toggle is left alone). The second line
 deletes your settings. If you took `NightLight` out of the indicators, or
-added Locus to them, put `~/.config/omarchy/shell.json` back as it was. If a
-tint is ever left behind, `hyprctl hyprsunset identity` clears it.
+added Locus to them, put `~/.config/omarchy/shell.json` back as it was. If
+anything is ever left behind: `hyprctl hyprsunset identity` clears a tint,
+`hyprctl hyprsunset gamma 100` undoes dimming, and `hyprctl reload` drops the
+deep-red shader.
 
 **Tested with** Omarchy 4.5.0, Hyprland 0.56.2, hyprsunset 0.4.0 and
 Quickshell 0.3.2, on an Intel laptop with a 2x screen. Sundown, which Locus
@@ -170,6 +178,10 @@ tint survived a suspend and resume.
   that file, looks just after each of its switch times, and puts the tint
   back within seconds (a minute if hyprsunset switches late, as it can after
   a sleep). To avoid the blink, remove the profile from the file.
+- **While Locus is on, it overrides your own `hyprsunset.conf` profiles:** a
+  profile's switch is put back to Locus's schedule within seconds. Switch
+  Locus off to schedule with `hyprsunset.conf` instead; off, Locus leaves it
+  alone.
 - **The time zone is only a rough location:** sunset can be off by a while if
   you live far from your time zone's main city. Type your city into the panel
   instead.
@@ -196,7 +208,10 @@ off, and `m` changes the mode.
 
 The switch at the top of the panel turns Locus on or off. On, it follows the
 mode. Off, it leaves the screen alone until you turn it on again, through
-restarts too, and the icon shows the arc without its point. The line under the
+restarts too: it doesn't touch hyprsunset at all, so Omarchy's toggle and
+your own `hyprsunset.conf` work as if Locus weren't there. A tint set
+elsewhere stays when you switch Locus off (as when you remove it); **End
+hold** clears it. The icon shows the arc without its point. The line under the
 title says what happens next: "Warm until 6:30 AM", "Warms at 4:47 PM",
 "Warm", or "Off".
 
@@ -238,8 +253,10 @@ moved far enough to matter. (hyprsunset 0.4.0 changes colour only in whole
 hundreds of Kelvin: see [Known limits](#known-limits).) It looks at hyprsunset
 when something is due (a scheduled change, the next step, a switch time in
 `hyprsunset.conf`) and otherwise once a minute, so a change made elsewhere is
-noticed within a minute. It always looks before it sends anything, so it never
-overwrites a change it hasn't seen yet.
+noticed within a minute. It looks before it sends anything, and a change made
+elsewhere is left alone once seen (see [Omarchy's Night Light](#omarchys-night-light)).
+The one exception is Locus's own two-second fade when you flip its switch or
+start a hold: a change made in those two seconds is overwritten.
 
 ### Temperature and presets
 
@@ -288,7 +305,13 @@ Locus leaves that alone until its next scheduled change, even during a
 gradual change. Meanwhile Locus's panel says so ("Set elsewhere to 4000K
 until 6:42 PM", or "Turned off elsewhere until 6:30 AM"), and **Back to
 schedule** hands the screen back to Locus at once. The same goes for any
-other change Locus didn't make, such as a `hyprctl hyprsunset` command.
+other change Locus didn't make, such as a `hyprctl hyprsunset` command, and
+it holds through a shell restart or plugin update, a paused app coming and
+going, and a preview (which ends back at the other tint). Omarchy's Night
+Light icon only reads hyprsunset when it starts and after its own toggle, so
+Locus tells it to look again once its own tint settles warm or neutral; at
+night that icon then shows as on, and pressing it turns the tint off until
+Locus's next change.
 
 ## Pausing for apps
 
@@ -308,7 +331,10 @@ the `pauseapp` command below.
 
 While an app has it paused, the switch stays on, and the status line and the
 icon's tooltip name the app. Locus hears about focus and fullscreen changes
-from Hyprland, so pausing adds no checking of its own.
+from Hyprland rather than polling. With **For fullscreen apps** on, it asks
+Hyprland for its window list after a focus change or a window closing (no
+process, a fraction of a millisecond), since only that list says whether a
+window is really fullscreen.
 
 ## Run a command at sunset and sunrise
 
@@ -402,9 +428,10 @@ is safe to back up or keep in your dotfiles. It can hold commands to run at
 sunset and sunrise (`onCommand`, `offCommand`), so check those before using a
 `locus.json` someone else gave you. The panel and the commands above
 change it, and you can edit it by hand. If a hand edit leaves it unreadable (a
-stray comma), Locus keeps the settings it last read, saves nothing over the
-file until it's fixed, and says so in the panel and in a notification. Keys it
-doesn't know are kept when it saves.
+stray comma) or gives a value Locus can't use (`"enabled": "false"` in quotes,
+a time it can't read), Locus keeps the settings it last read, saves nothing
+over the file until it's fixed, and says so in the panel and in a
+notification, naming the keys. Keys it doesn't know are kept when it saves.
 
 | Setting | Default | What |
 |---|---|---|
@@ -441,8 +468,10 @@ coordinates never pass through the file you sync.
 An unofficial workaround, optional: to have the icon appear among Omarchy's
 indicators instead of on its own:
 
-1. Hide Locus's own icon (it stays on the bar, taking no room, and opens the
-   panel for the indicator):
+1. Hide Locus's own icon (it stays on the bar, one pixel wide, and opens the
+   panel for the indicator; one pixel rather than none so Tab can still reach
+   Locus's panel, which means Omarchy's numbered panel keys count it as a
+   slot to the right of the others):
 
    ```bash
    omarchy-shell shell setBarWidget io.github.cwilliams5.locus showIcon false '{}'
@@ -471,12 +500,17 @@ tests/run          # every test; tests/run quick for the node tests only
 The node tests (`tests/model.test.js`, run in three time zones) cover the
 schedule, fades, holds, bedtime, dimming, twilight, the status line and the
 settings files, including day-long simulations that count checks and measure
-every step. `tests/service.test.sh` runs the real service and panel in a
-throwaway Quickshell on Qt's offscreen platform, against scratch files and
-stand-in commands, so nothing reaches your screen or settings: broken, emptied,
-replaced and read-only settings files, and a preview while hyprsunset is down.
-`node tests/mutate.js --all` puts known bugs back one at a time and checks that
-a test catches each. `omarchy plugin validate .` checks the manifest. [CLAUDE.md](CLAUDE.md) explains how Locus works and the rules it
+every step, and run the sun schedule on date-line clocks and with distant
+coordinates against an independent formula. `tests/service.test.sh` runs the
+real service and panel in a throwaway Quickshell on Qt's offscreen platform,
+against scratch files, stand-in commands and a stand-in hyprsunset that speaks
+its socket protocol (`tests/fake-hyprsunset.py`), so nothing reaches your screen
+or settings: nights, fades, pausing, previews, holds, changes made elsewhere,
+`hyprsunset.conf` switches, the deep-red shader, dimming, commands, a hung or
+missing hyprsunset, removal and reload, and broken, emptied, replaced and
+read-only settings files. `node tests/mutate.js --all --jobs 4` puts known bugs
+back one at a time (each fixed bug, and the reviews' own one-line breaks to the
+core) and checks that a test catches each. `omarchy plugin validate .` checks the manifest. [CLAUDE.md](CLAUDE.md) explains how Locus works and the rules it
 keeps, and `docs/PLAN.md` its development history.
 
 The warm screenshots are made with `media/tint.sh`, which applies hyprsunset's

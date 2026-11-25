@@ -506,6 +506,7 @@ Panel {
 
           PanelSlider {
             id: slider
+            objectName: "temperatureSlider"
             bar: root.bar
             width: parent.width
             minimum: root.minTemp
@@ -811,6 +812,7 @@ Panel {
           }
 
           TimeRow {
+            objectName: "row.dimFrom"
             visible: root.serviceReady && root.service.dim
             label: strings.t("dim.from")
             timeKey: "dimFrom"
@@ -818,6 +820,7 @@ Panel {
           }
 
           StepRow {
+            objectName: "row.dimPercent"
             visible: root.serviceReady && root.service.dim
             label: strings.t("dim.percent")
             valueText: strings.t("percent").arg(root.serviceReady ? root.service.dimPercent : 80)
@@ -994,15 +997,16 @@ Panel {
     // Whole notches only (a touchpad sends many small events), up and down
     // only (a sideways swipe used to count as down).
     property real wheelAccumulator: 0
+    function wheel(deltaY) {
+      if (!stepRow.adjustable || root.panelScrolls || deltaY === 0) return
+      var steps = Util.wheelSteps(stepRow.wheelAccumulator, deltaY)
+      stepRow.wheelAccumulator = steps.remainder
+      if (steps.steps !== 0) stepRow.stepped(steps.steps > 0 ? 1 : -1)
+    }
     WheelHandler {
       enabled: stepRow.adjustable && !root.panelScrolls
       acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: function(event) {
-        if (event.angleDelta.y === 0) return
-        var wheel = Util.wheelSteps(stepRow.wheelAccumulator, event.angleDelta.y)
-        stepRow.wheelAccumulator = wheel.remainder
-        if (wheel.steps !== 0) stepRow.stepped(wheel.steps > 0 ? 1 : -1)
-      }
+      onWheel: function(event) { stepRow.wheel(event.angleDelta.y) }
     }
   }
 
@@ -1094,15 +1098,16 @@ Panel {
     }
 
     property real wheelAccumulator: 0
+    function wheel(deltaY) {
+      if (!root.serviceReady || root.panelScrolls || deltaY === 0) return
+      var steps = Util.wheelSteps(timeRow.wheelAccumulator, deltaY)
+      timeRow.wheelAccumulator = steps.remainder
+      if (steps.steps !== 0) root.service.stepTime(timeRow.timeKey, steps.steps > 0 ? root.stepMinutes : -root.stepMinutes)
+    }
     WheelHandler {
       enabled: !root.panelScrolls
       acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: function(event) {
-        if (!root.serviceReady || event.angleDelta.y === 0) return
-        var wheel = Util.wheelSteps(timeRow.wheelAccumulator, event.angleDelta.y)
-        timeRow.wheelAccumulator = wheel.remainder
-        if (wheel.steps !== 0) root.service.stepTime(timeRow.timeKey, wheel.steps > 0 ? root.stepMinutes : -root.stepMinutes)
-      }
+      onWheel: function(event) { timeRow.wheel(event.angleDelta.y) }
     }
   }
 }

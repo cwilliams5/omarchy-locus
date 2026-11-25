@@ -1,5 +1,33 @@
 [
   {
+    "name": "broken-file-read-as-defaults",
+    "file": "Service.qml",
+    "find": "      console.warn(\"locus: the \" + which + \" file has a problem (\" + read.problem + (read.keys.length ? \": \" + read.keys.join(\", \") : \"\") + \"); not saving to it until it's fixed\")\n      return\n",
+    "replace": "      read = { values: null, empty: false, problem: \"\", keys: [] }\n",
+    "why": "2.0.0's behaviour: an unreadable file is taken as the defaults"
+  },
+  {
+    "name": "failed-save-not-said",
+    "file": "Service.qml",
+    "find": "      settingsSaveProblem = true\n",
+    "replace": "",
+    "why": "a failed save goes unmentioned"
+  },
+  {
+    "name": "save-problem-never-clears",
+    "file": "Service.qml",
+    "find": "      settingsSeenText = settingsPendingText\n      settingsSaveProblem = false\n",
+    "replace": "      settingsSeenText = settingsPendingText\n",
+    "why": "the problem keeps showing after a save works"
+  },
+  {
+    "name": "typo-read-as-empty",
+    "file": "Model.js",
+    "find": "    return { values: null, empty: false, problem: \"invalidJson\", keys: [] }",
+    "replace": "    return { values: null, empty: true, problem: \"\", keys: [] }",
+    "why": "a typo looks like a new, empty file and is filled with the defaults"
+  },
+  {
     "name": "preview-undone-when-hyprsunset-starts",
     "file": "Service.qml",
     "find": "back here undid the preview the moment hyprsunset came up.\n      apply(previewing ? applyTarget : lastLevel)",
@@ -12,13 +40,6 @@
     "find": "    if (!automatic && Model.patchBlocked(patch,",
     "replace": "    if (false && Model.patchBlocked(patch,",
     "why": "a click while locus.json has a typo saves over it"
-  },
-  {
-    "name": "broken-file-read-as-defaults",
-    "file": "Service.qml",
-    "find": "      console.warn(\"locus: the \" + which + \" file \" + read.problem + \"; not saving to it until it's fixed\")\n      return\n",
-    "replace": "      console.warn(\"locus: the \" + which + \" file \" + read.problem + \"; not saving to it until it's fixed\")\n      read = { values: null, empty: false, problem: \"\" }\n",
-    "why": "2.0.0's behaviour: an unreadable file is taken as the defaults (start-up runs them, a running Locus switches to them)"
   },
   {
     "name": "watcher-miss-saved-over",
@@ -47,27 +68,6 @@
     "find": "    if (isSettings) settingsRaw = read.values\n    else stateRaw = read.values\n    combineLoaded()\n",
     "replace": "    if (isSettings) settingsRaw = read.values\n    else stateRaw = read.values\n",
     "why": "after a failed save memory keeps a change that isn't on disk"
-  },
-  {
-    "name": "failed-save-not-said",
-    "file": "Service.qml",
-    "find": "      settingsSaveProblem = problem\n",
-    "replace": "",
-    "why": "a failed save goes unmentioned"
-  },
-  {
-    "name": "save-problem-never-clears",
-    "file": "Service.qml",
-    "find": "      settingsSeenText = settingsPendingText\n      settingsSaveProblem = \"\"\n",
-    "replace": "      settingsSeenText = settingsPendingText\n",
-    "why": "the problem keeps showing after a save works"
-  },
-  {
-    "name": "typo-read-as-empty",
-    "file": "Model.js",
-    "find": "    return { values: null, empty: false, problem: \"isn't valid JSON\" }",
-    "replace": "    return { values: null, empty: true, problem: \"\" }",
-    "why": "a typo looks like a new, empty file and is filled with the defaults"
   },
   {
     "name": "non-object-accepted",
@@ -117,5 +117,821 @@
     "find": "elsewhere && actualTemp >= Model.FRESH_TEMP",
     "replace": "elsewhere && actualTemp < Model.FRESH_TEMP",
     "why": "turned off elsewhere reads as set to a temperature, and the other way round"
+  },
+  {
+    "name": "S-step-ignores-externalHold",
+    "file": "Service.qml",
+    "find": "    } else if (!externalHold && !previewing && !fadeTimer.running",
+    "replace": "    } else if (!previewing && !fadeTimer.running",
+    "why": "fade steps overwrite an outside change (rule 1)",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-fresh-not-recognized",
+    "file": "Service.qml",
+    "find": "    if (reported === Model.FRESH_TEMP) {",
+    "replace": "    if (false) {",
+    "why": "a restarted hyprsunset (6000K) isn't put back",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-teardown-gamma-gone",
+    "file": "Service.qml",
+    "find": "      Quickshell.execDetached([\"hyprctl\", \"hyprsunset\", \"gamma\", String(Model.FULL_GAMMA)])",
+    "replace": "      {}",
+    "why": "removal at night leaves the screen dim",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-teardown-tint-gone",
+    "file": "Service.qml",
+    "find": "      Quickshell.execDetached([\"sh\", \"-c\", \"hyprctl hyprsunset temperature 6500 && hyprctl hyprsunset identity\"])",
+    "replace": "      {}",
+    "why": "removal leaves the tint on",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-teardown-clears-others-tint",
+    "file": "Service.qml",
+    "find": "    if (!externalHold && applyTarget > 0 && applyTarget < Model.FRESH_TEMP)",
+    "replace": "    if (applyTarget > 0 && applyTarget < Model.FRESH_TEMP)",
+    "why": "removal clears Omarchy's Night Light",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-gamma-not-full-when-external",
+    "file": "Service.qml",
+    "find": "    if (externalHold) return Model.FULL_GAMMA\n",
+    "replace": "",
+    "why": "dimming stays while something else holds the screen",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-paused-never",
+    "file": "Service.qml",
+    "find": "  readonly property bool pausedNow: settingsLoaded && Model.pausedFor(settings, frontApp, frontFullscreen)",
+    "replace": "  readonly property bool pausedNow: false",
+    "why": "pausing for apps never works",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-no-minute-ceiling",
+    "file": "Service.qml",
+    "find": "    wait = Math.min(wait, panelOpen ? 5000 : Model.CHECK_MS)",
+    "replace": "    wait = Math.min(wait, panelOpen ? 5000 : 3600000)",
+    "why": "rule 2: sleeps an hour, outside changes unseen",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-sub1000-read-as-external",
+    "file": "Service.qml",
+    "find": "    if (reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget\n",
+    "replace": "",
+    "why": "below 1000K every look reads as a hand",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-no-socket-timeout",
+    "file": "Service.qml",
+    "find": "    interval: 2000\n    onTriggered: root.sunsetFallback()",
+    "replace": "    interval: 2000000\n    onTriggered: root.sunsetFallback()",
+    "why": "a silent socket wedges",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-idle-down-polls",
+    "file": "Service.qml",
+    "find": "    var idleDown = sunsetDown && currentLevel() === Model.OFF_TEMP && !previewing && !applyBusy",
+    "replace": "    var idleDown = false",
+    "why": "rule 2 exception: looks all day while hyprsunset is down",
+    "from": "review1-safety"
+  },
+  {
+    "name": "S-no-start-command-guard",
+    "file": "Service.qml",
+    "find": "    var command = Model.scheduleCommand(settings, lastScheduleOn, scheduled)",
+    "replace": "    var command = scheduled === null ? \"\" : (scheduled ? settings.onCommand : settings.offCommand)",
+    "why": "commands run on every check",
+    "from": "review1-safety"
+  },
+  {
+    "name": "M-gamma-ignores-pause",
+    "file": "Model.js",
+    "find": "  if (paused === true) return FULL_GAMMA\n",
+    "replace": "",
+    "why": "a paused app stays dimmed",
+    "from": "review1-safety"
+  },
+  {
+    "name": "M-movie-dims",
+    "file": "Model.js",
+    "find": "  if (!settings.dim || movieKelvin(settings, nowMs) !== null) return null",
+    "replace": "  if (!settings.dim) return null",
+    "why": "Movie mode dims",
+    "from": "review1-safety"
+  },
+  {
+    "name": "M-fresh-allowed",
+    "file": "Model.js",
+    "find": "  return rounded === FRESH_TEMP ? rounded + 10 : rounded",
+    "replace": "  return rounded",
+    "why": "a fade lands on 6000K and reads as a restart",
+    "from": "review1-safety"
+  },
+  {
+    "name": "M-hold-off-ignored-when-disabled",
+    "file": "Model.js",
+    "find": "  if (override && nowMs < override.until) return { on: override.on, until: override.until }\n  if (!settings.enabled) return { on: false, until: 0 }",
+    "replace": "  if (!settings.enabled) return { on: false, until: 0 }\n  if (override && nowMs < override.until) return { on: override.on, until: override.until }",
+    "why": "a warm hold while Locus is off does nothing",
+    "from": "review1-safety"
+  },
+  {
+    "name": "M-enabled-string-accepted",
+    "file": "Model.js",
+    "find": "  if (typeof raw.enabled === \"boolean\") result.enabled = raw.enabled",
+    "replace": "  if (raw.enabled !== undefined) result.enabled = !!raw.enabled",
+    "why": "a stray value turns Locus on",
+    "from": "review1-safety"
+  },
+  {
+    "name": "rule3-send-threshold",
+    "file": "Model.js",
+    "find": "var MIN_SEND_MIREDS = STEP_MIREDS / 2",
+    "replace": "var MIN_SEND_MIREDS = STEP_MIREDS",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "rule5-max-temp",
+    "file": "Model.js",
+    "find": "var MAX_TEMP = 5500",
+    "replace": "var MAX_TEMP = 6000",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "digits-reach-geocoder",
+    "file": "Model.js",
+    "find": "  if (/\\d/.test(typed)) return null\n",
+    "replace": "",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "profile-late-grace",
+    "file": "Model.js",
+    "find": "nextClock(fromMs - MINUTE_MS - 1, list[i])",
+    "replace": "nextClock(fromMs - 1, list[i])",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "profile-comments-read",
+    "file": "Model.js",
+    "find": "var line = lines[i].replace(/#.*/, \"\")",
+    "replace": "var line = lines[i]",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "hold-end-not-due",
+    "file": "Model.js",
+    "find": "  if (settings.override) due.push(settings.override.until)\n",
+    "replace": "",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "fade-end-not-sent",
+    "file": "Model.js",
+    "find": "if (to === target || to === OFF_TEMP) return true",
+    "replace": "if (to === OFF_TEMP) return true",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "fullscreen-pause-ungated",
+    "file": "Model.js",
+    "find": "if (settings.pauseFullscreen && fullscreen === true) return true",
+    "replace": "if (fullscreen === true) return true",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "label-markup-lt",
+    "file": "Model.js",
+    "find": ".replace(/</g, \"‹\")",
+    "replace": "",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "app-name-any-chars",
+    "file": "Model.js",
+    "find": "/^[A-Za-z0-9][A-Za-z0-9._+ -]*\\*?$/",
+    "replace": "/^.+$/",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "hold-end-warmup-restarts",
+    "file": "Model.js",
+    "find": "  patch.rampSkipUntil = override.until + warmUp\n",
+    "replace": "  patch.rampSkipUntil = 0\n",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "weekend-friday-missed",
+    "file": "Model.js",
+    "find": "if (weekday === 5 || weekday === 6) at +=",
+    "replace": "if (weekday === 6) at +=",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "deep-red-step-zero",
+    "file": "Model.js",
+    "find": "return Math.max(1, Math.round(share * EXTRA_STEPS))",
+    "replace": "return Math.round(share * EXTRA_STEPS)",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "command-on-first-look",
+    "file": "Model.js",
+    "find": "if (previous === null || previous === undefined || current === null || previous === current) return \"\"",
+    "replace": "if (current === null || previous === current) return \"\"",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "fade-lands-on-6000",
+    "file": "Model.js",
+    "find": "return rounded === FRESH_TEMP ? rounded + 10 : rounded",
+    "replace": "return rounded",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "file-temp-unclamped",
+    "file": "Model.js",
+    "find": "if (Number.isFinite(raw.temperature)) result.temperature = clampTemp(raw.temperature)",
+    "replace": "if (Number.isFinite(raw.temperature)) result.temperature = Math.round(raw.temperature)",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "bedtime-day-covers-night",
+    "file": "Model.js",
+    "find": "return night.start - previous <= 12 * 3600000 ? previous : null",
+    "replace": "return previous",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "settings-file-problem-ignored",
+    "file": "Model.js",
+    "find": "    if (blocked.settings && SETTING_KEYS.indexOf(key) !== -1) return true",
+    "replace": "    if (false && SETTING_KEYS.indexOf(key) !== -1) return true",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "start-before-sunrise",
+    "file": "Model.js",
+    "find": "return Math.max(sun.sunrise, sun.sunset - settings.sunsetOffset * MINUTE_MS)",
+    "replace": "return sun.sunset - settings.sunsetOffset * MINUTE_MS",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "ip-jitter-saved",
+    "file": "Model.js",
+    "find": "Math.abs(previous.latitude - next.latitude) >= MOVED_DEGREES",
+    "replace": "Math.abs(previous.latitude - next.latitude) > 0",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "south-ignored",
+    "file": "Model.js",
+    "find": "north === \"S\" ? -latitude : latitude",
+    "replace": "latitude",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "geocode-name-unsafe",
+    "file": "Model.js",
+    "find": "name: displayName(parts.join(\", \"))",
+    "replace": "name: parts.join(\", \")",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "morning-while-off",
+    "file": "Model.js",
+    "find": "    if (!settings.enabled || noSchedule(settings, location)) return null",
+    "replace": "    if (noSchedule(settings, location)) return null",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "text-field-guard-fooled",
+    "file": "Panel.qml",
+    "find": "active: root.mode === \"sun\" && root.editingLocation",
+    "replace": "active: root.mode === \"sun\" && (root.editingLocation || true)",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "rule1-send-before-look",
+    "file": "Service.qml",
+    "find": "    if (!probeBusy && !applyBusy && !idleDown) startProbe()",
+    "replace": "    step()\n    if (!probeBusy && !applyBusy && !idleDown) startProbe()",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "rule2-sleep-ten-minutes",
+    "file": "Service.qml",
+    "find": "wait = Math.min(wait, panelOpen ? 5000 : Model.CHECK_MS)",
+    "replace": "wait = Math.min(wait, panelOpen ? 5000 : 10 * Model.CHECK_MS)",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "rule6-shader-every-check",
+    "file": "Service.qml",
+    "find": "    if (step === shaderStep) return\n",
+    "replace": "",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "rule6-no-startup-clear",
+    "file": "Service.qml",
+    "find": "property int shaderStep: -1",
+    "replace": "property int shaderStep: 0",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "rule7-hold-rewrites-tracked-file",
+    "file": "Service.qml",
+    "find": "if (settingsFileProblem === \"\" && (forceSettings || settingsJson !== writtenSettingsJson)) {",
+    "replace": "if (settingsFileProblem === \"\") {",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "rule7-files-world-readable",
+    "file": "Service.qml",
+    "find": "chmod 600",
+    "replace": "chmod 644",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "rule11-gamma-every-check",
+    "file": "Service.qml",
+    "find": "    if (want === gammaSent) return\n",
+    "replace": "",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "probe-every-minute-while-down",
+    "file": "Service.qml",
+    "find": "    var idleDown = sunsetDown && currentLevel()",
+    "replace": "    var idleDown = false && currentLevel()",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "refused-socket-spawns-hyprctl",
+    "file": "Service.qml",
+    "find": "      if (error === 0 || error === 2) {",
+    "replace": "      if (false) {",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "sunset-commands-never-run",
+    "file": "Service.qml",
+    "find": "    if (command !== \"\") runCommand(command, scheduled)\n",
+    "replace": "",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "pausing-ignored",
+    "file": "Service.qml",
+    "find": "readonly property bool pausedNow: settingsLoaded && Model.pausedFor(settings, frontApp, frontFullscreen)",
+    "replace": "readonly property bool pausedNow: false",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "ip-lookup-despite-coordinates",
+    "file": "Service.qml",
+    "find": "if (!settingsLoaded || !settings.autoLocation || settings.latitude !== null || detectProcess.running) return",
+    "replace": "if (!settingsLoaded || !settings.autoLocation || detectProcess.running) return",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "curl-reads-at-file",
+    "file": "Service.qml",
+    "find": "\"--data-urlencode\", \"name=\" + request.query,",
+    "replace": "\"--data-urlencode\", request.query,",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "expired-hold-blocked-by-broken-state",
+    "file": "Service.qml",
+    "find": "updateSettings(Model.holdEndPatch(settings.override, settings, location), true)",
+    "replace": "updateSettings(Model.holdEndPatch(settings.override, settings, location))",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "preview-not-said",
+    "file": "Status.js",
+    "find": "  if (service.previewing) return t(\"status.preview\")\n",
+    "replace": "",
+    "why": "reviewer mutant",
+    "from": "review1-fit"
+  },
+  {
+    "name": "teardown-leaves-shader",
+    "file": "Service.qml",
+    "find": "    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)) Quickshell.execDetached([shaderScript, \"0\"])\n",
+    "replace": "",
+    "why": "removal leaves deep red on screen (rule 6, review1 S-teardown-shader-gone)",
+    "from": "round1"
+  },
+  {
+    "name": "maximized-counts-as-fullscreen",
+    "file": "Model.js",
+    "find": "  return (Number(bits) & 2) !== 0",
+    "replace": "  return Number(bits) !== 0",
+    "why": "a maximized window pauses (rule 4)",
+    "from": "round1"
+  },
+  {
+    "name": "shader-stays-under-outside-hold",
+    "file": "Service.qml",
+    "find": "    var step = externalHold || !applyTarget ? 0 : Model.extraWarmStep(applyTarget)",
+    "replace": "    var step = !applyTarget ? 0 : Model.extraWarmStep(applyTarget)",
+    "why": "deep red stays over a temperature set elsewhere",
+    "from": "round1"
+  },
+  {
+    "name": "no-reload-reapply",
+    "file": "Service.qml",
+    "find": "    shaderStep = -1\n    syncShader()\n  }",
+    "replace": "    syncShader()\n  }",
+    "why": "a config reload drops the shader for good (rule 6)",
+    "from": "round1"
+  },
+  {
+    "name": "profile-switch-is-a-hand",
+    "file": "Service.qml",
+    "find": "      if (profileMove && inCharge()) {",
+    "replace": "      if (false) {",
+    "why": "hyprsunset.conf switches taken for a hand",
+    "from": "round1"
+  },
+  {
+    "name": "settle-loop-fights-hands",
+    "file": "Service.qml",
+    "find": "    } else if (!applySettled && applyAttempts < 30 && profileMove) {",
+    "replace": "    } else if (!applySettled && applyAttempts < 30) {",
+    "why": "2.0.0's settle loop: any reading right after a send is sent over (R1-L2)",
+    "from": "round1"
+  },
+  {
+    "name": "preview-end-clears-outside",
+    "file": "Service.qml",
+    "find": "    if (previewOutside !== null) {",
+    "replace": "    if (false) {",
+    "why": "a preview's end clears an outside tint (R1-L3)",
+    "from": "round1"
+  },
+  {
+    "name": "gamma-lost-on-restart",
+    "file": "Service.qml",
+    "find": "      gammaSent = Model.FULL_GAMMA\n      dimmedByUs = false\n      if (!inCharge()) {",
+    "replace": "      dimmedByUs = false\n      if (!inCharge()) {",
+    "why": "dimming not sent again after hyprsunset restarts (rule 11)",
+    "from": "round1"
+  },
+  {
+    "name": "hand-never-noticed",
+    "file": "Service.qml",
+    "find": "      if (!bothOff) externalHold = true\n    }\n    step()",
+    "replace": "    }\n    step()",
+    "why": "a change made elsewhere is never noticed",
+    "from": "round1"
+  },
+  {
+    "name": "socket-watch-does-nothing",
+    "file": "Service.qml",
+    "find": "    console.log(\"locus: hyprsunset started; looking\")\n    tick()",
+    "replace": "    console.log(\"locus: hyprsunset started; looking\")",
+    "why": "hyprsunset starting is noticed only at the next minute's check",
+    "from": "round1"
+  },
+  {
+    "name": "first-look-sweeps",
+    "file": "Service.qml",
+    "find": "        externalHold = false\n        apply(level)\n      }",
+    "replace": "        externalHold = false\n        fadeTo(level)\n      }",
+    "why": "a start or reload at night sweeps up from neutral",
+    "from": "round1"
+  },
+  {
+    "name": "teardown-leaves-tint",
+    "file": "Service.qml",
+    "find": "    if (!externalHold && applyTarget > 0 && applyTarget < Model.FRESH_TEMP) {\n      Registry.clearedAt",
+    "replace": "    if (false) {\n      Registry.clearedAt",
+    "why": "removal leaves the tint on screen",
+    "from": "round1"
+  },
+  {
+    "name": "teardown-leaves-dim",
+    "file": "Service.qml",
+    "find": "    if (dimmedByUs)\n      Quickshell",
+    "replace": "    if (false)\n      Quickshell",
+    "why": "removal leaves the screen dim",
+    "from": "round1"
+  },
+  {
+    "name": "panel-rows-scroll-hijack",
+    "file": "Panel.qml",
+    "find": "      if (!stepRow.adjustable || root.panelScrolls || deltaY === 0) return",
+    "replace": "      if (!stepRow.adjustable || deltaY === 0) return",
+    "why": "rows change settings while the panel scrolls (R1-M6)",
+    "from": "round1"
+  },
+  {
+    "name": "panel-rows-every-event",
+    "file": "Panel.qml",
+    "find": "      if (steps.steps !== 0) stepRow.stepped(steps.steps > 0 ? 1 : -1)",
+    "replace": "      stepRow.stepped(deltaY > 0 ? 1 : -1)",
+    "why": "a step per touchpad event (R1-M6)",
+    "from": "round1"
+  },
+  {
+    "name": "time-rows-sideways-is-down",
+    "file": "Panel.qml",
+    "find": "      if (!root.serviceReady || root.panelScrolls || deltaY === 0) return",
+    "replace": "      if (!root.serviceReady || root.panelScrolls) return",
+    "why": "a sideways swipe moves a time (R1-M6)",
+    "from": "round1"
+  },
+  {
+    "name": "slider-saves-every-event",
+    "file": "Panel.qml",
+    "find": "              sliderSave.restart()",
+    "replace": "              root.service.setTemperature(root.pendingTemp)",
+    "why": "the slider saves on every wheel event (R1-M6)",
+    "from": "round1"
+  },
+  {
+    "name": "preview-survives-last-panel-close",
+    "file": "Service.qml",
+    "find": "    if (openPanels === 0) endPreview()",
+    "replace": "    if (false) endPreview()",
+    "why": "closing the panel leaves a preview on screen",
+    "from": "round1"
+  },
+  {
+    "name": "one-panel-close-ends-preview",
+    "file": "Service.qml",
+    "find": "    openPanels = Math.max(0, openPanels + (opened ? 1 : -1))",
+    "replace": "    openPanels = opened ? 1 : 0",
+    "why": "closing one monitor's panel ends the other's preview (R1-L18)",
+    "from": "round1"
+  },
+  {
+    "name": "local-date-for-the-sun",
+    "file": "Model.js",
+    "find": "  var solar = new Date(nowMs + longitude * 240000)\n  return { year: solar.getUTCFullYear(), month: solar.getUTCMonth(), day: solar.getUTCDate() }",
+    "replace": "  var local = new Date(nowMs)\n  return { year: local.getFullYear(), month: local.getMonth(), day: local.getDate() }",
+    "why": "2.0.0's sun days: Samoa night all year (R1-H1)",
+    "from": "round1"
+  },
+  {
+    "name": "midnight-sun-has-a-night",
+    "file": "Model.js",
+    "find": "  if (sunset - sunrise >= DAY_MS - MINUTE_MS) {",
+    "replace": "  if (false) {",
+    "why": "minutes of tint in the midnight sun (R1-H1)",
+    "from": "round1"
+  },
+  {
+    "name": "tomorrow-by-local-noon",
+    "file": "Model.js",
+    "find": "    var tomorrow = sunTimes(nowMs + DAY_MS, location.latitude, location.longitude)",
+    "replace": "    var tomorrow = sunTimes(localAt(nowMs, 1, 720), location.latitude, location.longitude)",
+    "why": "solar days stepped by local noon (R1-H1)",
+    "from": "round1"
+  },
+  {
+    "name": "quoted-false-accepted",
+    "file": "Model.js",
+    "find": "  ;[\"enabled\", \"ramp\", \"autoLocation\", \"pauseFullscreen\", \"bedtime\", \"dim\", \"twilight\"]",
+    "replace": "  ;[\"ramp\", \"autoLocation\", \"pauseFullscreen\", \"bedtime\", \"dim\", \"twilight\"]",
+    "why": "\"enabled\": \"false\" turns Locus on (R1-M4)",
+    "from": "round1"
+  },
+  {
+    "name": "bad-values-not-a-problem",
+    "file": "Model.js",
+    "find": "  if (bad.length > 0) return { values: parsed, empty: false, problem: \"badValues\", keys: bad }\n",
+    "replace": "",
+    "why": "values Locus can't use are silently the defaults (R1-M4)",
+    "from": "round1"
+  },
+  {
+    "name": "until-is-the-hold-end",
+    "file": "Model.js",
+    "find": "    if (desiredState(settings, location, at).on !== on) return at",
+    "replace": "    return at",
+    "why": "\"until\" names a hold's end, not the next real flip (R1-L6)",
+    "from": "round1"
+  },
+  {
+    "name": "status-until-from-plan",
+    "file": "Status.js",
+    "find": "    var until = service.elsewhereUntil || 0",
+    "replace": "    var until = service.plan && service.plan.until ? service.plan.until : 0",
+    "why": "the status line's until is the plan's next change (R1-L6)",
+    "from": "round1"
+  },
+  {
+    "name": "hung-request-wedges",
+    "file": "Service.qml",
+    "find": "    sunsetProcess.command = [\"timeout\", \"3\", \"hyprctl\", \"hyprsunset\"].concat(sunsetCurrent.args)\n    sunsetProcess.running = true\n    sunsetWatchdog.restart()",
+    "replace": "    sunsetProcess.command = [\"hyprctl\", \"hyprsunset\"].concat(sunsetCurrent.args)\n    sunsetProcess.running = true",
+    "why": "one hung hyprctl stops every later look (R1-M1)",
+    "from": "round1"
+  },
+  {
+    "name": "first-look-overwrites",
+    "file": "Service.qml",
+    "find": "      if (actualTemp !== null && shownWarm !== want && !cleared) {",
+    "replace": "      if (false) {",
+    "why": "a start or reload overwrites an outside tint (R1-M2)",
+    "from": "round1"
+  },
+  {
+    "name": "reload-is-a-hand",
+    "file": "Service.qml",
+    "find": "      var cleared = Date.now() - Registry.clearedAt < 60000",
+    "replace": "      var cleared = false",
+    "why": "a reload's own cleanup reads as turned off elsewhere (R1-L19)",
+    "from": "round1"
+  },
+  {
+    "name": "reload-looks-too-soon",
+    "file": "Service.qml",
+    "find": "    if (lastPlanOn === null && sinceCleared >= 0 && sinceCleared < 1500) {",
+    "replace": "    if (false) {",
+    "why": "a reload's first look races its old instance's cleanup (R1-L19)",
+    "from": "round1"
+  },
+  {
+    "name": "pause-ends-outside-hold",
+    "file": "Service.qml",
+    "find": "      if (!externalHold && !previewing) {\n        lastLevel = level\n        fadeTo(level)",
+    "replace": "      if (!previewing) {\n        externalHold = false\n        lastLevel = level\n        fadeTo(level)",
+    "why": "a paused app ends an outside hold (R1-M3)",
+    "from": "round1"
+  },
+  {
+    "name": "night-preview-never-ends",
+    "file": "Service.qml",
+    "find": "    if (clamped === currentLevel() && !externalHold) {",
+    "replace": "    if (plan.on && currentLevel() === Model.restingKelvin(settings, location, Date.now())) {",
+    "why": "2.0.0's preview at night that never ended (R1-M5)",
+    "from": "round1"
+  },
+  {
+    "name": "refused-change-keeps-preview",
+    "file": "Service.qml",
+    "find": "    if (!updateSettings(Model.temperaturePatch(settings, location, clamped, Date.now()))) {\n      endPreview()\n      return",
+    "replace": "    if (!updateSettings(Model.temperaturePatch(settings, location, clamped, Date.now()))) {\n      return",
+    "why": "a refused slider change stays on screen (R1-M5)",
+    "from": "round1"
+  },
+  {
+    "name": "off-puts-profiles-back",
+    "file": "Service.qml",
+    "find": "      if (profileMove && inCharge()) {",
+    "replace": "      if (profileMove) {",
+    "why": "Locus off still reverts a hyprsunset.conf switch (R1-M7)",
+    "from": "round1"
+  },
+  {
+    "name": "off-clears-fresh-hyprsunset",
+    "file": "Service.qml",
+    "find": "      if (!inCharge()) {\n        freshSeenAt = 0\n        step()\n        return\n      }",
+    "replace": "",
+    "why": "Locus off clears a hyprsunset someone else started (R1-M7)",
+    "from": "round1"
+  },
+  {
+    "name": "off-sets-gamma",
+    "file": "Service.qml",
+    "find": "    if (!inCharge() && !dimmedByUs) return",
+    "replace": "",
+    "why": "Locus off sends gamma over a profile's (R1-M7)",
+    "from": "round1"
+  },
+  {
+    "name": "start-looks-every-second",
+    "file": "Service.qml",
+    "find": "        if (applyAttempts <= 30) checkSoon()",
+    "replace": "        checkSoon()",
+    "why": "a look a second all night when hyprsunset can't start (R1-L1)",
+    "from": "round1"
+  },
+  {
+    "name": "start-launches-every-10s",
+    "file": "Service.qml",
+    "find": "        var gap = applyAttempts > 30 ? 300000 : 10000",
+    "replace": "        var gap = 10000",
+    "why": "a launch every 10 s all night (R1-L1)",
+    "from": "round1"
+  },
+  {
+    "name": "fresh-cleared-at-once",
+    "file": "Service.qml",
+    "find": "        if (Math.abs(now - freshSeenAt) < 1500) {",
+    "replace": "        if (false) {",
+    "why": "Omarchy's toggle starting hyprsunset is raced (R1-L2)",
+    "from": "round1"
+  },
+  {
+    "name": "any-reading-is-a-profile",
+    "file": "Service.qml",
+    "find": "    var profileMove = (profileSwitched || now < profileGraceUntil) && Model.isProfileValue(reported, profiles.values)",
+    "replace": "    var profileMove = profileSwitched || (now < profileGraceUntil && Model.isProfileValue(reported, profiles.values))",
+    "why": "hours without a look make any reading hyprsunset.conf's (R1-L4)",
+    "from": "round1"
+  },
+  {
+    "name": "import-not-one-time",
+    "file": "Service.qml",
+    "find": "root.importAllowed ? root.sundownSettingsPath : \"\"",
+    "replace": "root.sundownSettingsPath",
+    "why": "Sundown's old settings come back after a reset (R1-L7)",
+    "from": "round1"
+  },
+  {
+    "name": "startup-shader-clear-skipped",
+    "file": "Service.qml",
+    "find": "    if (!applyTarget && shaderStep !== -1) return",
+    "replace": "    if (!applyTarget) return",
+    "why": "a leftover deep red isn't cleared at start (R1-L9)",
+    "from": "round1"
+  },
+  {
+    "name": "switch-off-clears-outside",
+    "file": "Service.qml",
+    "find": "    switchTo(Model.enablePatch(on), !on && externalHold)",
+    "replace": "    switchTo(Model.enablePatch(on), false)",
+    "why": "switching off clears an outside tint, unlike removal (R1-L10)",
+    "from": "round1"
+  },
+  {
+    "name": "omarchy-indicator-stale",
+    "file": "Service.qml",
+    "find": "    onTriggered: if (root.actualTemp !== null) Quickshell.execDetached([\"omarchy-shell\", \"-q\", \"nightlight\", \"refresh\"])",
+    "replace": "    onTriggered: {}",
+    "why": "Omarchy's Night Light indicator never told (R1-L14)",
+    "from": "round1"
+  },
+  {
+    "name": "unreadable-file-silent",
+    "file": "Service.qml",
+    "find": "        settingsFileProblem = \"unreadable\"\n",
+    "replace": "",
+    "why": "a settings file Locus can't open: no problem shown (R1-L8)",
+    "from": "round1"
+  },
+  {
+    "name": "fade-resends-same",
+    "file": "Service.qml",
+    "find": "    if (kelvin !== applyTarget) apply(kelvin)",
+    "replace": "    apply(kelvin)",
+    "why": "a fade sends the same value again at its end",
+    "from": "round1"
   }
 ]
