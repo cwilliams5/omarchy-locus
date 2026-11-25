@@ -92,7 +92,8 @@ if [ "\${1:-}" = hyprsunset ]; then
   [ -e "$state/slow" ] && sleep 0.6
   alive || { echo "Couldn't connect to hyprsunset"; exit 1; }
   case "\${2:-}" in
-    temperature) if [ -n "\${3:-}" ]; then echo "\$3" > "$state/sunset"; echo ok; else cat "$state/sunset"; fi ;;
+    temperature) if [ -n "\${3:-}" ]; then echo "\$3" > "$state/sunset"; echo 0 > "$state/identity"; echo ok; else cat "$state/sunset"; fi ;;
+    identity) echo 1 > "$state/identity"; echo ok ;;
     gamma) if [ -n "\${3:-}" ]; then echo "\$3" > "$state/gamma"; echo ok; else cat "$state/gamma"; fi ;;
     *) echo ok ;;
   esac
@@ -434,7 +435,7 @@ check "...Back to schedule" "$(await sun 2700 4)" "2700"
 # A reload whose old instance's cleanup is slow to land: the new one's first
 # look waits for it, so it isn't taken for "turned off elsewhere" (R1-L19).
 touch "$state/slow"; t unload; t load; sleep 4; qs_look; sleep 0.5; rm -f "$state/slow"
-check "a quick reload with a slow cleanup: warm, not turned off elsewhere (R1-L19)" "$(sun),$(st .externalHold)" "2700,false"
+check "a quick reload with a slow cleanup: warm, not turned off elsewhere, and not left at identity (R1-L19, R5-F3)" "$(sun),$(st .externalHold),$(cat "$state/identity")" "2700,false,0"
 t poke previewMilliseconds 3000
 
 # Pausing for an app, and for real fullscreen only (rule 4: bit 2), the
@@ -624,7 +625,7 @@ check "a config reload drops the shader: Locus puts it back" "$(await 'grep -c "
 # off the screen; a reload then puts it back (not "turned off elsewhere").
 ctl dim on >/dev/null; await gam 80 5 >/dev/null
 t unload; sleep 1.5
-check "removed: tint, dimming and deep red all off (teardown)" "$(sun),$(gam),$(cat "$state/shader")" "6500,100,"
+check "removed: tint, dimming and deep red all off (teardown), the matrix to identity" "$(sun),$(gam),$(cat "$state/shader"),$(cat "$state/identity")" "6500,100,,1"
 before=$(requests); t load
 check "...added back (a reload): the night comes back, not taken for a hand (R1-L19)" "$(await sun 1000 6),$(st .externalHold)" "1000,false"
 check "...in one step, not a sweep up from neutral" "$(since "$before" | grep -c '^temperature [0-9]')" "1"
@@ -1090,6 +1091,45 @@ printf 'profile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm '-2 minutes')" 
 t poke profileGraceUntil 0; t poke lastLookAt "$(( $(date +%s%3N) - 200000 ))"; qs_look; sleep 0.6
 check "a profile switch's grace: two minutes" "$(st '.graceLeft > 100000 and .graceLeft <= 120000')" "true"
 rm -f "$home/.config/hypr/hyprsunset.conf"; await sun 2700 5 >/dev/null; sleep 2.5
+# Strict review round 5.
+# Locus's own off ends at identity (even 6500K tints slightly).
+ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+ctl off >/dev/null
+check "switched off: 6500K, then identity" "$(await sun 6500 5),$(await 'cat "$state/identity"' 1 5)" "6500,1"
+sleep 2.5
+# The plan's next flip takes the screen back from a tint set elsewhere (the
+# README's "until its next scheduled change").
+ctl on >/dev/null; ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 6 >/dev/null; sleep 2.5
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null
+check "a tint set elsewhere in the day, then the evening's flip: Locus takes the screen back" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
+sleep 2.5
+# A start with hyprsunset not running (the usual login): the first look's
+# bookkeeping still happens: Omarchy's toggle on then off leaves no hold
+# (R2-L4), and the cleanup marker is used up (R5-F1).
+ctl off >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5
+printf '%s\n' "$(( $(date +%s%3N) - 600000 ))" > "$dir/run/locus-cleared"
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; stop_sunset; relaunch_qs; qs_look; sleep 1
+check "a start with hyprsunset down: the cleanup marker is used up (R5-F1)" "$(awk '{ print $1 }' "$dir/run/locus-cleared")" "0"
+start_sunset 6000; sleep 0.4; echo 4000 > "$state/sunset"; sleep 3; qs_look; sleep 0.6
+check "...Omarchy's toggle on: held" "$(st .externalHold)" "true"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+check "...and off again: the hold ends (R5-F1)" "$(st .externalHold),$(st .resumeShown)" "false,false"
+# A preview renewed after a change elsewhere seen during it: its end gives
+# back that change, not the preview's own value (R5-F2).
+ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4000 > "$state/sunset"; qs_look; sleep 0.5
+ctl preview 2400 >/dev/null
+check "a preview renewed after a change elsewhere: it ends back at that change (R5-F2)" "$(await sun 2400 3),$(await sun 4000 8),$(st .externalHold)" "2400,4000,true"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# A send into a hung hyprsunset: after 30 tries, the usual pace, not a look
+# a second for as long as it hangs (R5-F4).
+ctl on >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+t poke applySettled false; t poke applyAttempts 29; touch "$state/nostart" "$state/hang"; qs_look; sleep 6.5
+check "a hang after a send: past 30 tries, back to the usual pace (R5-F4)" "$(st '.nextCheckSeconds > 2')" "true"
+hung_cleanup; qs_look; await sun 2700 6 >/dev/null; sleep 2.5
+# On/off commands take only on or off (R5-F6).
+ramp=$(ctl status | jq -r .ramp)
+check "an on/off command with neither: refused, the setting kept (R5-F6)" "$(ctl ramp true),$(ctl status | jq -r .ramp)" "invalid,$ramp"
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 

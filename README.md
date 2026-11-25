@@ -204,6 +204,9 @@ tint survived a suspend and resume.
   being removed, so it takes its tint off and puts it back once it's running
   again: about two seconds for a plugin, as long as the shell takes to start
   for a restart.
+- **A bare `hyprctl hyprsunset identity` isn't seen:** hyprsunset 0.4.0 keeps
+  reporting the last temperature after it, so Locus can't tell, and its next
+  change undoes it. Set a temperature (6500 for neutral) instead.
 - **While Locus is on, it overrides your own `hyprsunset.conf` profiles:** a
   profile's switch is put back to Locus's schedule within seconds. Switch
   Locus off to schedule with `hyprsunset.conf` instead; off, Locus leaves it
@@ -334,7 +337,8 @@ Locus leaves that alone until its next scheduled change, even during a
 gradual change. Meanwhile Locus's panel says so ("Set elsewhere to 4000K
 until 6:42 PM", or "Turned off elsewhere until 6:30 AM"), and **Back to
 schedule** hands the screen back to Locus at once. The same goes for any
-other change Locus didn't make, such as a `hyprctl hyprsunset` command, and
+other change Locus didn't make, such as a `hyprctl hyprsunset temperature`
+command (a bare `identity` can't be seen: see Known limits), and
 it holds through a shell restart or plugin update, a paused app coming and
 going, and a preview (`preview` on the command line, or the slider and presets
 while Locus is off), which ends back at the other tint; a change made during

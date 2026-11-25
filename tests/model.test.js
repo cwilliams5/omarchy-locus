@@ -149,6 +149,20 @@ test("during the night, the panel's twilight warm-up is tonight's: dusk minus to
   assert.strictEqual(Model.fadeLengths(s, place, t).inMs, dusk - start)
 })
 
+test("custom hours starting in the spring-forward gap: the night is the part that exists, not the whole day (R5-F5)", () => {
+  const { execFileSync } = require("child_process")
+  const code = `
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const s = Model.normalizeSettings({ mode: "custom", enabled: true, onTime: "02:30", offTime: "03:15", ramp: false })
+    let warm = 0
+    for (let t = new Date(2026, 2, 8, 0, 0).getTime(); t < new Date(2026, 2, 8, 23, 0).getTime(); t += 600000)
+      if (Model.scheduleAt(s, null, t).on) warm++
+    console.log(warm)`
+  // New York, 8 March 2026: 02:00 jumps to 03:00, so 03:00 to 03:15 is all
+  // of that night (two ten-minute samples).
+  assert.strictEqual(execFileSync(process.execPath, ["-e", code], { env: Object.assign({}, process.env, { TZ: "America/New_York" }), encoding: "utf8" }).trim(), "2")
+})
+
 test("custom hours through the autumn clock change: one off, one on (R2-L5)", () => {
   // New York, 1 Nov 2026: 01:00 to 02:00 happens twice. An off time at 01:30
   // came round twice and turned the night back on in between.

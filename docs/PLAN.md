@@ -1053,6 +1053,45 @@ marketplace's security baseline, run offline, passed):
       where the outside 4000K isn't between the preview and Locus's level:
       now also checked in the day).
 
+## Strict review, round 5 (2026-11-26, on 0eca22a, morning)
+
+Fresh reviewers, reports `locus-review5-safety.md` and `locus-review5-fit.md`.
+Safety found no high: security, crashes, settings and Sun mode (a 12-zone
+sweep) held. Its own mutants: 1 of 4 real ones killed.
+
+Safety:
+- [x] R5-F1 (medium): a start with hyprsunset not running (the usual login)
+      skipped the first look's bookkeeping (the down path sets `lastPlanOn`
+      itself): `ownTarget` stayed 0, so Omarchy's toggle on then off left
+      "Turned off elsewhere" (R2-L4 broken); and the cleanup marker was never
+      used up, so a later graceful restart took a neutral "off" for a cleanup.
+      Fixed: the down path does the bookkeeping on a first look. Tested.
+- [x] R5-F2 (medium): a preview renewed after a change elsewhere seen during
+      it sent its value over that change and, at its end, left its own tint
+      on, called someone else's. Fixed: a renewal under a hold takes the newly
+      seen tint to give back. Tested.
+- [x] R5-F3 (low): hyprsunset 0.4.0 keeps reporting the last temperature
+      after `identity`, so a slow cleanup's `identity` landing after the new
+      instance's first send left the night neutral, unseen; the suite's
+      R1-L19 check passed only because the fake ignored `identity`. Fixed: the
+      cleanup marks its marker "done" after `identity` (only while the marker
+      is still its own), and the first look waits for that, up to 5 s. The
+      fake and the stand-in keep an `identity` flag. A bare `identity` from
+      elsewhere can't be seen: README Known limits. Tested (R1-L19 now
+      checks the flag; switch-off and removal end at identity).
+- [x] R5-F4 (low): a send into a hung hyprsunset kept a look a second (and a
+      `hyprctl` every 5 s) for as long as it hung: R4-F1's timed-out looks
+      didn't count toward the 30 tries. They do now. Tested.
+- [x] R5-F5 (low): Custom hours starting in the spring-forward gap (02:30 to
+      03:15 in New York) stayed warm a whole day (JavaScript moves a skipped
+      time a gap's length later). Fixed: `localAt` uses the moment the clock
+      jumps. Node test.
+- [x] R5-F6 (low): on/off commands took anything but "on" as off (`ramp true`
+      turned Gradual off). They answer `invalid` now. Tested.
+- [x] Tests: the plan's next flip taking the screen back from a tint set
+      elsewhere (the README's central promise) had no check; nor did switch-off
+      and removal ending at `identity`. All three mutants now killed by checks.
+
 ## Log
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the
   handoff (`ba52be5`): 144 node tests, 171 service checks green; 179 mutants,

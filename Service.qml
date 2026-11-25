@@ -59,9 +59,10 @@ Item {
       Registry.clearedAt = stamp
       // Omarchy's Night Light icon only reads hyprsunset when told: tell it,
       // once the tint it would read as on is gone (R4-FF3: it stayed lit).
-      var refresh = Registry.lastApplied < Model.FRESH_TEMP ? " && omarchy-shell -q nightlight refresh" : ""
+      var refresh = Registry.lastApplied < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh" : ""
       Quickshell.execDetached(["sh", "-c", look + '[ -z "$3" ] || printf "%s\\n" "$2" > "$3"; '
-        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity' + refresh,
+        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity; '
+        + '[ -z "$3" ] || { read -r m _ < "$3"; [ "$m" = "$2" ] && printf "%s done\\n" "$2" > "$3"; }' + refresh,
         "sh", shown, String(stamp), clearedMarkerPath])
     }
   }
@@ -582,8 +583,10 @@ Item {
       previewTimer.stop()
     } else {
       // Over a tint set elsewhere: remember it to give back, and watch for
-      // another change during the preview (externalHold again then).
-      if (!previewing && externalHold) {
+      // another change during the preview (externalHold again then). A
+      // preview renewed after such a change gives back that newer one
+      // (R5-F2: its own value stayed on, called someone else's).
+      if (externalHold) {
         previewOutside = actualTemp
         externalHold = false
       }
@@ -994,8 +997,8 @@ Item {
     // runs detached. Look only once it has landed, so it can't undo the tint
     // this instance puts back.
     var sinceCleared = lastPlanOn === null ? now - Math.max(Registry.clearedAt, cleanupStamp()) : -1
-    if (sinceCleared >= 0 && sinceCleared < 1500) {
-      checkTimer.interval = Math.max(100, 1550 - sinceCleared)
+    if (sinceCleared >= 0 && (sinceCleared < 1500 || (sinceCleared < 5000 && cleanupPending()))) {
+      checkTimer.interval = sinceCleared < 1500 ? Math.max(100, 1550 - sinceCleared) : 250
       checkTimer.restart()
       return
     }
@@ -1051,6 +1054,17 @@ Item {
     if (clearedMarkerPath === "") return Registry.clearedAt
     var stamp = parseInt(readNow(clearedMarkerPath).trim(), 10)
     return stamp > 0 ? stamp : 0
+  }
+
+  // A cleanup still under way: the marker has its stamp but not yet "done"
+  // (written after its identity). hyprsunset 0.4.0 keeps reporting the old
+  // temperature after identity, so a slow cleanup's identity landing after
+  // the new instance's first send went unseen and the night was neutral
+  // (R5-F3): the first look waits for it, up to 5 s.
+  function cleanupPending() {
+    if (clearedMarkerPath === "") return false
+    var parts = readNow(clearedMarkerPath).trim().split(/\s+/)
+    return parseInt(parts[0], 10) > 0 && parts[1] !== "done"
   }
 
   function consumeCleanup() {
@@ -1317,7 +1331,13 @@ Item {
     // send that failed, a preview's end). Read as "down", it once left
     // Locus's tint on for good with the status saying "Off" (R4-F1), and
     // forgot its dimming (R3-L2).
-    if (reported === null && trimmed === "" && !sunsetDown) return
+    if (reported === null && trimmed === "" && !sunsetDown) {
+      // It counts as a try for a send still waiting to settle, so a long
+      // hang falls back to the usual pace after 30 (R5-F4: a look a second
+      // and a hyprctl every 5 s, for as long as it hung).
+      if (!applySettled) applyAttempts++
+      return
+    }
 
     if (reported === null) {
       actualTemp = null
@@ -1350,7 +1370,15 @@ Item {
         if (applyAttempts <= 30) checkSoon()
       } else {
         // Off and not needed: nothing to send, but remember where things stand
-        // so the next scheduled change fades instead of jumping.
+        // so the next scheduled change fades instead of jumping. If this was
+        // the first look, it's also the first look's bookkeeping (it skips
+        // step()): Locus's own level, and the cleanup marker used up (R5-F1:
+        // a hold never ended after such a start, and a stale marker later
+        // passed for a cleanup).
+        if (lastPlanOn === null) {
+          ownTarget = Model.OFF_TEMP
+          consumeCleanup()
+        }
         applySettled = true
         lastPlanOn = plan.on
         lastWant = wantOn()
@@ -2032,7 +2060,13 @@ Item {
     }
     function bedtimetemp(kelvin: int): void { root.setBedtimeTemperature(kelvin) }
     // Sun mode's fades follow twilight (sunset to civil dusk, civil dawn to sunrise): on or off.
-    function twilight(value: string): void { root.setTwilight(value === "on") }
+    // Every on/off command takes only "on" or "off": anything else used to
+    // mean off ("ramp true" turned Gradual off, R5-F6).
+    function twilight(value: string): string {
+      if (value !== "on" && value !== "off") return "invalid"
+      root.setTwilight(value === "on")
+      return "ok"
+    }
     // Shell commands run as the schedule turns on and off; "" for none.
     function oncommand(command: string): void { root.updateSettings({ onCommand: command }) }
     function offcommand(command: string): void { root.updateSettings({ offCommand: command }) }
@@ -2069,8 +2103,16 @@ Item {
     }
     // "52.52, 13.40", a city (looked up once; see status), or "" for automatic.
     function location(place: string): string { return root.setLocation(place) }
-    function ramp(value: string): void { root.setRamp(value === "on") }
-    function autolocation(value: string): void { root.setAutoLocation(value === "on") }
+    function ramp(value: string): string {
+      if (value !== "on" && value !== "off") return "invalid"
+      root.setRamp(value === "on")
+      return "ok"
+    }
+    function autolocation(value: string): string {
+      if (value !== "on" && value !== "off") return "invalid"
+      root.setAutoLocation(value === "on")
+      return "ok"
+    }
     // Custom hours as 21:00 07:00. A time it can't read is refused: it used
     // to reset both to the defaults (R4-F7).
     function hours(onTime: string, offTime: string): string {
@@ -2082,10 +2124,15 @@ Item {
     function offset(minutes: int): void { root.setSunsetOffset(minutes) }
     // Warm-up and clear-down lengths, in minutes.
     function fade(warmUp: int, clearDown: int): void { root.setFades(warmUp, clearDown) }
-    function pausefullscreen(value: string): void { root.setPauseFullscreen(value === "on") }
+    function pausefullscreen(value: string): string {
+      if (value !== "on" && value !== "off") return "invalid"
+      root.setPauseFullscreen(value === "on")
+      return "ok"
+    }
     // An app class to keep neutral for, or a prefix ending in *: on or off.
     function pauseapp(appClass: string, value: string): string {
-      return root.setPausedApp(appClass, value !== "off") ? "ok" : "invalid"
+      if (value !== "on" && value !== "off") return "invalid"
+      return root.setPausedApp(appClass, value === "on") ? "ok" : "invalid"
     }
     // Off or on for some minutes, then back to the schedule: hold off 60.
     function hold(kind: string, minutes: int): string {

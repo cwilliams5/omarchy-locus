@@ -145,8 +145,8 @@
   {
     "name": "S-teardown-tint-gone",
     "file": "Service.qml",
-    "find": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity' + refresh,",
-    "replace": "        + 'true' + refresh,",
+    "find": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity; '",
+    "replace": "        + 'true; '",
     "why": "removal leaves the tint on",
     "from": "review1-safety"
   },
@@ -785,7 +785,7 @@
   {
     "name": "reload-looks-too-soon",
     "file": "Service.qml",
-    "find": "    if (sinceCleared >= 0 && sinceCleared < 1500) {",
+    "find": "    if (sinceCleared >= 0 && (sinceCleared < 1500 || (sinceCleared < 5000 && cleanupPending()))) {",
     "replace": "    if (false) {",
     "why": "a reload's first look races its old instance's cleanup (R1-L19)",
     "from": "round1"
@@ -1537,8 +1537,8 @@
   {
     "name": "R3-cleanup-reused",
     "file": "Service.qml",
-    "find": "      consumeCleanup()\n",
-    "replace": "",
+    "find": "      consumeCleanup()\n      if (own) {",
+    "replace": "      if (own) {",
     "why": "a second reload within the minute takes a change made since for the first one's cleanup (R3-L1)",
     "from": "round3"
   },
@@ -1737,8 +1737,8 @@
   {
     "name": "R4-timeout-is-down",
     "file": "Service.qml",
-    "find": "    if (reported === null && trimmed === \"\" && !sunsetDown) return\n",
-    "replace": "",
+    "find": "    if (reported === null && trimmed === \"\" && !sunsetDown) {",
+    "replace": "    if (false) {",
     "why": "a look that times out is read as hyprsunset down: the tint stays on for good with the status saying Off (R4-F1)",
     "from": "round4"
   },
@@ -1913,7 +1913,7 @@
   {
     "name": "R4-removal-no-refresh",
     "file": "Service.qml",
-    "find": "      var refresh = Registry.lastApplied < Model.FRESH_TEMP ? \" && omarchy-shell -q nightlight refresh\" : \"\"",
+    "find": "      var refresh = Registry.lastApplied < Model.FRESH_TEMP ? \"; omarchy-shell -q nightlight refresh\" : \"\"",
     "replace": "      var refresh = \"\"",
     "why": "removal never tells Omarchy's Night Light icon to look again: it stays lit (R4-FF3)",
     "from": "round4"
@@ -1925,5 +1925,77 @@
     "replace": "",
     "why": "with no service the tooltip offers a right-click that does nothing (R4-FF4)",
     "from": "round4"
+  },
+  {
+    "name": "R5-down-start-no-bookkeeping",
+    "file": "Service.qml",
+    "find": "        if (lastPlanOn === null) {\n          ownTarget = Model.OFF_TEMP\n          consumeCleanup()\n        }\n",
+    "replace": "",
+    "why": "a start with hyprsunset down skips the first look's bookkeeping: a hold never ends, a stale marker passes for a cleanup (R5-F1)",
+    "from": "round5"
+  },
+  {
+    "name": "R5-renewed-preview-keeps-hand",
+    "file": "Service.qml",
+    "find": "      if (externalHold) {\n        previewOutside = actualTemp",
+    "replace": "      if (!previewing && externalHold) {\n        previewOutside = actualTemp",
+    "why": "a preview renewed after an outside change leaves its own tint on (R5-F2)",
+    "from": "round5"
+  },
+  {
+    "name": "R5-slow-cleanup-not-awaited",
+    "file": "Service.qml",
+    "find": "    if (sinceCleared >= 0 && (sinceCleared < 1500 || (sinceCleared < 5000 && cleanupPending()))) {",
+    "replace": "    if (sinceCleared >= 0 && sinceCleared < 1500) {",
+    "why": "a slow cleanup's identity lands after the new instance's send: the night is silently neutral (R5-F3)",
+    "from": "round5"
+  },
+  {
+    "name": "R5-hang-pace-forever",
+    "file": "Service.qml",
+    "find": "      if (!applySettled) applyAttempts++\n",
+    "replace": "",
+    "why": "a hang after a send keeps a look a second for as long as it lasts (R5-F4)",
+    "from": "round5"
+  },
+  {
+    "name": "R5-spring-gap-whole-day",
+    "file": "Model.js",
+    "find": "  if (at.getHours() * 60 + at.getMinutes() === minutes) return at.getTime()\n",
+    "replace": "  return at.getTime()\n",
+    "why": "Custom hours starting in the spring-forward gap stay warm a whole day (R5-F5)",
+    "from": "round5"
+  },
+  {
+    "name": "R5-switch-typo-means-off",
+    "file": "Service.qml",
+    "find": "    function ramp(value: string): string {\n      if (value !== \"on\" && value !== \"off\") return \"invalid\"\n",
+    "replace": "    function ramp(value: string): string {\n",
+    "why": "\"ramp true\" turns Gradual off (R5-F6)",
+    "from": "round5"
+  },
+  {
+    "name": "R5-plan-flip-keeps-outside-hold",
+    "file": "Service.qml",
+    "find": "      externalHold = false\n      previewTimer.stop()\n      previewing = false\n      previewOutside = null\n      fadeTo(level)\n",
+    "replace": "      previewTimer.stop()\n      previewing = false\n      previewOutside = null\n      if (!externalHold) fadeTo(level)\n",
+    "why": "the plan's next flip never takes the screen back from a tint set elsewhere",
+    "from": "review5-safety"
+  },
+  {
+    "name": "R5-off-without-identity",
+    "file": "Service.qml",
+    "find": "      if (target === Model.OFF_TEMP && reply === \"ok\") root.sunsetRequest([\"identity\"], root.applyDone)\n      else root.applyDone()\n",
+    "replace": "      root.applyDone()\n",
+    "why": "Locus's own off leaves hyprsunset's 6500K matrix (a slight tint), not identity",
+    "from": "review5-safety"
+  },
+  {
+    "name": "R5-teardown-without-identity",
+    "file": "Service.qml",
+    "find": "'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity; '",
+    "replace": "'timeout 3 hyprctl hyprsunset temperature 6500; '",
+    "why": "removal leaves the 6500K matrix on screen, not identity",
+    "from": "review5-safety"
   }
 ]

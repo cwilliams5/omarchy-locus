@@ -140,8 +140,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    facts.) `scheduleNext` wakes for whatever `Model.nextDueAt` says is
    due (a switch, the clear-down starting, the next visible fade step, a hold
    ending, just after a `hyprsunset.conf` switch time), 5 s while the panel
-   is open, 1 s only while hyprsunset is starting (at most 30 tries, then the
-   usual pace and a launch every 5 minutes: R1-L1). The fork began at a fixed
+   is open, 1 s only while hyprsunset is starting or a send hasn't settled
+   (at most 30 tries, a look that timed out counting as one, then the usual
+   pace and a launch every 5 minutes: R1-L1, R5-F4). The fork began at a fixed
    15 s (5,760 checks a day); this is about 1,470. A one-minute ceiling is
    what lets changes made elsewhere, and a restarted hyprsunset, be noticed.
 3. **Fade steps are spaced `STEP_MIREDS` (3) apart and sent only from
@@ -390,7 +391,13 @@ Quickshell 0.3.2.
   hyprsunset only at shell start and after its own toggle;
   `omarchy-shell -q nightlight refresh` makes it look again.
 - `hyprctl hyprsunset temperature [K]`, `identity`, `gamma`. Even 6500K tints
-  slightly, so "off" also sends `identity`, which then reads back as 6500K.
+  slightly, so "off" also sends `identity`. **`identity` doesn't change what
+  `temperature` reports** (0.4.0 keeps the last value set), so Locus can't
+  see one: a bare `identity` from elsewhere goes unseen (README, Known
+  limits), and a reload's cleanup must have finished before the new
+  instance sends (its marker says "done" after its `identity`; the first
+  look waits for it, up to 5 s: R5-F3). The fake hyprsunset keeps an
+  `identity` file the same way.
 - An identity profile in `hyprsunset.conf` (Omarchy ships one at 07:00), or a
   profile without a temperature, reads back as 6000K afterwards.
 - hyprsunset waits for its next profile in one-minute naps on a clock that

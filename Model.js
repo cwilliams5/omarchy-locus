@@ -732,8 +732,21 @@ function fadeLengths(settings, location, nowMs) {
 
 function localAt(nowMs, dayOffset, minutes) {
   var now = new Date(nowMs)
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset,
-    Math.floor(minutes / 60), minutes % 60).getTime()
+  var at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset,
+    Math.floor(minutes / 60), minutes % 60)
+  if (at.getHours() * 60 + at.getMinutes() === minutes) return at.getTime()
+  // A time the clock skips (spring forward): JavaScript moves it a gap's
+  // length later, which put Custom hours starting in the gap after their own
+  // end, warm for a whole day (R5-F5). Use the moment the clock jumps.
+  var t = at.getTime()
+  for (var i = 0; i < 240; i++) {
+    var before = new Date(t - MINUTE_MS)
+    var after = new Date(t)
+    var step = (after.getHours() * 60 + after.getMinutes() - before.getHours() * 60 - before.getMinutes() + 1440) % 1440
+    if (step !== 1) return t
+    t -= MINUTE_MS
+  }
+  return at.getTime()
 }
 
 // When Sun mode turns on, on the day of `sun`: sunsetOffset minutes before

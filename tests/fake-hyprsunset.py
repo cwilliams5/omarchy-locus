@@ -40,8 +40,12 @@ def answer(parts):
             return read("sunset", "6000")
         # hyprsunset 0.4.0 keeps 1000K to 20000K.
         write("sunset", str(max(1000, min(20000, int(parts[1])))))
+        write("identity", "0")
         return "ok"
     if parts[:1] == ["identity"]:
+        # As hyprsunset 0.4.0: the matrix is reset, but `temperature` keeps
+        # reporting the last value set. The `identity` file says which.
+        write("identity", "1")
         return "ok"
     if parts[:1] == ["gamma"]:
         if len(parts) == 1:
