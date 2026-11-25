@@ -507,6 +507,17 @@ plugin design"), and thoughts on Omarchy's own Night Light.
       since hyprsunset went down). Within rule 2's minute, but the "within
       about 2 s" platform fact didn't hold here; check whether Locus is
       probing every minute while hyprsunset is down (the cost 25ff262 removed).
+- [x] Live test on Cody's machine, 2026-11-26 late morning, `c65e522`
+      (after round 6): installed by fetch into the installed copy, then
+      `omarchy restart shell` (the 2.0.0-to-2.0.1 path). A simulated night
+      (Custom hours around now): warm at 4500K, Omarchy's Night Light icon
+      lit (Cody saw it), and dark again after; a graceful restart while warm
+      brought the night back (R4-FF1); Omarchy's toggle turned it off and a
+      restart before Locus looked kept it off and held (R4-F3); Locus's
+      slider path took over (Cody's controls); Locus's off switch cleared
+      Omarchy's 4000K; Locus off left Omarchy's toggle alone. No crash, no
+      errors in the shell log. Settings restored through IPC, both files
+      byte-identical. Cody keeps 2.0.1 installed (main has R2-H1).
 - [ ] Release notes (Cody approves), privacy scan, merge to main, tag,
       `gh release create v2.0.1`
 - [ ] Marketplace "Plugin verification" request with the full SHA (Cody
