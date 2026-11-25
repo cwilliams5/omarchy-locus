@@ -508,6 +508,13 @@ while hyprsunset isn't running).
   is approved. Docs-only commits can wait for the next release. Every issue
   and reply is public: show Cody the exact text first.
 
+**2026-11-25: two strict-review rounds done on `release-2.0.1`** (findings,
+fixes and tests in `docs/PLAN.md`), and Cody's controls decision agreed but
+not built (`docs/PLAN.md`, "Controls"): Locus's slider and presets take over
+while Locus is on, its off switch clears an outside tint, removal and the
+command-line preview leave it. Next: build that, the mutation re-runs, round
+3, a live test, then release.
+
 **Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
 off main: `omarchy plugin update` ships main to every user). Since the tag:
 fb8763a, 25ff262 (marketplace review), then on the branch: the preview fix

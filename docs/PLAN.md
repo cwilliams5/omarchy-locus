@@ -737,3 +737,35 @@ Tests (false confidence):
       Fixed: the fake can close early and start at a profile's value; tests/fake-hyprland.py drives the real fullscreen and configreloaded wiring; the real panel is opened (two of them); the indicator is loaded; a shell restart is a real kill and relaunch; key waits are checks; timing rules (fade and ease ends due, one look a step, the big-jump threshold) are node tests. 166 service checks.
 - [x] R2-T2. Add both reviewers' surviving mutants.
       Fixed: 180 mutants (both round 2 reviewers' and one or more per fix).
+
+## Controls: Locus's own controls take over (Cody, 2026-11-25; not built yet)
+
+Rounds 1 and 2 made Locus's controls leave a tint set elsewhere alone (R1-L10:
+switching off left it, to match removal; R2-M3: the slider and presets became
+previews that end back at it). That direction was the author's choice, not the
+reviewers'; Cody finds it backwards. Agreed instead:
+
+- [ ] **Slider and presets while Locus is on: take over.** Locus's temperature
+      applies, and "Set elsewhere" ends (`setTemperature` ends the outside hold
+      when `locusOn`).
+- [ ] **Slider and presets while Locus is off:** a 10 s preview that ends back
+      at the outside tint (today's behaviour).
+- [ ] **Locus's off switch clears everything,** an outside tint included
+      (`setEnabled(false)` stops passing `leaveOutside`): off means the night
+      light off, an explicit act.
+- [ ] **Removing Locus:** unchanged, it leaves another tool's tint alone (no
+      act about the tint).
+- [ ] **Command-line `preview`:** unchanged, a preview that ends back at the
+      outside tint.
+- [ ] Tests: split the R2-M3 slider check into on (takes over) and off (ends
+      back); flip the R1-L10 check (off clears to 6500K). Re-aim the mutants
+      `slider-clears-outside` and `switch-off-clears-outside`. Docs: README
+      ("On, off and holds", "Omarchy's Night Light"), CLAUDE.md rule 1 and
+      "Omarchy plugin design".
+
+## Log
+- 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the
+  handoff (`ba52be5`): 144 node tests, 171 service checks green; 179 mutants,
+  round 2's re-run of 14 survivors stopped by Cody before it finished; the
+  controls decision agreed, not built; nothing pushed; Cody's installed copy
+  still on main `25ff262`.
