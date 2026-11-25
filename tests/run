@@ -1,0 +1,15 @@
+#!/bin/bash
+# Every test: Model.js in node (three time zones), then the real service and
+# panel offscreen (tests/service.test.sh, about 35 s). Nothing reaches the
+# desktop. `tests/run quick` skips the service test.
+cd "$(dirname "$0")/.." || exit 1
+status=0
+for zone in America/New_York America/Los_Angeles UTC; do
+  TZ=$zone node tests/model.test.js > /tmp/locus-node-$$.txt 2>&1 || { echo "node tests failed in $zone:"; grep -v '^ok' /tmp/locus-node-$$.txt; status=1; }
+done
+rm -f /tmp/locus-node-$$.txt
+if [ "${1:-}" != quick ]; then
+  bash tests/service.test.sh | grep -v '^ok'; [ "${PIPESTATUS[0]}" = 0 ] || status=1
+fi
+[ $status = 0 ] && echo "every test passed" || echo "FAILED"
+exit $status

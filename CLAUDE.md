@@ -77,7 +77,11 @@ Indicator.qml      optional: the icon among Omarchy's indicators instead
 Registry.js        hands the service to widgets under replacement bars
 warm-shader.sh     the screen shader for temperatures below 1000K
 i18n/en.json       the panel's strings (Omarchy picks the language)
+tests/run          every test (`tests/run quick`: node only)
 tests/model.test.js  node tests for Model.js
+tests/service.test.sh  the real Service.qml and Panel.qml offscreen, on scratch
+                   files and stand-in commands (settings files, previews)
+tests/mutate.js    plants tests/mutations.json one at a time; each must fail a test
 docs/PLAN.md       the development plan and its status list
 branding/          the name, logo and palette (BRANDING.md, build.py)
 media/             README images; tint.sh applies hyprsunset's matrix to a screenshot
@@ -127,11 +131,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    never tracked, so location never reaches git and a hold never rewrites the
    tracked file. Every key has one home (`Model.SETTING_KEYS` /
    `STATE_KEYS`; a test fails if a new setting has none). Both files are mode
-   600. Only the service writes them (`updateSettings` -> `saveHalves`). An
-   empty read is treated as a brand-new file and filled from memory, so a
-   non-atomic outside write (`cat >`) gets overwritten; an atomic one (a temp
-   file renamed over it, as chezmoi does) is read normally. Change settings
-   through the panel or the IPC commands.
+   600. Only the service writes them (`updateSettings` -> `saveHalves`).
+   Change settings through the panel or the IPC commands; hand edits are
+   safe too (rule 13).
 8. **Text from outside is untrusted.** App classes and titles go through
    `Model.displayName` before any label, and through `Model.cleanAppName`
    before they're stored (no markup characters survive). Omarchy's plugin
@@ -151,6 +153,47 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
 12. **Run the privacy scan before the repo goes public, and before every push
     once it is** (`~/.claude/skills/go-public/scripts/privacy-scan.sh .`),
     as the last step, after every file (this one included) is final.
+13. **Never save over a settings file Locus couldn't fully read** (the
+    omarchy-plugin skill's settings rules, applied 2026-11-24 for 2.0.1).
+    `Model.readHalf` reports text that isn't a JSON object; while a file has
+    a problem nothing is saved to it (`saveHalves`), a change that belongs
+    in it is refused (`Model.patchBlocked`; automatic ones, a hold ending or
+    a detected place, apply in memory), the panel says so, and one
+    notification is sent once it has lasted half a second. Running, Locus
+    keeps the settings it last read; at start-up, with nothing good read
+    yet, it does nothing at all until the file is fixed (the defaults would
+    turn on a Locus the user had switched off). Keys Locus doesn't know are
+    kept (`Model.unknownKeys`, written back by `splitSettings`). Before every
+    save both files are read again (`refreshFromDisk`), so a change the
+    watcher missed (a replaced symlink) is never saved over. A failed save
+    rolls memory back to the file and says so until a save works. An empty
+    read while running (deleted and recreated, or an editor saving in place)
+    waits half a second and looks again before filling the file from memory:
+    filling it at once replaced the file under an editor, whose write then
+    went nowhere. Why: in 2.0.0 a typo made Locus switch to the defaults at
+    once, and the next click wrote them over the whole file.
+
+## Omarchy plugin design
+
+The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
+
+- **The top-bar widget:** Locus works without it (the service does the
+  work), but it doesn't get the skill's optional-widget treatment (a hide
+  switch in its own UI, a way back, a drag-off warning). Users want the
+  button to manage it, and someone who removes it probably doesn't want
+  Locus. On an `omarchy plugin add --enable` install, removing the widget
+  turns Locus off; its teardown takes the tint, dimming and shader off the
+  screen, and its settings stay in its own files for when it's turned back on.
+- **Hiding the icon** is only for the indicators route (README, "Show it
+  with Omarchy's indicators"): the widget setting `showIcon`, set with
+  `omarchy-shell shell setBarWidget io.github.cwilliams5.locus showIcon false '{}'`.
+  The widget stays on the bar at zero size (one pixel, or the bar skips it
+  for Tab), keeps Locus on, and opens the panel for the indicator. Losing
+  that setting (the widget removed and re-added) only brings the icon back,
+  which the skill allows in a bar entry.
+- **Settings** live only in Locus's own two files (rule 7), protected by rule 13.
+- **Omarchy's own Night Light** stays as it is; Locus never edits
+  `shell.json` (README: how to take it out of the indicators by hand).
 
 ## How it works, in one screen
 
@@ -236,14 +279,18 @@ Quickshell 0.3.2.
 - hyprsunset waits for its next profile in one-minute naps on a clock that
   stops during sleep, so a switch time passed while asleep lands up to a
   minute late. Locus looks at +2 s and +62 s and keeps a two-minute grace.
-- **hyprsunset applies colour in whole steps of 100K.** `matrixForKelvin`
-  takes an integer and divides it by 100, truncating; upstream issue #94 was
-  closed with `temp /= 100.F`, which still truncates because `temp` stays an
+- **hyprsunset 0.4.0 applies colour in whole steps of 100K.** `matrixForKelvin`
+  took an integer and divided it by 100, truncating; upstream issue #94 was
+  closed with `temp /= 100.F`, which still truncated because `temp` stayed an
   integer (checked 2026-11-20 by compiling it: 3000 to 3099 give the same
   matrix). So a 6500K-to-3000K fade changes the screen 35 times, steps of
-  about 2 mireds near 6500K and 11 near 3000K. The README's Known limits say
-  so. Reported as hyprwm/hyprsunset#103 (2026-11-20, approved by Cody).
-  Re-check after hyprsunset updates, and when #103 is fixed, update the README.
+  about 2 mireds near 6500K and 11 near 3000K. Reported as hyprwm/hyprsunset#103
+  (2026-11-20, approved by Cody); **fixed upstream 2026-11-24** in 7d75ea3
+  (`matrixForKelvin(float temp)`, read and correct), not yet released (the
+  latest is still 0.4.0). It reaches users with hyprsunset's next release,
+  then Arch's package, then Omarchy's stable mirror. When the new hyprsunset
+  is installed: check a fade really steps finer, then drop the README's
+  Known limit and update "Tested with" here and in the README.
 - **Screenshots don't show hyprsunset's tint** (it's a CTM applied after
   capture); they do show the below-1000K screen shader. README images apply
   hyprsunset's own matrix with `media/tint.sh` and say so.
@@ -283,8 +330,26 @@ Quickshell 0.3.2.
 
 ## Working on it
 
-- Tests: `TZ=America/New_York node tests/model.test.js`. They also pass in Los Angeles and UTC; the "sun schedule
-  follows the day" test assumes New York and fails in Asia/Tokyo (inherited).
+- Tests: `tests/run` before every commit (about 40 s, nothing on screen,
+  nothing written outside temp folders):
+  - `node tests/model.test.js`, in New York, Los Angeles and UTC; the "sun
+    schedule follows the day" test assumes New York and fails in Asia/Tokyo
+    (inherited).
+  - `tests/service.test.sh` (31 checks): the real `Service.qml` and
+    `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
+    XDG folders and `XDG_RUNTIME_DIR` in a temp folder, no Hyprland
+    connection, Omarchy's `KeyboardPanel` stubbed. Every command Locus runs
+    is a logging stand-in; `hyprctl` pretends to be hyprsunset (its
+    temperature in a file, "down" until `uwsm-app` starts it, then 6000K).
+    The test fails if anything but those and notifications ran. Copied from
+    Transom's `tests/widget.test.sh` (the omarchy-plugin skill's template).
+  - **Mutation check:** `node tests/mutate.js --all` (about 10 min) plants each
+    entry of `tests/mutations.json` on a scratch copy and expects a test to
+    fail; plain `node tests/mutate.js` runs only the node tests. Add an
+    entry for every fix. It copies only files git knows (`git add` new tests).
+  - **Not covered by a test** (checked by reading): the preview kept through
+    a `hyprsunset.conf` switch (the same one-line fix as the restart case),
+    and an empty-file recheck cancelled by a broken read.
 - `omarchy plugin validate .` checks the manifest.
 - To try a branch live: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus fetch ~/Work/omarchy-locus <branch>`,
   check out `FETCH_HEAD`, `omarchy restart shell`. **The restart is not
@@ -324,7 +389,7 @@ Plain, practical, Windows terms where they help, no hype, no emoji. See
 `branding/BRANDING.md` for the project's own voice notes (no health claims;
 temperatures as `3000K`). Commit messages say what changed and why.
 
-## Status and open ideas (2026-11-23)
+## Status and open ideas (2026-11-24)
 
 **Released and public.** v2.0.0 (tag on e590349, 2026-11-20); the history of
 how it got here is `docs/PLAN.md`. The go-public run (Cody's skill) is done;
@@ -343,17 +408,26 @@ while hyprsunset isn't running).
   is approved. Docs-only commits can wait for the next release. Every issue
   and reply is public: show Cody the exact text first.
 
-**Next release: 2.0.1** (fixes since the tag: fb8763a, 25ff262). Bump
-`manifest.json`, release notes, then the Plugin verification form.
+**Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
+off main: `omarchy plugin update` ships main to every user). Since the tag:
+fb8763a, 25ff262 (marketplace review), then on the branch: the preview fix
+(a daytime preview starts hyprsunset, which came up at 6000K and Locus put
+the schedule back, undoing it), the settings rules (rule 13), the offscreen
+service test and mutation check, and the README (hyprsunset#103 fixed
+upstream; the indicators route hides the icon by command, with a warning
+not to drag it off). Version is 2.0.1 in `manifest.json`. Left: Cody's
+choice on Omarchy's Night Light (below), a live test, release notes he
+approves, merge, release, then the Plugin verification form.
 
-**Known, for 2.1:** a slider preview can be undone when hyprsunset has just
-started (a shell start, or Locus starting hyprsunset for it): the restart
-branch in `handleProbe` (reading `FRESH_TEMP`) applies `currentLevel()`,
-which ignores `previewing`. Likely fix: apply `applyTarget` while
-previewing. Not a problem for the schedule itself.
+**Open, Cody to decide:** what Locus does about Omarchy's own Night Light.
+Writing `shell.json` to remove it is out (rule 10 and the README's promise;
+and a disabled Locus would leave no night light). Proposed instead: while
+something outside Locus holds the temperature (`externalHold`, usually
+Omarchy's toggle at 4000K), the status line says so instead of "Off ·
+Warms at ..." (today it doesn't), with the Resume button to hand back.
 
-**Upstream:** hyprsunset's 100K rounding is reported as hyprwm/hyprsunset#103
-(the README's Known limits link it); when it's fixed, update that limit.
+**Upstream:** hyprwm/hyprsunset#103 fixed 2026-11-24 (7d75ea3), unreleased;
+see the platform fact for what to do when it arrives.
 
 **Decided, don't re-open without Cody:** no daytime tint (B8); none of the
 heavier features (screen effects, ambient light sensor, calls, per-monitor,

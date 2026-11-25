@@ -114,9 +114,67 @@ function pickKeys(object, keys) {
   return out
 }
 
-// The combined settings, as the two files to save.
-function splitSettings(settings) {
-  return { settings: pickKeys(settings, SETTING_KEYS), state: pickKeys(settings, STATE_KEYS) }
+// The combined settings, as the two files to save. `extras` holds each file's
+// keys Locus doesn't know ({ settings, state }, from unknownKeys), written back
+// after its own so a save never drops them.
+function splitSettings(settings, extras) {
+  var kept = extras || {}
+  return {
+    settings: withExtras(pickKeys(settings, SETTING_KEYS), kept.settings),
+    state: withExtras(pickKeys(settings, STATE_KEYS), kept.state)
+  }
+}
+
+function withExtras(known, extra) {
+  if (!extra || typeof extra !== "object") return known
+  for (var key in extra)
+    if (Object.prototype.hasOwnProperty.call(extra, key) && !Object.prototype.hasOwnProperty.call(known, key))
+      known[key] = extra[key]
+  return known
+}
+
+// One settings file's text: its object, or why it can't be used. Empty text
+// is a file just created (or emptied mid-save); anything else must be a JSON
+// object. A file with a problem is never saved over (Service.qml).
+function readHalf(text) {
+  var raw = text === undefined || text === null ? "" : String(text)
+  if (raw.trim() === "") return { values: null, empty: true, problem: "" }
+  var parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch (error) {
+    return { values: null, empty: false, problem: "isn't valid JSON" }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return { values: null, empty: false, problem: "isn't a JSON object" }
+  return { values: parsed, empty: false, problem: "" }
+}
+
+// Keys a file holds that Locus doesn't use (a newer version's, or a note of
+// the user's), kept as they are. Not the ones it migrates away from, and never
+// __proto__, which can't be copied onto a plain object safely.
+var RETIRED_KEYS = ["manualOn"]
+function unknownKeys(raw) {
+  var out = {}
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out
+  for (var key in raw) {
+    if (!Object.prototype.hasOwnProperty.call(raw, key) || key === "__proto__") continue
+    if (SETTING_KEYS.indexOf(key) !== -1 || STATE_KEYS.indexOf(key) !== -1 || RETIRED_KEYS.indexOf(key) !== -1) continue
+    out[key] = raw[key]
+  }
+  return out
+}
+
+// Whether a change touches a file that can't be saved now: `blocked` is
+// { settings, state }, true for a file with a problem.
+function patchBlocked(patch, blocked) {
+  if (!blocked || !patch) return false
+  for (var key in patch) {
+    if (!Object.prototype.hasOwnProperty.call(patch, key)) continue
+    if (blocked.settings && SETTING_KEYS.indexOf(key) !== -1) return true
+    if (blocked.state && STATE_KEYS.indexOf(key) !== -1) return true
+  }
+  return false
 }
 
 // The combined settings from the two files' parsed contents. Each key is read
@@ -1288,6 +1346,9 @@ if (typeof module !== "undefined") {
     PRESETS: PRESETS,
     MOVIE_TEMP: MOVIE_TEMP,
     MOVIE_MINUTES: MOVIE_MINUTES,
-    MAX_HOLD_MINUTES: MAX_HOLD_MINUTES
+    MAX_HOLD_MINUTES: MAX_HOLD_MINUTES,
+    readHalf: readHalf,
+    unknownKeys: unknownKeys,
+    patchBlocked: patchBlocked
   }
 }

@@ -75,6 +75,48 @@ Item {
   property bool stateHalfEmpty: false
   property string writtenSettingsJson: ""
   property string writtenStateJson: ""
+  // Each file's text as last read or saved: to spot a change the file watcher
+  // missed (refreshFromDisk), to tell our own write coming back from an
+  // outside one, and to go back to after a failed save. The text handed to
+  // the last save, until it lands.
+  property string settingsDiskText: ""
+  property string stateDiskText: ""
+  property string settingsPendingText: ""
+  property string statePendingText: ""
+  // The text last read, good or not, so refreshFromDisk reads again only what's new.
+  property string settingsSeenText: ""
+  property string stateSeenText: ""
+  // Each file's keys Locus doesn't know (a newer version's, a note), written back with it.
+  property var settingsExtra: ({})
+  property var stateExtra: ({})
+  // What's wrong with each file ("" when fine): text that isn't a JSON object.
+  // While a file has one, nothing is saved to it, so a typo in a hand edit
+  // can't turn into the defaults on the next click. Running, Locus keeps the
+  // settings it last read; at start-up, with nothing good read yet, it does
+  // nothing until the file is fixed (Model.readHalf).
+  property string settingsFileProblem: ""
+  property string stateFileProblem: ""
+  // The last save of each file failed (read-only?): memory went back to the
+  // file, and this says so until a save works.
+  property string settingsSaveProblem: ""
+  property string stateSaveProblem: ""
+  // A file read empty while running: an editor saving in place empties it for
+  // a moment, so look again before filling it from memory.
+  property bool settingsEmptyPending: false
+  property bool stateEmptyPending: false
+  property bool reattaching: false
+  // For the panel, the status command and the notification: "" when fine.
+  readonly property string settingsProblem: {
+    var files = []
+    if (settingsFileProblem !== "") files.push("locus.json " + settingsFileProblem)
+    if (stateFileProblem !== "") files.push("locus-state.json " + stateFileProblem)
+    if (files.length > 0)
+      return files.join("; ") + (settingsLoaded ? ". Changes to it aren't saved until it's fixed." : ". Locus waits until it's fixed.")
+    var saves = []
+    if (settingsSaveProblem !== "") saves.push("locus.json " + settingsSaveProblem)
+    if (stateSaveProblem !== "") saves.push("locus-state.json " + stateSaveProblem)
+    return saves.length > 0 ? saves.join("; ") + "." : ""
+  }
   property bool directoryReady: false
   property bool settingsSecured: false
 
@@ -241,11 +283,20 @@ Item {
   onPausedNowChanged: tick()
   onPanelOpenChanged: tick()
 
-  function updateSettings(patch) {
+  // Applies a change and saves it. False when it wasn't made: before the files
+  // have loaded, or when it belongs in a file with a problem. `automatic`
+  // changes (a hold ending, a detected place) happen anyway, in memory, and
+  // are saved to whichever file can take them.
+  function updateSettings(patch, automatic) {
     // Saving before the file has loaded would replace it with the defaults.
     if (!settingsLoaded) {
       console.warn("locus: settings not loaded yet, ignoring change")
-      return
+      return false
+    }
+    refreshFromDisk()
+    if (!automatic && Model.patchBlocked(patch, { settings: settingsFileProblem !== "", state: stateFileProblem !== "" })) {
+      console.warn("locus: not saved: " + settingsProblem)
+      return false
     }
     var next = {}
     for (var key in settings) next[key] = settings[key]
@@ -253,24 +304,68 @@ Item {
     settings = Model.normalizeSettings(next)
     saveHalves(false, false)
     tick()
+    return true
+  }
+
+  function halves() {
+    return Model.splitSettings(settings, { settings: settingsExtra, state: stateExtra })
   }
 
   // Writes each file only when its half changed, or when forced: a file just
-  // created empty, or the one-time split of the old single file.
+  // created empty, or the one-time split of the old single file. Never a file
+  // with a problem.
   function saveHalves(forceSettings, forceState) {
-    var parts = Model.splitSettings(settings)
+    var parts = halves()
     var settingsJson = JSON.stringify(parts.settings)
     var stateJson = JSON.stringify(parts.state)
-    if (forceSettings || settingsJson !== writtenSettingsJson) {
+    if (settingsFileProblem === "" && (forceSettings || settingsJson !== writtenSettingsJson)) {
       writtenSettingsJson = settingsJson
       settingsRaw = parts.settings
-      settingsFile.setText(JSON.stringify(parts.settings, null, 2) + "\n")
+      settingsPendingText = JSON.stringify(parts.settings, null, 2) + "\n"
+      settingsFile.setText(settingsPendingText)
     }
-    if (forceState || stateJson !== writtenStateJson) {
+    if (stateFileProblem === "" && (forceState || stateJson !== writtenStateJson)) {
       writtenStateJson = stateJson
       stateRaw = parts.state
-      stateFile.setText(JSON.stringify(parts.state, null, 2) + "\n")
+      statePendingText = JSON.stringify(parts.state, null, 2) + "\n"
+      stateFile.setText(statePendingText)
     }
+  }
+
+  // Reads both files again right before a change is saved, so a change the
+  // file watcher missed is never saved over: once a symlinked file is replaced
+  // or re-pointed, a watching FileView keeps reading the old target, even on
+  // reload (the omarchy-plugin skill's platform facts). Anything new is read
+  // in, and the change goes on top of it.
+  function refreshFromDisk() {
+    refreshHalf("settings")
+    refreshHalf("state")
+  }
+
+  function refreshHalf(which) {
+    var text = readNow(which === "settings" ? settingsPath : statePath)
+    var known = which === "settings" ? settingsSeenText : stateSeenText
+    if (text === "" || text === known) return
+    console.log("locus: " + which + " file changed on disk unseen; reading it again before saving")
+    loadHalf(which, text)
+    reattach(which)
+  }
+
+  // A file's text now, read synchronously (diskCheck blocks on its read).
+  function readNow(path) {
+    diskCheck.path = path
+    diskCheck.reload()
+    return diskCheck.text()
+  }
+
+  // Points a watching FileView at its path afresh, after a change it missed.
+  // Its load while re-attaching changes nothing: the text is what Locus has.
+  function reattach(which) {
+    reattaching = true
+    var view = which === "settings" ? settingsFile : stateFile
+    view.path = ""
+    view.path = Qt.binding(function() { return root.directoryReady ? (which === "settings" ? root.settingsPath : root.statePath) : "" })
+    reattaching = false
   }
 
   function setMode(value) {
@@ -289,23 +384,28 @@ Item {
     if (!settingsLoaded) return false
     var patch = Model.holdPatch(settings, location, Date.now(), kind, minutes)
     if (!patch) return false
-    switchTo(patch)
-    return true
+    return switchTo(patch)
   }
 
   // Saves a change to Locus on/off or a hold, then fades to where it leaves the screen.
   function switchTo(patch) {
+    if (!settingsLoaded || Model.patchBlocked(patch, { settings: settingsFileProblem !== "", state: stateFileProblem !== "" })) {
+      console.warn("locus: not saved: " + settingsProblem)
+      return false
+    }
     previewTimer.stop()
     previewing = false
     externalHold = false
     switching = true
-    updateSettings(patch)
+    var saved = updateSettings(patch)
     switching = false
+    if (!saved) return false
     lastPlanOn = wantOn()
     // Also covers a switch that already matched the plan, like after the menu's toggle.
     var level = currentLevel()
     lastLevel = level
     fadeTo(level)
+    return true
   }
 
   function preview(kelvin) {
@@ -326,8 +426,8 @@ Item {
   // mode this also ends the milder temperature, keeping the hold's end.
   function setTemperature(kelvin) {
     var clamped = Model.clampTemp(kelvin)
+    if (!updateSettings(Model.temperaturePatch(settings, location, clamped, Date.now()))) return
     externalHold = false
-    updateSettings(Model.temperaturePatch(settings, location, clamped, Date.now()))
     preview(clamped)
   }
 
@@ -409,7 +509,7 @@ Item {
     var place = Model.weatherLocation(text)
     detectSucceeded = place !== null
     if (settings.autoLocation && Model.movedFar(settings.detected, place))
-      updateSettings({ detected: place })
+      updateSettings({ detected: place }, true)
   }
 
   function setTime(key, text) {
@@ -656,7 +756,7 @@ Item {
     if (!settingsLoaded || !locationChecked) return
     var now = Date.now()
     if (settings.override && now >= settings.override.until) {
-      updateSettings(Model.holdEndPatch(settings.override, settings, location))
+      updateSettings(Model.holdEndPatch(settings.override, settings, location), true)
       return
     }
 
@@ -847,7 +947,10 @@ Item {
       externalHold = false
       gammaSent = Model.FULL_GAMMA
       lastLevel = currentLevel()
-      apply(lastLevel)
+      // A slider preview keeps showing until it ends: in the day hyprsunset is
+      // usually down, so a preview is what starts it, and putting the schedule
+      // back here undid the preview the moment hyprsunset came up.
+      apply(previewing ? applyTarget : lastLevel)
       syncGamma()
       return
     }
@@ -860,10 +963,11 @@ Item {
       return
     } else if (applySettled && reported !== applyTarget && !fadeTimer.running) {
       if (profileSwitched || (now < profileGraceUntil && Model.isProfileValue(reported, profiles.values))) {
-        // hyprsunset's own clock moved it, not a hand: put it back.
+        // hyprsunset's own clock moved it, not a hand: put it back (or the
+        // preview under way).
         externalHold = false
         lastLevel = currentLevel()
-        apply(lastLevel)
+        apply(previewing ? applyTarget : lastLevel)
         syncGamma()
         return
       }
@@ -872,27 +976,165 @@ Item {
     step()
   }
 
-  // One of the two files was read. Nothing is decided until both have been.
+  // One of the two files was read. Nothing is decided until both have been
+  // read well once; after that, a file with a problem keeps its last good
+  // contents (its Raw) and the other file's changes still apply.
   function loadHalf(which, text) {
-    var empty = String(text).trim() === ""
-    var parsed = null
-    if (!empty) {
-      try {
-        parsed = JSON.parse(text)
-      } catch (error) {
-        console.warn("locus: ignoring unreadable " + which + " file")
-      }
+    var isSettings = which === "settings"
+    text = text === undefined || text === null ? "" : String(text)
+    var loaded = isSettings ? settingsHalfLoaded : stateHalfLoaded
+    var problem = isSettings ? settingsFileProblem : stateFileProblem
+    if (isSettings) settingsSeenText = text
+    else stateSeenText = text
+    // Our own save coming back through the watcher, or a re-read of the same text.
+    if (loaded && problem === "" && text !== ""
+        && (text === (isSettings ? settingsPendingText : statePendingText) || text === (isSettings ? settingsDiskText : stateDiskText))) {
+      if (isSettings) settingsDiskText = text
+      else stateDiskText = text
+      return
     }
-    if (which === "settings") {
-      settingsRaw = parsed
-      settingsHalfEmpty = empty
+    var read = Model.readHalf(text)
+    if (read.problem !== "") {
+      // Whatever an empty read was waiting for, this is what came of it.
+      if (isSettings) {
+        settingsFileProblem = read.problem
+        settingsEmptyPending = false
+      } else {
+        stateFileProblem = read.problem
+        stateEmptyPending = false
+      }
+      console.warn("locus: the " + which + " file " + read.problem + "; not saving to it until it's fixed")
+      return
+    }
+    if (read.empty && settingsLoaded) {
+      // Running, and the file is empty: deleted and made again, or an editor
+      // saving in place. Look again in half a second before filling it.
+      if (isSettings) settingsEmptyPending = true
+      else stateEmptyPending = true
+      emptyCheck.restart()
+      return
+    }
+    if (isSettings) {
+      settingsFileProblem = ""
+      settingsEmptyPending = false
+      settingsDiskText = text
+      settingsRaw = read.values
+      settingsExtra = Model.unknownKeys(read.values)
+      settingsHalfEmpty = read.empty
       settingsHalfLoaded = true
     } else {
-      stateRaw = parsed
-      stateHalfEmpty = empty
+      stateFileProblem = ""
+      stateEmptyPending = false
+      stateDiskText = text
+      stateRaw = read.values
+      stateExtra = Model.unknownKeys(read.values)
+      stateHalfEmpty = read.empty
       stateHalfLoaded = true
     }
     if (settingsHalfLoaded && stateHalfLoaded) combineLoaded()
+  }
+
+  // Half a second after a file was read empty while running: still empty, so
+  // it was really emptied or deleted. Fill it from memory, so nothing already
+  // chosen is lost. Written again meanwhile (an editor's save): read that.
+  function recheckEmpty(which) {
+    var isSettings = which === "settings"
+    if (!(isSettings ? settingsEmptyPending : stateEmptyPending)) return
+    if (isSettings) settingsEmptyPending = false
+    else stateEmptyPending = false
+    var text = readNow(isSettings ? settingsPath : statePath)
+    if (Model.readHalf(text).empty) {
+      console.log("locus: the " + which + " file was emptied; writing the current settings back")
+      if (isSettings) {
+        settingsFileProblem = ""
+        settingsDiskText = ""
+        settingsHalfEmpty = true
+      } else {
+        stateFileProblem = ""
+        stateDiskText = ""
+        stateHalfEmpty = true
+      }
+      combineLoaded()
+    } else {
+      loadHalf(which, text)
+    }
+  }
+
+  Timer {
+    id: emptyCheck
+    interval: 500
+    onTriggered: {
+      root.recheckEmpty("settings")
+      root.recheckEmpty("state")
+    }
+  }
+
+  // A save that failed (a read-only file or folder): memory goes back to
+  // what's on disk, and the problem shows until a save works.
+  function halfSaveFailed(which) {
+    var isSettings = which === "settings"
+    var problem = "couldn't be saved (is it, or its folder, read-only?)"
+    if (isSettings) {
+      settingsSaveProblem = problem
+      settingsPendingText = ""
+    } else {
+      stateSaveProblem = problem
+      statePendingText = ""
+    }
+    console.warn("locus: the " + which + " file " + problem)
+    var disk = isSettings ? settingsDiskText : stateDiskText
+    if (disk === "") return
+    var read = Model.readHalf(disk)
+    if (read.problem !== "" || read.empty) return
+    if (isSettings) settingsRaw = read.values
+    else stateRaw = read.values
+    combineLoaded()
+  }
+
+  function halfSaved(which) {
+    if (which === "settings") {
+      settingsDiskText = settingsPendingText
+      settingsSeenText = settingsPendingText
+      settingsSaveProblem = ""
+    } else {
+      stateDiskText = statePendingText
+      stateSeenText = statePendingText
+      stateSaveProblem = ""
+    }
+  }
+
+  // A problem is notified once it has lasted half a second (an editor saving
+  // in place empties a file for a moment), and a later one again once the
+  // first has cleared. The panel says it for as long as it lasts.
+  property string notifiedProblem: ""
+  onSettingsProblemChanged: {
+    if (settingsProblem === "") {
+      notifiedProblem = ""
+      problemNotice.stop()
+    } else {
+      problemNotice.restart()
+    }
+  }
+
+  Timer {
+    id: problemNotice
+    interval: 500
+    onTriggered: {
+      var problem = root.settingsProblem
+      if (problem === "" || problem === root.notifiedProblem) return
+      root.notifiedProblem = problem
+      console.warn("locus: " + problem)
+      Quickshell.execDetached(["notify-send", "-a", "Locus", "Locus's settings file has a problem",
+        root.settingsDirectory + "/" + problem])
+    }
+  }
+
+  // blockAllReads: text() waits for the read, so refreshFromDisk and
+  // recheckEmpty have the file's text before they go on.
+  FileView {
+    id: diskCheck
+    blockAllReads: true
+    printErrors: false
   }
 
   // A file that can't be created: run on the defaults for it, saving nothing.
@@ -912,13 +1154,13 @@ Item {
   function combineLoaded() {
     // A file read empty was just created by settingsSetup. Once running, fill
     // it from memory (it was deleted), so nothing already chosen is lost.
-    var memory = Model.splitSettings(settings)
+    var memory = halves()
     var fromSettings = settingsHalfEmpty && settingsLoaded ? memory.settings : settingsRaw
     var fromState = stateHalfEmpty && settingsLoaded ? memory.state : stateRaw
     var result = Model.combineSettings(fromSettings, fromState)
     var changed = JSON.stringify(result.settings) !== JSON.stringify(settings)
     settings = result.settings
-    var parts = Model.splitSettings(settings)
+    var parts = halves()
     writtenSettingsJson = JSON.stringify(parts.settings)
     writtenStateJson = JSON.stringify(parts.state)
     settingsLoaded = true
@@ -960,6 +1202,8 @@ Item {
     onFileChanged: reload()
     onLoaded: root.loadHalf("settings", text())
     onLoadFailed: function(error) { root.halfLoadFailed("settings", error) }
+    onSaved: root.halfSaved("settings")
+    onSaveFailed: root.halfSaveFailed("settings")
   }
 
   FileView {
@@ -970,9 +1214,12 @@ Item {
     onFileChanged: reload()
     onLoaded: root.loadHalf("state", text())
     onLoadFailed: function(error) { root.halfLoadFailed("state", error) }
+    onSaved: root.halfSaved("state")
+    onSaveFailed: root.halfSaveFailed("state")
   }
 
   function halfLoadFailed(which, error) {
+    if (reattaching) return
     if (error !== FileViewError.FileNotFound) {
       console.warn("locus: could not read the " + which + " file: " + FileViewError.toString(error))
       return
@@ -1194,6 +1441,7 @@ Item {
         planOn: root.plan.on,
         until: root.plan.until ? new Date(root.plan.until).toLocaleString() : "",
         previewing: root.previewing,
+        settingsProblem: root.settingsProblem,
         ramp: root.ramp,
         autoLocation: root.autoLocation,
         externalHold: root.externalHold,

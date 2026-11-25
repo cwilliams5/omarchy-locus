@@ -1,0 +1,100 @@
+[
+  {
+    "name": "preview-undone-when-hyprsunset-starts",
+    "file": "Service.qml",
+    "find": "back here undid the preview the moment hyprsunset came up.\n      apply(previewing ? applyTarget : lastLevel)",
+    "replace": "back here undid the preview the moment hyprsunset came up.\n      apply(lastLevel)",
+    "why": "2.0.0's bug: a preview that starts hyprsunset is undone when it comes up at 6000K"
+  },
+  {
+    "name": "broken-file-saved-over",
+    "file": "Service.qml",
+    "find": "    if (!automatic && Model.patchBlocked(patch,",
+    "replace": "    if (false && Model.patchBlocked(patch,",
+    "why": "a click while locus.json has a typo saves over it"
+  },
+  {
+    "name": "broken-file-read-as-defaults",
+    "file": "Service.qml",
+    "find": "      console.warn(\"locus: the \" + which + \" file \" + read.problem + \"; not saving to it until it's fixed\")\n      return\n",
+    "replace": "      console.warn(\"locus: the \" + which + \" file \" + read.problem + \"; not saving to it until it's fixed\")\n      read = { values: null, empty: false, problem: \"\" }\n",
+    "why": "2.0.0's behaviour: an unreadable file is taken as the defaults (start-up runs them, a running Locus switches to them)"
+  },
+  {
+    "name": "watcher-miss-saved-over",
+    "file": "Service.qml",
+    "find": "  function refreshFromDisk() {\n",
+    "replace": "  function refreshFromDisk() {\n    return\n",
+    "why": "no re-read before saving: a replaced symlink's new contents are saved over"
+  },
+  {
+    "name": "empty-file-filled-at-once",
+    "file": "Service.qml",
+    "find": "    if (read.empty && settingsLoaded) {",
+    "replace": "    if (false) {",
+    "why": "2.0.0's behaviour: an editor's in-place save is replaced under it, its write lost"
+  },
+  {
+    "name": "unknown-keys-dropped",
+    "file": "Service.qml",
+    "find": "      settingsExtra = Model.unknownKeys(read.values)",
+    "replace": "      settingsExtra = ({})",
+    "why": "a save drops keys Locus doesn't know"
+  },
+  {
+    "name": "failed-save-not-rolled-back",
+    "file": "Service.qml",
+    "find": "    if (isSettings) settingsRaw = read.values\n    else stateRaw = read.values\n    combineLoaded()\n",
+    "replace": "    if (isSettings) settingsRaw = read.values\n    else stateRaw = read.values\n",
+    "why": "after a failed save memory keeps a change that isn't on disk"
+  },
+  {
+    "name": "failed-save-not-said",
+    "file": "Service.qml",
+    "find": "      settingsSaveProblem = problem\n",
+    "replace": "",
+    "why": "a failed save goes unmentioned"
+  },
+  {
+    "name": "save-problem-never-clears",
+    "file": "Service.qml",
+    "find": "      settingsSeenText = settingsPendingText\n      settingsSaveProblem = \"\"\n",
+    "replace": "      settingsSeenText = settingsPendingText\n",
+    "why": "the problem keeps showing after a save works"
+  },
+  {
+    "name": "typo-read-as-empty",
+    "file": "Model.js",
+    "find": "    return { values: null, empty: false, problem: \"isn't valid JSON\" }",
+    "replace": "    return { values: null, empty: true, problem: \"\" }",
+    "why": "a typo looks like a new, empty file and is filled with the defaults"
+  },
+  {
+    "name": "non-object-accepted",
+    "file": "Model.js",
+    "find": "  if (!parsed || typeof parsed !== \"object\" || Array.isArray(parsed))",
+    "replace": "  if (!parsed)",
+    "why": "a file holding a list or a number is taken as settings"
+  },
+  {
+    "name": "proto-key-copied",
+    "file": "Model.js",
+    "find": " || key === \"__proto__\") continue",
+    "replace": ") continue",
+    "why": "a __proto__ key in a file changes the saved object's prototype"
+  },
+  {
+    "name": "extras-not-written",
+    "file": "Model.js",
+    "find": "  if (!extra || typeof extra !== \"object\") return known\n",
+    "replace": "  return known\n",
+    "why": "unknown keys are read but not written back"
+  },
+  {
+    "name": "state-file-problem-ignored",
+    "file": "Model.js",
+    "find": "    if (blocked.state && STATE_KEYS.indexOf(key) !== -1) return true",
+    "replace": "    if (false && STATE_KEYS.indexOf(key) !== -1) return true",
+    "why": "a change to a broken state file isn't refused"
+  }
+]

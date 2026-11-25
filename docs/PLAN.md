@@ -22,6 +22,9 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-11-24: 2.0.1 in progress on branch `release-2.0.1`** (see "Release
+  2.0.1" at the end). Built and tested offscreen; waiting on Cody for the
+  Omarchy Night Light choice, a live test, release notes and the merge.
 - **2026-11-22: released and listed on the marketplace** (#15493,
   approved-and-verified at 25ff262). Every phase is done (B8 and phase C
   skipped by Cody's decision); v2.0.0 is public; fixes since the tag are
@@ -450,3 +453,42 @@ selling point, with a battery section in the README).
       omacom/omarchy-plugin-marketplace#15493; old fork 936e08e)
 - [x] Remind Cody: upload media/social-preview.png in Settings (done 2026-11-20)
 - [x] Listed on the marketplace 2026-11-22 (#15493, approved-and-verified at 25ff262)
+
+## Release 2.0.1 (started 2026-11-24, branch `release-2.0.1`)
+
+Cody asked for: the README after hyprwm/hyprsunset#103 was fixed, the preview
+fix (the 2.1 quirk), Locus's settings checked against the omarchy-plugin
+skill (but not its optional-widget part: Cody's call, CLAUDE.md "Omarchy
+plugin design"), and thoughts on Omarchy's own Night Light.
+
+- [x] Already on main since the tag: fb8763a, 25ff262 (marketplace review)
+- [x] Preview fix: `handleProbe` keeps a preview when hyprsunset comes up at
+      6000K (and through a `hyprsunset.conf` switch). Worse than the note
+      said: in the day hyprsunset is usually down, so every daytime preview
+      started it and was undone the moment it came up.
+- [x] Settings rules (CLAUDE.md rule 13): a broken file is never saved over
+      (memory kept while running; nothing runs at start-up until fixed),
+      unknown keys kept, re-read before saving, failed saves rolled back and
+      said, an empty read waits half a second, a panel line and one
+      notification. `Model.readHalf`, `unknownKeys`, `patchBlocked` with node tests.
+- [x] `tests/service.test.sh` (31 checks, offscreen), `tests/run`,
+      `tests/mutate.js` with 14 mutants, all killed with `--all`. Dropped one,
+      `reattach-load-failure-not-ignored` (removing `if (reattaching) return`
+      in `halfLoadFailed`): measured equivalent, since clearing and re-setting
+      a FileView's path emits no load failure in Quickshell 0.3.2 (a mutant
+      that logged instead of returning never logged in a full run). The
+      guard stays, as Transom's does.
+- [x] README: the hyprsunset limit says 0.4.0 and that #103 is fixed
+      upstream; settings section (hand edits are safe now); the indicators
+      route hides the icon with `omarchy-shell shell setBarWidget` and warns
+      not to drag it off; Developing lists the new tests.
+- [x] `manifest.json` 2.0.1; `omarchy plugin validate .` passes
+- [ ] Omarchy's Night Light: Cody's choice (CLAUDE.md "Status")
+- [ ] Live test on Cody's machine (branch into the installed clone,
+      `omarchy restart shell`): a daytime preview from the panel, a typo in
+      locus.json (the panel line and notification), then put it back
+- [ ] Release notes (Cody approves), privacy scan, merge to main, tag,
+      `gh release create v2.0.1`
+- [ ] Marketplace "Plugin verification" request with the full SHA (Cody
+      approves the text)
+

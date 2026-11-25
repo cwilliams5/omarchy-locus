@@ -244,6 +244,20 @@ Panel {
           }
         }
 
+        // A settings file Locus can't read or save. Nothing is saved over it
+        // until it's fixed; the service also sends one notification.
+        Text {
+          objectName: "settingsProblem"
+          width: parent.width
+          visible: text !== ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          text: root.serviceReady ? root.service.settingsProblem : ""
+          color: Commons.Color.urgent
+          font.family: root.bar.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+
         // Holds: a set time, or the rest of the night, then back to the schedule.
         Flow {
           width: parent.width

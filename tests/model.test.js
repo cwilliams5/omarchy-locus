@@ -555,6 +555,51 @@ test("garbage in either file falls back to defaults for that file", () => {
   assert.strictEqual(half.settings.override, null)
 })
 
+test("a file's text: an object, empty, or a problem that pauses saving", () => {
+  assert.deepStrictEqual(Model.readHalf('{ "temperature": 2700 }'), { values: { temperature: 2700 }, empty: false, problem: "" })
+  assert.deepStrictEqual(Model.readHalf(""), { values: null, empty: true, problem: "" })
+  assert.deepStrictEqual(Model.readHalf("  \n"), { values: null, empty: true, problem: "" })
+  assert.deepStrictEqual(Model.readHalf(null), { values: null, empty: true, problem: "" })
+  // A hand edit's typo (a trailing comma) is a problem, never the defaults.
+  assert.strictEqual(Model.readHalf('{ "temperature": 2700, }').problem, "isn't valid JSON")
+  assert.strictEqual(Model.readHalf('{ "temperature": 27').problem, "isn't valid JSON", "a half-written file")
+  for (const text of ["[1, 2]", "null", "5", '"text"', "true"])
+    assert.strictEqual(Model.readHalf(text).problem, "isn't a JSON object", text)
+})
+
+test("keys Locus doesn't know are kept through a save", () => {
+  const raw = { temperature: 2700, futureSetting: { a: 1 }, _note: "mine", manualOn: true, enabled: false }
+  const extra = Model.unknownKeys(raw)
+  assert.deepStrictEqual(extra, { futureSetting: { a: 1 }, _note: "mine" }, "known and retired keys aren't extras")
+  const parts = Model.splitSettings(populated(), { settings: extra, state: { stateNote: 1 } })
+  assert.deepStrictEqual(parts.settings.futureSetting, { a: 1 })
+  assert.strictEqual(parts.settings._note, "mine")
+  assert.strictEqual(parts.state.stateNote, 1)
+  assert.strictEqual(parts.settings.temperature, 2700, "Locus's own value, not the extra's")
+  // An extra can't override a real key, even if one sneaks in.
+  assert.strictEqual(Model.splitSettings(populated(), { settings: { temperature: 1 } }).settings.temperature, 2700)
+  // __proto__ from JSON.parse is an own key; copying it would change the object's prototype.
+  const sneaky = Model.unknownKeys(JSON.parse('{ "__proto__": { "polluted": true }, "x": 1 }'))
+  assert.deepStrictEqual(Object.keys(sneaky), ["x"])
+  assert.strictEqual(Object.getPrototypeOf(sneaky), Object.prototype, "its prototype untouched")
+  assert.strictEqual(sneaky.polluted, undefined)
+  assert.strictEqual(({}).polluted, undefined)
+  assert.deepStrictEqual(Model.unknownKeys(null), {})
+  assert.deepStrictEqual(Model.unknownKeys([1]), {})
+  // Without extras, as before.
+  assert.deepStrictEqual(Model.splitSettings(populated()), Model.splitSettings(populated(), {}))
+})
+
+test("a change to a file that can't be saved is refused, the other file's go through", () => {
+  const settingsBroken = { settings: true, state: false }
+  assert.strictEqual(Model.patchBlocked({ temperature: 2000 }, settingsBroken), true)
+  assert.strictEqual(Model.patchBlocked({ override: null }, settingsBroken), false, "a hold ending lives in the state file")
+  assert.strictEqual(Model.patchBlocked({ override: null, temperature: 2000 }, settingsBroken), true)
+  assert.strictEqual(Model.patchBlocked({ enabled: true }, { settings: false, state: true }), true)
+  assert.strictEqual(Model.patchBlocked({ temperature: 2000 }, { settings: false, state: false }), false)
+  assert.strictEqual(Model.patchBlocked({ temperature: 2000 }, null), false)
+})
+
 // ---- Start before sunset ----------------------------------------------------
 
 const sunsetOn = (day) => Model.sunTimes(at(2026, 11, day, 12), place.latitude, place.longitude)

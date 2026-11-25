@@ -149,14 +149,14 @@ tint survived a suspend and resume.
 
 - **One temperature for every screen:** hyprsunset applies the same setting to
   all monitors.
-- **hyprsunset changes colour in whole steps of 100K** (0.4.0, and its code
-  today), so an hour's fade from 6500K to 3000K changes the screen 35 times,
-  in steps that grow from about 2 mireds at the start to about 11 near 3000K.
-  Locus works fades out in finer steps and sends them; they'll show if
-  hyprsunset ever applies them. The rounding was reported in
-  [hyprwm/hyprsunset#94](https://github.com/hyprwm/hyprsunset/issues/94); its
-  fix still rounds, reported in
-  [hyprwm/hyprsunset#103](https://github.com/hyprwm/hyprsunset/issues/103).
+- **hyprsunset 0.4.0 changes colour in whole steps of 100K,** so an hour's
+  fade from 6500K to 3000K changes the screen 35 times, in steps that grow
+  from about 2 mireds at the start to about 11 near 3000K. Locus works fades
+  out in finer steps and sends them, and they'll show once hyprsunset applies
+  them: it's fixed upstream
+  ([hyprwm/hyprsunset#103](https://github.com/hyprwm/hyprsunset/issues/103),
+  after [#94](https://github.com/hyprwm/hyprsunset/issues/94)), and arrives
+  with hyprsunset's next release.
 - **Screenshots and screen recordings don't show the tint,** because it's
   applied on the way to the screen, after capture. Only the deep-red shader
   below 1000K shows up in them. The warm images on this page apply
@@ -234,7 +234,7 @@ starts that much earlier. Where the sun never gets that low, as on summer
 nights in the far north, the lengths you set apply.
 
 Locus works a fade out in steps of about 3 mireds and sends one when it has
-moved far enough to matter. (hyprsunset itself changes colour only in whole
+moved far enough to matter. (hyprsunset 0.4.0 changes colour only in whole
 hundreds of Kelvin: see [Known limits](#known-limits).) It looks at hyprsunset
 when something is due (a scheduled change, the next step, a switch time in
 `hyprsunset.conf`) and otherwise once a minute, so a change made elsewhere is
@@ -398,8 +398,10 @@ Your choices are saved in `~/.local/state/omarchy/settings/locus.json`, which
 is safe to back up or keep in your dotfiles. It can hold commands to run at
 sunset and sunrise (`onCommand`, `offCommand`), so check those before using a
 `locus.json` someone else gave you. The panel and the commands above
-change it; if you edit it by hand, replace it whole (save to another name and
-rename it over), because Locus may read a half-written file as empty.
+change it, and you can edit it by hand. If a hand edit leaves it unreadable (a
+stray comma), Locus keeps the settings it last read, saves nothing over the
+file until it's fixed, and says so in the panel and in a notification. Keys it
+doesn't know are kept when it saves.
 
 | Setting | Default | What |
 |---|---|---|
@@ -436,8 +438,19 @@ coordinates never pass through the file you sync.
 An unofficial workaround, optional: to have the icon appear among Omarchy's
 indicators instead of on its own:
 
-1. Set `showIcon` to `false` on the Locus entry in `~/.config/omarchy/shell.json`.
-2. Add this to the `omarchy.indicators` `items`, using your own home folder:
+1. Hide Locus's own icon (it stays on the bar, taking no room, and opens the
+   panel for the indicator):
+
+   ```bash
+   omarchy-shell shell setBarWidget io.github.cwilliams5.locus showIcon false '{}'
+   ```
+
+   Don't drag the icon off the bar instead: Omarchy counts a plugin installed
+   with `--enable` as on only while its widget is on the bar, so removing the
+   icon turns Locus off. To bring the icon back, run the same command with
+   `true`.
+2. Add this to the `omarchy.indicators` `items` in
+   `~/.config/omarchy/shell.json`, using your own home folder:
 
 ```
 ../../../../../../../home/YOU/.config/omarchy/plugins/io.github.cwilliams5.locus/Indicator
@@ -449,14 +462,18 @@ supported way to load another plugin's indicator yet.
 ## Developing
 
 ```bash
-TZ=America/New_York node tests/model.test.js
+tests/run          # every test; tests/run quick for the node tests only
 ```
 
-The tests cover the schedule, fades, holds, bedtime, dimming, twilight, the
-status line and the settings files, including day-long simulations that count
-checks and measure every step. They also pass in other time zones such as
-`America/Los_Angeles` and `UTC`. `omarchy plugin validate .` checks the
-manifest. [CLAUDE.md](CLAUDE.md) explains how Locus works and the rules it
+The node tests (`tests/model.test.js`, run in three time zones) cover the
+schedule, fades, holds, bedtime, dimming, twilight, the status line and the
+settings files, including day-long simulations that count checks and measure
+every step. `tests/service.test.sh` runs the real service and panel in a
+throwaway Quickshell on Qt's offscreen platform, against scratch files and
+stand-in commands, so nothing reaches your screen or settings: broken, emptied,
+replaced and read-only settings files, and a preview while hyprsunset is down.
+`node tests/mutate.js --all` puts known bugs back one at a time and checks that
+a test catches each. `omarchy plugin validate .` checks the manifest. [CLAUDE.md](CLAUDE.md) explains how Locus works and the rules it
 keeps, and `docs/PLAN.md` its development history.
 
 The warm screenshots are made with `media/tint.sh`, which applies hyprsunset's
