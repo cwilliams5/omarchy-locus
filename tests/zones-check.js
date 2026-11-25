@@ -25,13 +25,19 @@ function altitude(ms) {
 
 const settings = Model.normalizeSettings({ mode: "sun", ramp: false })
 const place = { latitude: lat, longitude: lon }
-let mismatches = 0, checked = 0
+const on = (t) => Model.desiredState(settings, place, t).on
+let mismatches = 0, checked = 0, nextWrong = 0
 for (const start of [new Date(2026, 2, 8).getTime(), new Date(2026, 5, 18).getTime()]) {
   for (let t = start; t < start + 7 * 86400000; t += 15 * 60000) {
     const dark = (m) => altitude(t + m * 60000) < -0.833
+    // Where the sun sets at all: the schedule's next change is the next real flip.
+    if (Math.abs(lat) < 60 && t % (3 * 3600000) === start % (3 * 3600000)) {
+      const next = Model.scheduleAt(settings, place, t).next
+      if (!(next > t && next - t < 26 * 3600000 && on(next - 60000) === on(t) && on(next + 60000) !== on(t))) nextWrong++
+    }
     if (dark(-15) !== dark(0) || dark(15) !== dark(0)) continue
     checked++
-    if (Model.desiredState(settings, place, t).on !== dark(0)) mismatches++
+    if (on(t) !== dark(0)) mismatches++
   }
 }
-console.log(JSON.stringify({ zone: process.env.TZ, mismatches, checked }))
+console.log(JSON.stringify({ zone: process.env.TZ, mismatches, nextWrong, checked }))

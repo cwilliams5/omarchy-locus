@@ -239,6 +239,9 @@ Item {
   }
   property var sunsetQueue: []
   property var sunsetCurrent: null
+  // How many requests Locus has made of hyprsunset, ever (the test checks
+  // none are made while it's down and not needed).
+  property int sunsetRequests: 0
   // The request the hyprctl process is answering, so a late answer isn't taken
   // for the next request's.
   property var sunsetProcessFor: null
@@ -811,6 +814,7 @@ Item {
   // ["temperature", "3000"]), one at a time in order; done(reply) gets the
   // reply trimmed, or hyprctl's error text if nothing answered.
   function sunsetRequest(args, done) {
+    sunsetRequests++
     sunsetQueue.push({ args: args, done: done, viaHyprctl: false })
     // Later, so a request made from a reply's callback starts on a fresh connection.
     if (!sunsetCurrent) Qt.callLater(sunsetNext)
@@ -987,6 +991,8 @@ Item {
       else apply(level)
     }
     syncGamma()
+    // Deep red comes off with an outside hold, at once rather than at the next check.
+    syncShader()
   }
 
   // Sleep until the next thing is due, and never longer than a minute, so a

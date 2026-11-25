@@ -52,7 +52,7 @@ test("the sun schedule is right on any clock: date-line zones, distant coordinat
       { env: Object.assign({}, process.env, { TZ: zone }), encoding: "utf8" })
     const result = JSON.parse(out)
     assert.ok(result.checked > 600, zone + ": too few points checked")
-    assert.strictEqual(result.mismatches, 0, zone + " at " + lat + ", " + lon + ": " + out)
+    assert.strictEqual(result.mismatches + result.nextWrong, 0, zone + " at " + lat + ", " + lon + ": " + out)
   }
 })
 
@@ -129,6 +129,8 @@ test("bad settings fall back field by field", () => {
   assert.strictEqual(s.offTime, "06:30")
   assert.strictEqual(s.latitude, d.latitude)
   assert.strictEqual(s.override, null)
+  // Anything but true or false keeps the default (a file's are refused first; this is the backstop).
+  for (const odd of [0, "", "false", null, 1]) assert.strictEqual(Model.normalizeSettings({ enabled: odd }).enabled, d.enabled, String(odd))
   assert.deepStrictEqual(Model.normalizeSettings("garbage"), d)
   assert.deepStrictEqual(Model.normalizeSettings(null), d)
 })
