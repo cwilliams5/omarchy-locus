@@ -38,13 +38,19 @@ BarIndicator {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   // Services can finish loading after the bar, and looking one up isn't a
-  // binding, so keep asking until it answers.
+  // binding, so keep asking until it answers: quickly at first, then every
+  // 10 s (with Locus disabled there is no service, and it asked four times a
+  // second forever).
   Timer {
-    interval: 250
+    property int tries: 0
+    interval: tries < 40 ? 250 : 10000
     running: !root.serviceReady
     repeat: true
     triggeredOnStart: true
-    onTriggered: root.service = (root.bar && root.bar.shell && root.bar.shell.serviceFor("io.github.cwilliams5.locus")) || Registry.service
+    onTriggered: {
+      tries++
+      root.service = (root.bar && root.bar.shell && root.bar.shell.serviceFor("io.github.cwilliams5.locus")) || Registry.service
+    }
   }
 
   // The panel counts as hovering the bar, so the peek stays open and the icon

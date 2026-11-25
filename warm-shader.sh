@@ -5,7 +5,7 @@
 #
 # Another screen shader that is already set, like a grayscale one, is kept: its
 # main() is renamed and run first, then the warmth goes on top. A config reload
-# drops the shader, and Locus runs this again within a minute to put it back.
+# drops the shader, and Locus runs this again on Hyprland's configreloaded event.
 set -u
 
 step=${1:-0}
@@ -41,7 +41,12 @@ set_shader() {
   [[ $1 == "$current" ]] && return 0
   # The path goes inside a Lua long string: refuse anything that could end it.
   case $1 in *']]'* | *$'\n'*) echo "refusing an unusual shader path" >&2; return 1 ;; esac
-  hyprctl eval "hl.config({ decoration = { screen_shader = [[$1]] } })" >/dev/null
+  hyprctl eval "hl.config({ decoration = { screen_shader = [[$1]] } })" >/dev/null || return 1
+  # hyprctl exits 0 even when Hyprland refuses: read it back.
+  local now
+  now=$(hyprctl getoption decoration:screen_shader -j 2>/dev/null | jq -r '.str // ""') || return 1
+  [[ $now == "[[EMPTY]]" ]] && now=""
+  [[ $now == "$1" ]] || { echo "Hyprland didn't take the shader" >&2; return 1; }
 }
 
 if ((step == 0)); then

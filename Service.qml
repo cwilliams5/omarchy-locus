@@ -30,18 +30,22 @@ Item {
     // or disabling Locus at night mustn't leave the screen dim. Keyed off what
     // Locus did (dimmedByUs), not the last known value, which a failed change
     // or a profile switch leaves unknown.
+    // Every hyprctl here under `timeout`: it waits forever on a hung hyprsunset.
     if (dimmedByUs)
-      Quickshell.execDetached(["hyprctl", "hyprsunset", "gamma", String(Model.FULL_GAMMA)])
+      Quickshell.execDetached(["timeout", "3", "hyprctl", "hyprsunset", "gamma", String(Model.FULL_GAMMA)])
     // Nor deep red: the shader would stay until the next config reload. Also
     // when a run that puts it on is still under way.
     if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)) Quickshell.execDetached([shaderScript, "0"])
-    // Nor warm, if the tint is ours (one set by Omarchy's toggle is left alone).
-    // A plugin update reloads Locus too: the note in Registry.js tells the new
-    // instance that the neutral screen it finds is this cleanup, not a hand,
-    // so it puts the tint back instead of calling it "turned off elsewhere".
-    if (!externalHold && applyTarget > 0 && applyTarget < Model.FRESH_TEMP) {
+    // Nor warm, if the tint is ours (one set by Omarchy's toggle is left alone,
+    // and a preview shown over one gives it back). Ours includes the barely
+    // warm 6000-6490K of a fade's ends. A plugin update reloads Locus too: the
+    // note in Registry.js tells the new instance that the neutral screen it
+    // finds is this cleanup, not a hand, so it puts the tint back.
+    if (previewing && previewOutside !== null) {
+      Quickshell.execDetached(["timeout", "3", "hyprctl", "hyprsunset", "temperature", String(previewOutside)])
+    } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {
       Registry.clearedAt = Date.now()
-      Quickshell.execDetached(["sh", "-c", "hyprctl hyprsunset temperature 6500 && hyprctl hyprsunset identity"])
+      Quickshell.execDetached(["sh", "-c", "timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity"])
     }
   }
 
@@ -141,6 +145,7 @@ Item {
     if (code === "invalidJson") return strings.t("problem.invalidJson").arg(file)
     if (code === "notObject") return strings.t("problem.notObject").arg(file)
     if (code === "badValues") return strings.t("problem.badValues").arg(file).arg(keys.join(", "))
+    if (code === "misplaced") return strings.t("problem.misplaced").arg(file).arg(keys.join(", "))
     return strings.t("problem.unreadable").arg(file)
   }
 
@@ -207,6 +212,24 @@ Item {
   property var lastWant: null
   // Locus sent a gamma under 100 that it hasn't put back, for the teardown.
   property bool dimmedByUs: false
+  // The last level Locus applied for itself (not a preview, not an outside
+  // tint it gave back): what a stale outside hold is checked against.
+  property int ownTarget: 0
+  // The last send failed (no "ok"): the look after it shows the old value,
+  // which is no hand, so it's sent again.
+  property bool applyFailed: false
+  // The previous look found hyprsunset not answering: a profile's value now is
+  // hyprsunset's own start (0.4.0 applies the current profile before it opens
+  // its socket), not a hand.
+  property bool lastLookDown: false
+  // A shader run that failed, not retried until the wanted step changes.
+  property int shaderFailedStep: -2
+  // While hyprsunset is down: no socket file at all (a fresh login). A watch
+  // can't see a file appear, so each check asks whether it exists yet.
+  property bool sunsetSocketMissing: false
+  // The last temperature Locus set, from an earlier instance (a shell restart):
+  // $XDG_RUNTIME_DIR/locus-last. A plugin reload has Registry.lastApplied.
+  property var lastAppliedNote: null
   // A freshly started hyprsunset (6000K) seen while Locus wants the screen
   // neutral: Omarchy's toggle may have just started it to set its own value,
   // so Locus waits a moment before clearing it.
@@ -281,13 +304,13 @@ Item {
   // maximized window as fullscreen 1 and a real one with bit 2 set, so only bit
   // 2 counts, as in Omarchy's own bar.
   readonly property var frontWindow: ToplevelManager.activeToplevel
-  // For tests/service.test.sh only (no compositor offscreen): { app, fullscreen }
-  // stands in for the window in front. Always null in the shell.
+  // For tests/service.test.sh only (no Wayland toplevels offscreen): the app
+  // in front, as a class name. Always null in the shell. Fullscreen always
+  // comes from Hyprland (the test serves a stand-in Hyprland).
   property var frontForTests: null
-  readonly property string frontApp: frontForTests ? String(frontForTests.app || "")
+  readonly property string frontApp: frontForTests !== null ? String(frontForTests)
     : frontWindow ? String(frontWindow.appId || "") : ""
   readonly property bool frontFullscreen: {
-    if (frontForTests) return Model.realFullscreen(frontForTests.fullscreen)
     var window = Hyprland.activeToplevel
     var ipc = window ? window.lastIpcObject : null
     return !!ipc && Model.realFullscreen(ipc.fullscreen)
@@ -296,7 +319,7 @@ Item {
   readonly property string frontLabel: Model.displayName(frontApp)
   readonly property bool frontAppPausable: Model.cleanAppName(frontApp) !== null
   readonly property bool frontAppListed: frontAppPausable
-    && settings.pauseApps.some(function(app) { return app.toLowerCase() === frontApp.toLowerCase() })
+    && settings.pauseApps.some(function(app) { return Model.appMatches(app, frontApp) })
 
   // Counts as on through the first, barely tinted part of a ramp, and shows where
   // a fade is heading so the switch doesn't flicker.
@@ -350,9 +373,12 @@ Item {
   // Omarchy's own Night Light indicator reads hyprsunset only at start and
   // after its own toggle, so while Locus drives the screen it showed the
   // wrong state (and a click then did the opposite of what it showed). Tell
-  // it to look again once Locus's tint settles warm or neutral: two quick
-  // commands a night, none while nothing changes.
-  onNightOnChanged: nightLightRefresh.restart()
+  // it to look again once what it reads (under 6000K is on) has changed and
+  // settled: in a warm-up that's when the tint crosses 6000K, not when the
+  // plan turns on (then hyprsunset still reads 6500K). Two short commands a
+  // night, none while nothing changes.
+  readonly property bool omarchyReadsOn: actualTemp !== null && actualTemp < Model.FRESH_TEMP
+  onOmarchyReadsOnChanged: nightLightRefresh.restart()
   Timer {
     id: nightLightRefresh
     interval: 2500
@@ -509,15 +535,20 @@ Item {
     if (!settingsLoaded) return
     var clamped = Model.clampTemp(kelvin)
     fadeTimer.stop()
-    if (clamped === currentLevel() && !externalHold) {
+    if (clamped === currentLevel() && !externalHold && previewOutside === null) {
       previewing = false
       previewTimer.stop()
     } else {
-      if (!previewing && externalHold) previewOutside = actualTemp
+      // Over a tint set elsewhere: remember it to give back, and watch for
+      // another change during the preview (externalHold again then).
+      if (!previewing && externalHold) {
+        previewOutside = actualTemp
+        externalHold = false
+      }
       previewing = true
       previewTimer.restart()
     }
-    apply(clamped)
+    apply(clamped, "preview")
   }
 
   // The temperature showing now: the bedtime one once bedtime has come. In Movie
@@ -530,8 +561,8 @@ Item {
       endPreview()
       return
     }
-    externalHold = false
-    previewOutside = null
+    // Not a takeover: over a tint set elsewhere this is a preview that ends
+    // back at it, slider and presets alike (they used to clear it, Locus off too).
     preview(clamped)
   }
 
@@ -711,11 +742,16 @@ Item {
     previewTimer.stop()
     previewing = false
     lastLevel = currentLevel()
+    // Something else changed the screen during the preview: leave that.
+    if (externalHold) {
+      previewOutside = null
+      return
+    }
     // Started over a tint set elsewhere: put that back, and keep leaving it alone.
     if (previewOutside !== null) {
       var outside = previewOutside
       previewOutside = null
-      apply(outside)
+      apply(outside, "outside")
       externalHold = true
       return
     }
@@ -766,6 +802,8 @@ Item {
 
   function fadeStep() {
     var progress = (Date.now() - fadeStart) / Model.FADE_MS
+    // A clock that jumped back would stretch the fade by the jump: finish it.
+    if (progress < 0) progress = 1
     if (progress >= 1) fadeTimer.stop()
     // Near the end several 100 ms steps round to the same value: send it once.
     var kelvin = Model.mixKelvin(fadeFrom, fadeTarget, progress)
@@ -792,6 +830,9 @@ Item {
     // profile's), but still puts back its own dimming as it turns off.
     if (!inCharge() && !dimmedByUs) return
     var want = wantedGamma()
+    // Full brightness Locus never changed: nothing to send (it used to send
+    // 100 at every start, over another tool's dimming).
+    if (want === Model.FULL_GAMMA && gammaSent === null && !dimmedByUs) return
     if (want === gammaSent) return
     if (gammaBusy) {
       gammaQueued = true
@@ -935,8 +976,19 @@ Item {
     // While hyprsunset is down and not needed, the socket watch below wakes us.
     var idleDown = sunsetDown && currentLevel() === Model.OFF_TEMP && !previewing && !applyBusy
     if (!probeBusy && !applyBusy && !idleDown) startProbe()
+    else if (idleDown && sunsetSocketMissing) sunsetWatch.reload()
     syncShader()
     scheduleNext(now)
+  }
+
+  function isOwnReading(reading, level, want) {
+    if (reading === null) return true
+    if (Date.now() - Registry.clearedAt < 60000) return true
+    if (!want && reading >= Model.FRESH_TEMP) return true
+    if (Model.nearKelvin(reading, level, 8)) return true
+    var last = Registry.lastApplied !== null ? Registry.lastApplied : lastAppliedNote
+    if (last !== null && (Model.nearKelvin(reading, last, 8) || Model.betweenKelvin(reading, last, level))) return true
+    return want && Model.isProfileValue(reading, profiles.values)
   }
 
   // What to send, now that hyprsunset's reading is known.
@@ -947,21 +999,26 @@ Item {
     var want = wantOn()
     if (lastPlanOn === null) {
       // The first look after a start or a reload. What's on screen is Locus's
-      // own when it agrees with the plan on warm or not (a shell restart keeps
-      // the tint), or when this is its own cleanup from a reload; otherwise
-      // something else set it, and it's left alone like any outside change.
-      // (It used to be overwritten every time, Omarchy's 4000K included.)
+      // own when it's what Locus would show now (or a few mireds off: a fade's
+      // last step), what it last set before (Registry for a reload, the note
+      // for a shell restart; or between that and now, mid-fade), its own
+      // reload cleanup, neutral while it wants neutral, or at night a
+      // hyprsunset.conf profile's value (Locus overrides those while on).
+      // Anything else was set elsewhere and is left alone. (Judging by the
+      // 6000K line once took Locus's own early warm-up for "turned off
+      // elsewhere" and lost the night: R2-H2.)
       lastPlanOn = planOn
       lastWant = want
       lastLevel = level
-      var cleared = Date.now() - Registry.clearedAt < 60000
-      var shownWarm = actualTemp !== null && actualTemp < Model.FRESH_TEMP
-      if (actualTemp !== null && shownWarm !== want && !cleared) {
-        externalHold = true
-      } else if (inCharge()) {
-        // No fade the first time, or a restart at night would sweep up from nothing.
+      if (isOwnReading(actualTemp, level, want)) {
         externalHold = false
-        apply(level)
+        // No fade the first time, or a restart at night would sweep up from nothing.
+        if (inCharge()) apply(level)
+        // Off, Locus still takes its own leftover tint away (a preview a crash
+        // stranded, a switch-off fade cut short).
+        else if (actualTemp !== null && actualTemp < Model.FRESH_TEMP) apply(Model.OFF_TEMP)
+      } else {
+        externalHold = true
       }
     } else if (lastPlanOn !== planOn) {
       // The schedule's own change, or a hold's: it ends an outside hold.
@@ -1015,7 +1072,10 @@ Item {
     nextCheckAt = Date.now() + 1000
   }
 
-  function apply(kelvin) {
+  // `kind`: "preview" (a temperature shown for a while) or "outside" (giving
+  // back a tint set elsewhere); otherwise Locus's own level (ownTarget).
+  function apply(kelvin, kind) {
+    if (kind !== "preview" && kind !== "outside") ownTarget = kelvin
     applyTarget = kelvin
     applySettled = false
     applyAttempts = 0
@@ -1032,10 +1092,39 @@ Item {
     var target = Number(applyTarget)
     applyBusy = true
     sunsetRequest(["temperature", String(Model.hyprsunsetKelvin(target))], function(reply) {
+      root.applyFailed = reply !== "ok"
+      if (reply === "ok") root.noteApplied(target)
       if (target === Model.OFF_TEMP && reply === "ok") root.sunsetRequest(["identity"], root.applyDone)
       else root.applyDone()
     })
     syncShader()
+  }
+
+  // What Locus last set, for the first look after a reload (Registry, at
+  // once) or a shell restart ($XDG_RUNTIME_DIR/locus-last, written once the
+  // value has held for 2 s: at most one small tmpfs write per change).
+  function noteApplied(kelvin) {
+    Registry.lastApplied = kelvin
+    if (appliedFile.path !== "" && String(kelvin) !== String(lastAppliedNote)) appliedNote.restart()
+  }
+
+  Timer {
+    id: appliedNote
+    interval: 2000
+    onTriggered: {
+      root.lastAppliedNote = Registry.lastApplied
+      appliedFile.setText(String(Registry.lastApplied) + "\n")
+    }
+  }
+
+  FileView {
+    id: appliedFile
+    path: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/locus-last" : ""
+    printErrors: false
+    onLoaded: {
+      var kelvin = parseInt(String(text()).trim(), 10)
+      if (root.lastAppliedNote === null && kelvin >= 500 && kelvin <= 20000) root.lastAppliedNote = kelvin
+    }
   }
 
   // After a send: the next one if another came in meanwhile, else a look to
@@ -1066,7 +1155,7 @@ Item {
     var step = externalHold || !applyTarget ? 0 : Model.extraWarmStep(applyTarget)
     // Only when it changes: a config reload (which drops the shader) sets
     // shaderStep back to -1 (see the configreloaded event below).
-    if (step === shaderStep) return
+    if (step === shaderStep || step === shaderFailedStep) return
     shaderRunStep = step
     shaderProcess.command = [shaderScript, String(step)]
     shaderProcess.running = true
@@ -1093,6 +1182,7 @@ Item {
       gammaSent = Model.FULL_GAMMA
       dimmedByUs = false
       freshSeenAt = 0
+      lastLookDown = true
       if (currentLevel() !== Model.OFF_TEMP || previewing) {
         // Not running, and needed. Starting it only when needed keeps days free
         // of it. Every 10 s and a look a second while it starts; if it still
@@ -1122,7 +1212,11 @@ Item {
     // hyprsunset says 1000 for anything warmer, which the shader handles.
     if (reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget
     actualTemp = reported
-    if (reported === Model.FRESH_TEMP) {
+    var booted = lastLookDown
+    lastLookDown = false
+    // A just-started hyprsunset: 6000K, or the current profile's value when it
+    // had one to apply before opening its socket (R2-M1).
+    if (reported === Model.FRESH_TEMP || (booted && Model.isProfileValue(reported, profiles.values))) {
       // hyprsunset just restarted, or an identity profile in hyprsunset.conf
       // (Omarchy's 07:00 one) cleared it: either way, put the schedule back.
       // Both leave gamma at full brightness. Not while Locus is off: then
@@ -1163,8 +1257,9 @@ Item {
     var bothOff = reported >= Model.FRESH_TEMP && (applyTarget === 0 || applyTarget >= Model.FRESH_TEMP)
     if (!applySettled && reported === applyTarget) {
       applySettled = true
-    } else if (!applySettled && applyAttempts < 30 && profileMove) {
-      // A booting hyprsunset applied a profile over the send: send again.
+    } else if (!applySettled && applyAttempts < 30 && (profileMove || applyFailed)) {
+      // A booting hyprsunset applied a profile over the send, or the send
+      // itself failed (the reading is the old value, no hand): send again.
       applyAttempts++
       runApply()
       checkSoon()
@@ -1174,6 +1269,12 @@ Item {
       // (Re-sending up to 30 times fought any other writer.)
       applySettled = true
       externalHold = !bothOff
+    } else if (externalHold && (reported === ownTarget
+               || (reported >= Model.FRESH_TEMP && (ownTarget === 0 || ownTarget >= Model.FRESH_TEMP)))) {
+      // The change made elsewhere is gone (Omarchy's toggle pressed twice):
+      // the screen is back at Locus's own level. (Not "back at what Locus last
+      // sent": that's the outside tint itself after a preview gives it back.)
+      externalHold = false
     } else if (reported !== applyTarget && !fadeTimer.running) {
       if (profileMove && inCharge()) {
         // hyprsunset's own clock moved it, not a hand: put it back (or the
@@ -1372,6 +1473,10 @@ Item {
     var fromSettings = settingsHalfEmpty && settingsLoaded ? memory.settings : settingsRaw
     var fromState = stateHalfEmpty && settingsLoaded ? memory.state : stateRaw
     var result = Model.combineSettings(fromSettings, fromState)
+    if (result.misplaced.length > 0) {
+      settingsFileProblem = "misplaced"
+      settingsFileKeys = result.misplaced
+    }
     var changed = JSON.stringify(result.settings) !== JSON.stringify(settings)
     settings = result.settings
     var parts = halves()
@@ -1510,26 +1615,43 @@ Item {
       }
     }
     onConnectionStateChanged: if (connected) root.sunsetSocketReady()
+    // Never close the socket inside its own error signal: when hyprsunset
+    // closed a connection before answering (exiting mid-request), doing so
+    // segfaulted Quickshell 0.3.2, and with it the whole Omarchy shell. The
+    // reaction runs just after, for the request that failed.
     onError: function(error) {
-      if (!root.sunsetCurrent || root.sunsetCurrent.viaHyprctl) return
-      // Refused (0) or no socket (2): hyprsunset isn't running, and hyprctl
-      // would only say the same. Anything else: try hyprctl.
-      if (error === 0 || error === 2) {
-        root.sunsetDown = true
-        root.sunsetFinish("")
-      } else {
-        root.sunsetFallback()
-      }
+      var failed = root.sunsetCurrent
+      if (!failed || failed.viaHyprctl) return
+      Qt.callLater(function() { root.sunsetSocketFailed(failed, error) })
     }
   }
 
-  // hyprsunset (re)creates its socket when it starts: look again then.
+  // Refused (0) or no socket (2): hyprsunset isn't running, and hyprctl would
+  // only say the same. Anything else: try hyprctl.
+  function sunsetSocketFailed(failed, error) {
+    if (sunsetCurrent !== failed || failed.viaHyprctl) return
+    if (error === 0 || error === 2) {
+      sunsetDown = true
+      sunsetSocketMissing = error === 2
+      sunsetFinish("")
+    } else {
+      sunsetFallback()
+    }
+  }
+
+  // hyprsunset (re)creates its socket when it starts: look again then. A
+  // watch only sees a file that exists (a stale socket a killed hyprsunset
+  // left): with none at all (a fresh login), each check while down asks again
+  // whether it exists (`reload`, no connection, no warning). Opening a socket
+  // file fails with something other than "not found": it's there.
   FileView {
+    id: sunsetWatch
     path: root.sunsetSocketPath
     watchChanges: true
     printErrors: false
     onFileChanged: root.sunsetStarted()
     onLoaded: root.sunsetStarted()
+    onLoadFailed: function(error) { if (error !== FileViewError.FileNotFound) root.sunsetStarted() }
   }
 
   Process {
@@ -1559,8 +1681,15 @@ Item {
   Process {
     id: shaderProcess
     onExited: function(exitCode) {
-      // A run that failed is tried again at the next check.
-      root.shaderStep = exitCode === 0 ? root.shaderRunStep : -1
+      // A run that failed is tried again when the wanted step changes or a
+      // config reload comes, not on every check (a base shader the script
+      // can't wrap used to cost a run per look all night).
+      if (exitCode === 0) {
+        root.shaderStep = root.shaderRunStep
+        root.shaderFailedStep = -2
+      } else {
+        root.shaderFailedStep = root.shaderRunStep
+      }
       if (!root.shaderQueued) return
       root.shaderQueued = false
       root.syncShader()
@@ -1651,6 +1780,7 @@ Item {
   function hyprlandEvent(name) {
     if (name !== "configreloaded" || shaderStep <= 0) return
     shaderStep = -1
+    shaderFailedStep = -2
     syncShader()
   }
 

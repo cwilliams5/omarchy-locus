@@ -62,6 +62,7 @@
   "problem.notObject": "%1 isn't a JSON object",
   "problem.badValues": "%1 has values Locus can't use (%2)",
   "problem.unreadable": "%1 can't be read",
+  "problem.misplaced": "%1 has keys that belong in locus-state.json (%2)",
   "problem.notSaved": "%1. Changes to it aren't saved until it's fixed.",
   "problem.waits": "%1. Locus waits until it's fixed.",
   "problem.saveFailed": "%1 couldn't be saved (is it, or its folder, read-only?)",

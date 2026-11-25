@@ -54,11 +54,18 @@ Panel {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   Timer {
-    interval: 250
+    // Quickly at first (services can finish loading after the bar), then every
+    // 10 s: with no service at all (Locus disabled under the indicators
+    // route) it asked four times a second forever.
+    property int tries: 0
+    interval: tries < 40 ? 250 : 10000
     running: !root.serviceReady
     repeat: true
     triggeredOnStart: true
-    onTriggered: root.service = (root.bar && root.bar.shell && root.bar.shell.serviceFor("io.github.cwilliams5.locus")) || Registry.service
+    onTriggered: {
+      tries++
+      root.service = (root.bar && root.bar.shell && root.bar.shell.serviceFor("io.github.cwilliams5.locus")) || Registry.service
+    }
   }
 
   // Each monitor's bar has its own panel: the service counts the open ones,
@@ -66,6 +73,9 @@ Panel {
   property bool countedOpen: false
   onOpenedChanged: {
     editingLocation = false
+    // A slider change still waiting to be saved is saved now, before the
+    // close ends previews (it used to land after, with no panel open).
+    if (!opened && sliderSave.running) saveSlider()
     if (!serviceReady || opened === countedOpen) return
     countedOpen = opened
     service.panelOpened(opened)
@@ -83,7 +93,40 @@ Panel {
   Timer {
     id: sliderSave
     interval: 400
-    onTriggered: if (root.serviceReady && root.pendingTemp) root.service.setTemperature(root.pendingTemp)
+    onTriggered: root.saveSlider()
+  }
+
+  function saveSlider() {
+    sliderSave.stop()
+    if (serviceReady && pendingTemp) service.setTemperature(pendingTemp)
+    pendingTemp = 0
+  }
+
+  // The slider's wheel: whole notches, warmer up, saved once it stops; while
+  // the panel scrolls, the wheel scrolls it instead (as it does over the rows).
+  property real sliderWheelAccumulator: 0
+  function sliderWheel(deltaY) {
+    if (deltaY === 0) return
+    if (panelScrolls) {
+      scrollPanel(-deltaY)
+      return
+    }
+    var steps = Util.wheelSteps(sliderWheelAccumulator, deltaY)
+    sliderWheelAccumulator = steps.remainder
+    if (steps.steps === 0 || !serviceReady) return
+    var from = pendingTemp || temperature
+    var kelvin = Math.max(minTemp, Math.min(maxTemp, from - steps.steps * stepTemp))
+    pendingTemp = kelvin
+    service.preview(kelvin)
+    sliderSave.restart()
+  }
+
+  // The panel's Flickable, for the wheel over the slider and for Up and Down.
+  property Item panelFlickable: null
+  function scrollPanel(dy) {
+    var flick = panelFlickable
+    if (!flick || flick.contentHeight <= flick.height) return
+    flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + dy))
   }
 
   function clockText(milliseconds) {
@@ -165,6 +208,7 @@ Panel {
 
   BarIconButton {
     id: button
+    objectName: "barIcon"
     anchors.fill: parent
     visible: root.showIcon
     bar: root.bar
@@ -210,11 +254,17 @@ Panel {
 
     content: PanelKeyCatcher {
       id: keys
+      objectName: "keyCatcher"
       // The location field takes every key while it's open.
       blocked: root.editingLocation
       implicitHeight: panelColumn.implicitHeight
       anchors.fill: parent
-      onMoveRequested: function(dx, dy) { if (dx !== 0) root.adjust(dx) }
+      // Left and Right change the temperature; Up and Down scroll a panel too
+      // tall for the screen (they used to do nothing).
+      onMoveRequested: function(dx, dy) {
+        if (dx !== 0) root.adjust(dx)
+        else if (dy !== 0) root.scrollPanel(dy * Style.space(60))
+      }
       onActivateRequested: root.flipSwitch()
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
@@ -231,7 +281,10 @@ Panel {
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
         onInteractiveChanged: root.panelScrolls = interactive
-        Component.onCompleted: root.panelScrolls = interactive
+        Component.onCompleted: {
+          root.panelScrolls = interactive
+          root.panelFlickable = panelFlick
+        }
 
       Column {
         id: panelColumn
@@ -504,20 +557,38 @@ Panel {
             }
           }
 
-          PanelSlider {
-            id: slider
-            objectName: "temperatureSlider"
-            bar: root.bar
+          Item {
             width: parent.width
-            minimum: root.minTemp
-            maximum: root.maxTemp
-            step: root.stepTemp
-            integer: true
-            value: root.sliderValueFor(root.temperature)
-            onMoved: function(sliderValue) { if (root.serviceReady) root.service.preview(root.kelvinFor(sliderValue)) }
-            onReleased: function(sliderValue) {
-              root.pendingTemp = root.kelvinFor(sliderValue)
-              sliderSave.restart()
+            implicitHeight: slider.implicitHeight
+
+            PanelSlider {
+              id: slider
+              objectName: "temperatureSlider"
+              bar: root.bar
+              width: parent.width
+              minimum: root.minTemp
+              maximum: root.maxTemp
+              step: root.stepTemp
+              integer: true
+              value: root.sliderValueFor(root.temperature)
+              onMoved: function(sliderValue) { if (root.serviceReady) root.service.preview(root.kelvinFor(sliderValue)) }
+              onReleased: function(sliderValue) {
+                root.pendingTemp = root.kelvinFor(sliderValue)
+                sliderSave.restart()
+              }
+            }
+
+            // The wheel over the slider, taken before Omarchy's PanelSlider
+            // (which steps 100K per event, a touchpad's tiny ones and
+            // sideways swipes included, and swallows the panel's scrolling).
+            // Clicks and drags pass through to the slider.
+            MouseArea {
+              anchors.fill: slider
+              acceptedButtons: Qt.NoButton
+              onWheel: function(wheel) {
+                root.sliderWheel(wheel.angleDelta.y)
+                wheel.accepted = true
+              }
             }
           }
 
@@ -616,6 +687,7 @@ Panel {
           }
 
           SwitchRow {
+            objectName: "row.twilight"
             visible: root.mode === "sun" && root.serviceReady && root.service.ramp
             label: strings.t("twilight")
             checked: root.serviceReady && root.service.twilight

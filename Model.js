@@ -224,9 +224,18 @@ function combineSettings(settingsRaw, stateRaw) {
   var chosen = pickKeys(settingsRaw, SETTING_KEYS)
   var state = pickKeys(stateRaw, STATE_KEYS)
   var stray = pickKeys(settingsRaw, STATE_KEYS)
-  var migrate = Object.keys(stray).length > 0
-  for (var key in stray)
-    if (!Object.prototype.hasOwnProperty.call(state, key)) state[key] = stray[key]
+  var migrate = false
+  // A state key in the settings file the state file also has: typed into the
+  // wrong file by hand. Reported (Service.qml), never silently dropped.
+  var misplaced = []
+  for (var key in stray) {
+    if (Object.prototype.hasOwnProperty.call(state, key)) {
+      misplaced.push(key)
+    } else {
+      state[key] = stray[key]
+      migrate = true
+    }
+  }
   // Settings found in the state file while the settings file is empty: the
   // first run copies Sundown's single file into the state file (the private
   // one), so its coordinates never pass through the file people sync. Taken
@@ -249,7 +258,7 @@ function combineSettings(settingsRaw, stateRaw) {
   var merged = {}
   for (var s in state) merged[s] = state[s]
   for (var c in chosen) merged[c] = chosen[c]
-  return { settings: normalizeSettings(merged), migrate: migrate }
+  return { settings: normalizeSettings(merged), migrate: migrate && misplaced.length === 0, misplaced: misplaced }
 }
 
 function legacyValue(first, second, key) {
@@ -556,8 +565,8 @@ function resolveLocation(settings, weather, zone) {
   if (settings.latitude !== null && settings.longitude !== null)
     return { latitude: settings.latitude, longitude: settings.longitude, source: "custom", label: settings.placeName }
   if (settings.autoLocation && settings.detected)
-    return { latitude: settings.detected.latitude, longitude: settings.detected.longitude, source: "detected", label: settings.detected.name }
-  if (weather) return { latitude: weather.latitude, longitude: weather.longitude, source: "weather", label: weather.name }
+    return { latitude: settings.detected.latitude, longitude: settings.detected.longitude, source: "detected", label: displayName(settings.detected.name) }
+  if (weather) return { latitude: weather.latitude, longitude: weather.longitude, source: "weather", label: displayName(weather.name) }
   if (zone) return { latitude: zone.latitude, longitude: zone.longitude, source: "timezone", label: zone.zone }
   return null
 }
@@ -651,6 +660,7 @@ function sunTimes(nowMs, latitude, longitude) {
   if (sunset - sunrise >= DAY_MS - MINUTE_MS) {
     sunrise = midnight - longitude * 240000
     sunset = sunrise + DAY_MS
+    return { sunrise: sunrise, sunset: sunset, noNight: true }
   }
   return { sunrise: sunrise, sunset: sunset }
 }
@@ -712,8 +722,11 @@ function localAt(nowMs, dayOffset, minutes) {
 }
 
 // When Sun mode turns on, on the day of `sun`: sunsetOffset minutes before
-// sunset (after it, when negative), and never before that day's sunrise.
+// sunset (after it, when negative), and never before that day's sunrise. On a
+// day with no night (the midnight sun) never, Start or not: an offset before
+// the "sunset" at the day's end tinted full daylight for hours.
 function sunOn(settings, sun) {
+  if (sun.noNight) return sun.sunset
   return Math.max(sun.sunrise, sun.sunset - settings.sunsetOffset * MINUTE_MS)
 }
 
@@ -731,15 +744,31 @@ function scheduleAt(settings, location, nowMs) {
   var onMinutes = parseTime(settings.onTime)
   var offMinutes = parseTime(settings.offTime)
   if (onMinutes === offMinutes) return { on: false, next: nowMs + DAY_MS }
+  // By the edges' real times, not the clock's minute: in the repeated hour of
+  // an autumn clock change, an off time at 01:30 came round twice and turned
+  // the night back on in between (and ran both commands twice).
+  var lastOn = lastEdge(nowMs, onMinutes)
+  var lastOff = lastEdge(nowMs, offMinutes)
+  var on = lastOn > lastOff
+  return { on: on, next: nextEdge(nowMs, on ? offMinutes : onMinutes) }
+}
 
-  var now = new Date(nowMs)
-  var minute = now.getHours() * 60 + now.getMinutes()
-  var on = onMinutes < offMinutes
-    ? minute >= onMinutes && minute < offMinutes
-    : minute >= onMinutes || minute < offMinutes
-  var target = on ? offMinutes : onMinutes
-  var next = localAt(nowMs, target > minute ? 0 : 1, target)
-  return { on: on, next: next }
+// The latest time at or before nowMs when the clock read `minutes` (the first
+// occurrence on a day the clock goes back), and the earliest after it.
+function lastEdge(nowMs, minutes) {
+  for (var day = 0; day >= -2; day--) {
+    var at = localAt(nowMs, day, minutes)
+    if (at <= nowMs) return at
+  }
+  return localAt(nowMs, -2, minutes)
+}
+
+function nextEdge(nowMs, minutes) {
+  for (var day = 0; day <= 2; day++) {
+    var at = localAt(nowMs, day, minutes)
+    if (at > nowMs) return at
+  }
+  return localAt(nowMs, 2, minutes)
 }
 
 // When the schedule most recently turned on. Only meaningful while it says on.
@@ -750,10 +779,7 @@ function scheduleStart(settings, location, nowMs) {
     if (nowMs >= on) return on
     return sunOn(settings, sunTimes(nowMs - DAY_MS, location.latitude, location.longitude))
   }
-  var onMinutes = parseTime(settings.onTime)
-  var now = new Date(nowMs)
-  var minute = now.getHours() * 60 + now.getMinutes()
-  return localAt(nowMs, minute >= onMinutes ? 0 : -1, onMinutes)
+  return lastEdge(nowMs, parseTime(settings.onTime))
 }
 
 // Always mode has no schedule, and nor does Sun mode with nowhere to take the
@@ -773,6 +799,17 @@ function desiredState(settings, location, nowMs) {
   if (noSchedule(settings, location)) return { on: true, until: 0 }
   var schedule = scheduleAt(settings, location, nowMs)
   return { on: schedule.on, until: schedule.next }
+}
+
+// Whether two temperatures are within `mireds` of each other (the eye's
+// scale), and whether one lies between two others: how the first look after a
+// start tells Locus's own tint, mid-fade or a step behind, from another's.
+function nearKelvin(a, b, mireds) {
+  return Math.abs(1000000 / a - 1000000 / b) <= mireds
+}
+
+function betweenKelvin(k, a, b) {
+  return (k - a) * (k - b) <= 0
 }
 
 // When the plan's on/off next really changes (0: never by itself), looking
@@ -1423,6 +1460,9 @@ if (typeof module !== "undefined") {
     MOVIE_MINUTES: MOVIE_MINUTES,
     MAX_HOLD_MINUTES: MAX_HOLD_MINUTES,
     readHalf: readHalf,
+    nearKelvin: nearKelvin,
+    betweenKelvin: betweenKelvin,
+    appMatches: appMatches,
     realFullscreen: realFullscreen,
     invalidKeys: invalidKeys,
     planFlipAt: planFlipAt,

@@ -11,3 +11,7 @@ var service = null
 // Declared here: a .pragma library module refuses writes to anything it
 // doesn't declare.
 var clearedAt = 0
+
+// The last temperature a Locus instance set (null for none yet). Survives a
+// plugin reload, so the new instance recognizes its own tint at the first look.
+var lastApplied = null

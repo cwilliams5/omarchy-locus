@@ -65,6 +65,75 @@ test("only real fullscreen (Hyprland's bit 2) counts, never maximized (rule 4)",
   assert.strictEqual(Model.realFullscreen(undefined), false)
 })
 
+test("the midnight sun never tints, even with Start before sunset (R2-M2)", () => {
+  const { execFileSync } = require("child_process")
+  const code = `
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const place = { latitude: 69.65, longitude: 18.96 }
+    let warm = 0
+    for (const offset of [0, 60, 180]) {
+      const s = Model.normalizeSettings({ mode: "sun", sunsetOffset: offset })
+      for (let t = Date.UTC(2026, 5, 20); t < Date.UTC(2026, 5, 22); t += 300000)
+        if (Model.kelvinAt(s, place, t, false) !== Model.OFF_TEMP) warm++
+    }
+    console.log(warm)`
+  assert.strictEqual(execFileSync(process.execPath, ["-e", code], { env: Object.assign({}, process.env, { TZ: "Europe/Oslo" }), encoding: "utf8" }).trim(), "0")
+})
+
+test("custom hours through the autumn clock change: one off, one on (R2-L5)", () => {
+  // New York, 1 Nov 2026: 01:00 to 02:00 happens twice. An off time at 01:30
+  // came round twice and turned the night back on in between.
+  const { execFileSync } = require("child_process")
+  const code = `
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const s = Model.normalizeSettings({ mode: "custom", onTime: "21:00", offTime: "01:30", ramp: false })
+    let flips = [], last = null, commands = []
+    for (let t = Date.UTC(2026, 10, 1, 2); t < Date.UTC(2026, 10, 1, 12); t += 60000) {
+      const on = Model.scheduleAt(s, null, t).on
+      if (last !== null && on !== last) flips.push(new Date(t).toISOString().slice(11, 16) + (on ? " on" : " off"))
+      const command = Model.scheduleCommand(Object.assign({}, s, { onCommand: "on", offCommand: "off" }), last, on)
+      if (command) commands.push(command)
+      last = on
+    }
+    console.log(JSON.stringify({ flips, commands }))`
+  const out = JSON.parse(execFileSync(process.execPath, ["-e", code], { env: Object.assign({}, process.env, { TZ: "America/New_York" }), encoding: "utf8" }))
+  assert.deepStrictEqual(out, { flips: ["05:30 off"], commands: ["off"] })
+})
+
+test("timing rules, measured: a fade's and a dimming ease's end are due, and each costs one look a step", () => {
+  // Strict review round 2: one-line changes here (a fade's end not due, twice
+  // the looks, a tenfold "big jump") passed every test.
+  const s = settings({ mode: "custom", onTime: "20:00", offTime: "07:00", ramp: true, fadeIn: 60, temperature: 3000 })
+  const end = at(2026, 11, 5, 21, 0)
+  assert.strictEqual(Model.nextDueAt(s, place, end - 2000, []), end, "the warm-up's end is due, not the step after it")
+  const looks = (st, from, to) => {
+    let t = from, n = 0
+    while (t < to) {
+      const due = Model.nextDueAt(st, place, t, [])
+      t = Math.min(due === null ? t + Model.CHECK_MS : due, t + Model.CHECK_MS) + 250
+      n++
+    }
+    return n
+  }
+  assert.ok(looks(s, at(2026, 11, 5, 20, 0, 1), end) <= 66, "an hour's warm-up to 3000K is about 60 looks (one per 3-mired step)")
+  const d = settings({ mode: "custom", onTime: "20:00", offTime: "07:00", ramp: true, fadeIn: 60, dim: true, dimFrom: "23:30", dimPercent: 80 })
+  const dim = Model.dimAt(d, place, at(2026, 11, 5, 23, 40))
+  assert.strictEqual(dim.easeMs, 15 * 60000)
+  assert.strictEqual(Model.nextDueAt(d, place, dim.start + dim.easeMs - 2000, []), dim.start + dim.easeMs, "the dimming ease's end is due")
+  assert.ok(looks(d, dim.start + 1, dim.start + dim.easeMs) <= 24, "a 15-minute ease to 80% is about 20 looks")
+  // A jump of more than four steps (12 mireds) fades over two seconds; less goes straight on.
+  assert.strictEqual(Model.isBigJump(4000, 1e6 / 261.5), false)
+  assert.strictEqual(Model.isBigJump(4000, 1e6 / 263), true)
+  // A warm hold through the morning keeps the night's dimming: the clear-down doesn't ease it out.
+  const c = settings({ mode: "custom", onTime: "20:00", offTime: "07:00", ramp: true, fadeOut: 60, dim: true, dimFrom: "23:30", dimPercent: 80 })
+  const held = settings(Object.assign({}, c, { override: { on: true, until: at(2026, 11, 6, 8) } }))
+  assert.strictEqual(Model.gammaAt(c, place, at(2026, 11, 6, 6, 30), false), 90, "half way through the clear-down: half the dimming")
+  assert.strictEqual(Model.gammaAt(held, place, at(2026, 11, 6, 6, 30), false), 80, "under a warm hold: all of it")
+  // A pattern ending in * matches classes that start with the rest, not ones that merely contain it.
+  assert.strictEqual(Model.appMatches("steam_app_*", "steam_app_42"), true)
+  assert.strictEqual(Model.appMatches("steam_app_*", "xsteam_app_42"), false)
+})
+
 test("custom hours across midnight", () => {
   const s = settings({ mode: "custom", onTime: "21:00", offTime: "07:00" })
   assert.deepStrictEqual(Model.scheduleAt(s, place, at(2026, 11, 5, 20, 59)), { on: false, next: at(2026, 11, 5, 21) })
@@ -570,12 +639,18 @@ test("the old single file is split once, its state kept", () => {
   const fresh = Model.combineSettings(old, null)
   assert.strictEqual(fresh.migrate, true)
   assert.deepStrictEqual(fresh.settings, populated())
-  // If the state file already has a key, it wins over the old file's copy.
+  // A state key in the settings file that the state file also has was typed
+  // into the wrong file: reported (R2-L6), the state file's value used, and
+  // nothing rewritten (the old file's other keys still lend what's missing).
   const newer = { override: { on: true, until: at(2026, 11, 9, 7) } }
   const both = Model.combineSettings(old, newer)
-  assert.strictEqual(both.migrate, true)
+  assert.deepStrictEqual(both.misplaced, ["override"])
+  assert.strictEqual(both.migrate, false, "no rewrite while a key is misplaced")
   assert.deepStrictEqual(both.settings.override, newer.override)
   assert.strictEqual(both.settings.latitude, 47.6, "the rest comes from the old file")
+  const typed = Model.combineSettings({ temperature: 2000, enabled: false }, { enabled: true })
+  assert.deepStrictEqual([typed.misplaced, typed.migrate, typed.settings.enabled], [["enabled"], false, true])
+  assert.deepStrictEqual(Model.combineSettings(Model.splitSettings(populated()).settings, Model.splitSettings(populated()).state).misplaced, [])
 })
 
 test("each key is read only from its own file", () => {
