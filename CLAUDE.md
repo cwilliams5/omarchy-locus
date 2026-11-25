@@ -339,10 +339,13 @@ Quickshell 0.3.2.
   fresh hyprsunset reports the profile's value, not 6000K, whenever a
   temperature profile is current. A profile's value on the first answer
   after hyprsunset was down counts as its start (R2-M1).
-- **A FileView watch only sees a file that exists:** with no socket file at
-  all (a fresh login), nothing fires when hyprsunset creates one, so while
-  it's down each check asks again (`sunsetWatch.reload()`: opening a socket
-  file fails with something other than "not found"). R2-L15.
+- **The socket file's watch also sees it created when there was none:**
+  measured 2026-11-25 in the offscreen harness, with no file when the watch
+  started and with the file deleted under it. Round 2 (R2-L15) once saw it
+  miss with no file at all and added a fallback, kept since it costs nothing:
+  while hyprsunset is down, each check asks again (`sunsetWatch.reload()`:
+  opening a socket file fails with something other than "not found"). Its
+  mutant can't fail a test, because the watch fires first.
 - **An update needs a shell restart:** Quickshell 0.3.2 has no
   `Qt.clearComponentCache`, so a plugin reload keeps the old compiled QML
   (and the old `.pragma library` state). The README's Updating section says
@@ -455,7 +458,8 @@ Quickshell 0.3.2.
     stub panel never needs to scroll), the panel and indicator's service
     lookup backing off, a backward clock jump ending a switch fade, and
     Locus's own two-second switch fade overwriting a change made during it
-    (by design).
+    (by design), and the socket watch's fallback `reload()` while hyprsunset
+    is down (the watch itself fires first).
 - `omarchy plugin validate .` checks the manifest.
 - To try a branch live: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus fetch <working copy> <branch>`,
   check out `FETCH_HEAD`, `omarchy restart shell`. **The restart is not

@@ -769,17 +769,51 @@ reviewers'; Cody finds it backwards. Agreed instead:
 - [x] Built: `setTemperature` ends the outside hold when `locusOn`;
       `setEnabled` no longer leaves it (`switchTo`'s `leaveOutside` is gone).
       The command line's `set` and `preset` and the indicator's wheel go
-      through `setTemperature`, so they take over too. Found on the way: a
-      slider change to what the schedule already shows wasn't recorded as
-      Locus's own level (`ownTarget`), so a later outside hold that came back
-      to it never ended (R2-L4's rule); fixed, tested at night. Mutants
-      `switch-off-leaves-outside`, `slider-leaves-outside-when-on`,
-      `slider-clears-outside-when-off`, `preview-own-level-not-own` (the
-      first three replace the two whose meaning inverted).
+      through `setTemperature`, so they take over too. Tested at night too:
+      the slider's level stays, and a later outside hold back at it ends.
+      (A suspected gap, a slider change to what the schedule shows not
+      recorded as Locus's own level, turned out not to be one: the next look's
+      step applies it anyway. The change and its mutant were dropped.)
+      Mutants `switch-off-leaves-outside`, `slider-leaves-outside-when-on`,
+      `slider-clears-outside-when-off` replace the two whose meaning inverted.
 - [x] `R2-wakes-early` (Cody chose a test over accepting it, 2026-11-25): a
       service check that the next look after a due moment (a hold's end) is
       scheduled just after it, within a second, never before; the hold then
       ends on time.
+
+## Mutation re-run before round 3 (2026-11-25)
+
+Round 2's 14 survivors (their tests had been tightened, but the re-run was
+stopped before it finished) and the 4 new controls mutants, on `0b823f8`:
+11 of 18 killed. Every survivor was replayed alone in a scenario harness
+(`~/Work/locus-review/tools-author/scen.sh`: the service test's own setup,
+one mutant planted, a few lines of scenario):
+
+- [x] `profile-boot-is-a-hand` (R2-M1): the check passed only because the
+      profile grace set by the checks before it was still running. Cleared
+      first (`profileGraceUntil` 0); killed.
+- [x] `R2-profile-grace-zero`: `profileSwitchBetween` already looks back 61 s,
+      so a switch landing within a minute of a look never needs the grace.
+      The profile checks now use a switch time two minutes back; killed.
+- [x] `R2-teardown-ignores-shader-in-flight` (R2-L3): the stand-in was slow
+      in its read, so the script died with its Process before writing
+      anything. Now slow in its write (`hyprctl eval` still running, holding
+      the script's lock); killed.
+- [x] `first-look-neutral-off-is-a-hand` (R2-H2): with Locus off, R2-L4's
+      rule ends the wrong hold at the next look. It matters with Locus on in
+      the day: a crash leaving its own 6100K, then a restart with no note. New
+      check; killed.
+- [x] `R2-refresh-before-settle` (R2-L7): the check raced the 2.5 s refresh
+      delay against a fast fade. Now deterministic: no refresh after a reload
+      while the warm-up is still above 6000K, then exactly one, warm, once it
+      crosses; killed.
+- [x] `socket-missing-never-asked` (R2-L15): dropped as equivalent. The
+      socket file's watch sees the file created even when there was none
+      (measured at start and after a deletion), so the per-check `reload()`
+      is a fallback that never gets the chance. Kept (it costs nothing);
+      CLAUDE.md's platform fact corrected.
+- [x] `preview-own-level-not-own` (mine): dropped, the change reverted (see
+      Controls).
 
 ## Log
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the

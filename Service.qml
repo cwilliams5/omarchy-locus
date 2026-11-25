@@ -547,9 +547,7 @@ Item {
       previewing = true
       previewTimer.restart()
     }
-    // What the schedule shows anyway is Locus's own level (ownTarget), so an
-    // outside hold later ends when the screen comes back to it (R2-L4).
-    apply(clamped, previewing ? "preview" : "")
+    apply(clamped, "preview")
   }
 
   // The temperature showing now: the bedtime one once bedtime has come. In Movie
@@ -1644,11 +1642,12 @@ Item {
     }
   }
 
-  // hyprsunset (re)creates its socket when it starts: look again then. A
-  // watch only sees a file that exists (a stale socket a killed hyprsunset
-  // left): with none at all (a fresh login), each check while down asks again
-  // whether it exists (`reload`, no connection, no warning). Opening a socket
-  // file fails with something other than "not found": it's there.
+  // hyprsunset (re)creates its socket when it starts: look again then. The
+  // watch sees the file created even when there was none (measured
+  // 2026-11-25, at start and after a deletion); round 2 once saw it miss with
+  // no file at all, not reproduced since, so each check while down also asks
+  // again whether it exists (`reload`, no connection, no warning). Opening a
+  // socket file fails with something other than "not found": it's there.
   FileView {
     id: sunsetWatch
     path: root.sunsetSocketPath

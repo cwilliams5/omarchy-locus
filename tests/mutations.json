@@ -1399,14 +1399,6 @@
     "from": "round2"
   },
   {
-    "name": "socket-missing-never-asked",
-    "file": "Service.qml",
-    "find": "    else if (idleDown && sunsetSocketMissing) sunsetWatch.reload()",
-    "replace": "    else if (false) sunsetWatch.reload()",
-    "why": "no socket file: hyprsunset starting never seen (R2-L15)",
-    "from": "round2"
-  },
-  {
     "name": "listed-ignores-wildcards",
     "file": "Service.qml",
     "find": "settings.pauseApps.some(function(app) { return Model.appMatches(app, frontApp) })",
@@ -1421,13 +1413,5 @@
     "replace": "    if (false) saveSlider()",
     "why": "a slider save lands after the panel closed",
     "from": "round2"
-  },
-  {
-    "name": "preview-own-level-not-own",
-    "file": "Service.qml",
-    "find": "    apply(clamped, previewing ? \"preview\" : \"\")",
-    "replace": "    apply(clamped, \"preview\")",
-    "why": "a slider change to what the schedule shows isn't Locus's own level: an outside hold back at it never ends",
-    "from": "controls"
   }
 ]

@@ -99,8 +99,8 @@ if [ "\${1:-}" = hyprsunset ]; then
   exit 0
 fi
 case "\$*" in
-  "getoption decoration:screen_shader -j") [ -e "$state/slowshader" ] && sleep 1; printf '{"str":"%s","set":true}\n' "\$(cat "$state/shader" 2>/dev/null)" ;;
-  "eval hl.config({ decoration = { screen_shader = [["*) [ -e "$state/refuse" ] || { s=\${2#*\[\[}; printf '%s' "\${s%%\]\]*}" > "$state/shader"; } ;;
+  "getoption decoration:screen_shader -j") printf '{"str":"%s","set":true}\n' "\$(cat "$state/shader" 2>/dev/null)" ;;
+  "eval hl.config({ decoration = { screen_shader = [["*) [ -e "$state/sloweval" ] && sleep 1; [ -e "$state/refuse" ] || { s=\${2#*\[\[}; printf '%s' "\${s%%\]\]*}" > "$state/shader"; } ;;
 esac
 exit 0
 EOF
@@ -529,12 +529,14 @@ check "hyprsunset killed at night: Locus starts it again" "$(await 'grep -c "^uw
 check "...and puts the night and the dimming back (rule 11)" "$(await sun 2700 6),$(await gam 80 4)" "2700,80"
 
 # hyprsunset.conf's own switch: put back while Locus is on, only for a
-# profile's value, and only when a switch time has just passed (R1-L4).
-printf 'profile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm now)" > "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
-echo 4000 > "$state/sunset"; t poke lastLookAt "$(( $(date +%s%3N) - 120000 ))"; qs_look
+# profile's value, and only when a switch time has just passed (R1-L4). The
+# switch time is two minutes back, so the second look below is over a minute
+# after it and only the two-minute grace covers it.
+printf 'profile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm '-2 minutes')" > "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
+echo 4000 > "$state/sunset"; t poke lastLookAt "$(( $(date +%s%3N) - 200000 ))"; qs_look
 check "a hyprsunset.conf switch while Locus is on: put back" "$(await sun 2700 4),$(st .externalHold)" "2700,false"
 sleep 2.5; echo 4000 > "$state/sunset"; qs_look
-check "...and when hyprsunset's own switch lands after Locus's look (within the two-minute grace)" "$(await sun 2700 4),$(st .externalHold)" "2700,false"
+check "...and when hyprsunset's own switch lands over a minute after Locus's look (within the two-minute grace)" "$(await sun 2700 4),$(st .externalHold)" "2700,false"
 echo 4321 > "$state/sunset"; t poke lastLookAt "$(( $(date +%s%3N) - 18000000 ))"; qs_look; sleep 0.6
 check "...hours without a look: a value no profile gives is a hand, left alone (R1-L4)" "$(sun),$(st .externalHold)" "4321,true"
 ctl resume >/dev/null; await sun 2700 4 >/dev/null
@@ -543,6 +545,8 @@ ctl resume >/dev/null; await sun 2700 4 >/dev/null
 # 0.4.0 applies it before opening its socket, so it comes up at the profile's
 # 4000K, not 6000K (R2-M1).
 printf 'profile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm '-3 hours')" > "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
+# (No profile grace left over from the checks above: it would hide this.)
+t poke profileGraceUntil 0
 echo 4000 > "$state/boot"; stop_sunset; t poke lastStartAttempt 0; t poke applyFailed false; before=$(requests); qs_look
 check "hyprsunset starting at a current profile's 4000K: Locus's night, not a hand (R2-M1)" "$(await sun 2700 15),$(st .externalHold),$(since "$before" | grep -c '^temperature 2700$')" "2700,false,1"
 rm -f "$state/boot"
@@ -589,7 +593,9 @@ check "...added back (a reload): the night comes back, not taken for a hand (R1-
 check "...in one step, not a sweep up from neutral" "$(since "$before" | grep -c '^temperature [0-9]')" "1"
 t poke previewMilliseconds 3000
 ctl set 2700 >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
-touch "$state/slowshader"; ctl set 800 >/dev/null; sleep 0.3; t unload; sleep 4; rm -f "$state/slowshader"
+# (Slow in its write: a run killed with the service while hyprctl is still
+# writing would otherwise leave deep red on, R2-L3.)
+touch "$state/sloweval"; ctl set 800 >/dev/null; sleep 0.3; t unload; sleep 4; rm -f "$state/sloweval"
 check "removed while the deep-red script is still putting it on: it comes off too" "$(cat "$state/shader")" ""
 t load; t poke previewMilliseconds 3000; sleep 2
 ctl set 2700 >/dev/null; ctl dim off >/dev/null; await sun 2700 5 >/dev/null; await gam 100 5 >/dev/null
@@ -632,6 +638,11 @@ ctl resume >/dev/null; await sun 6500 4 >/dev/null; sleep 2.5
 # nothing holds the screen any more (R2-L4).
 echo 4000 > "$state/sunset"; qs_look; sleep 0.5; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 check "a change made elsewhere, then undone: no stale hold (R2-L4)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")'),$(st .resumeShown)" "false,false,false"
+# A crash left Locus's own barely warm 6100K in the day (a clear-down's last
+# step): a shell restart clears it, even with no note of the last value
+# (6000K and up while Locus wants neutral is its own).
+echo 6100 > "$state/sunset"; rm -f "$dir/run/locus-last"; restart_qs; qs_look; sleep 1; qs_look
+check "a crash left 6100K in the day: a shell restart clears it (R2-H2)" "$(await sun 6500 5),$(st .externalHold)" "6500,false"
 # The panel's slider over a tint set elsewhere. Locus on: Locus takes over
 # (Cody, 2026-11-25); in the day that's a preview, then Locus's own neutral.
 echo 4000 > "$state/sunset"; qs_look; sleep 0.5
@@ -668,8 +679,8 @@ ctl set 2700 >/dev/null; sleep 3.5
 echo 70 > "$state/gamma"; t unload; sleep 0.5; before=$(requests); t load; sleep 3; t poke previewMilliseconds 3000
 check "a reload over another tool's gamma 70: no gamma sent (R2-L10)" "$(since "$before" | grep -c '^gamma [0-9]'),$(gam)" "0,70"
 echo 100 > "$state/gamma"
-# No socket file at all (a fresh login): hyprsunset starting is still seen,
-# at the next check (the watch can't see a file that doesn't exist, R2-L15).
+# No socket file at all (a fresh login): hyprsunset starting is still seen
+# (R2-L15: the socket file's watch, or failing that the next check).
 t unload; stop_sunset; rm -f "$sock"; t load; sleep 2; t poke previewMilliseconds 3000; qs_look; sleep 0.5; asked=$(st .sunsetRequests)
 t realpanel 1 true; start_sunset 6500; sleep 7; t realpanel 1 false
 check "no socket file, then hyprsunset starts: seen within a check (R2-L15)" "$([ "$(st .sunsetRequests)" -gt "$asked" ] && echo seen || echo missed)" "seen"
@@ -727,11 +738,15 @@ rm -f "$dir/run/locus-last"; restart_qs; qs_look; sleep 1
 check "...a shell restart there (even with no note of the last value): Locus's own, not turned off elsewhere (R2-H2)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")')" "false,false"
 t unload; sleep 1.5
 check "...removed there: its barely warm tint comes off too (R2-L3)" "$(sun)" "6500"
-t load; t poke previewMilliseconds 3000; sleep 2
 # Omarchy's indicator is told to look once the tint crosses 6000K, not when
-# the plan turns on (hyprsunset still reads 6500K then, R2-L7).
+# the plan turns on or Locus starts (hyprsunset still reads above 6000K then,
+# R2-L7): after this reload, none while the warm-up is still neutral, then one
+# at a warm value once it crosses.
+refreshes_since() { grep '^omarchy-shell -q nightlight refresh' "$dir/calls.txt" | tail -n +$(( $1 + 1 )) | sed 's/.*@//' | awk '{ w += ($1 + 0 < 6000); n += ($1 + 0 >= 6000) } END { printf "%d warm, %d neutral", w, n }'; }
+refbefore=$(grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt"); t load; t poke previewMilliseconds 3000; sleep 4
+check "a reload early in a warm-up, still above 6000K: Omarchy's indicator isn't told (R2-L7)" "$(refreshes_since "$refbefore"),$([ "$(sun)" -ge 6000 ] && echo neutral || echo "$(sun)")" "0 warm, 0 neutral,neutral"
 refbefore=$(grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt"); ctl fade 2 30 >/dev/null
-check "a warm-up crosses 6000K: Omarchy's indicator is told then, at a warm value (R2-L7)" "$(await "grep '^omarchy-shell -q nightlight refresh' '$dir/calls.txt' | tail -n +$((refbefore + 1)) | tail -1 | sed 's/.*@//' | awk '{ print (\$1 + 0 < 6000) ? \"warm\" : \"neutral\" }'" warm 25)" "warm"
+check "...the warm-up crosses 6000K: told then, at a warm value (R2-L7)" "$(await "refreshes_since $refbefore" "1 warm, 0 neutral" 25)" "1 warm, 0 neutral"
 ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 4 >/dev/null; sleep 2.5
 # A preview a crash stranded: put away at the next start, as Locus's own (R2-H2).
 ctl preview 2000 >/dev/null; sleep 2.6; restart_qs; qs_look
