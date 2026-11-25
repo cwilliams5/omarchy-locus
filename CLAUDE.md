@@ -383,13 +383,13 @@ Quickshell 0.3.2.
 
 ## Working on it
 
-- Tests: `tests/run` before every commit (about 2.5 minutes, nothing on
+- Tests: `tests/run` before every commit (about 3.5 minutes, nothing on
   screen, nothing written outside temp folders):
   - `node tests/model.test.js`, in New York, Los Angeles and UTC (the
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 90 checks): the real `Service.qml` and
+  - `tests/service.test.sh` (118 checks, about 3 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),

@@ -22,8 +22,9 @@ in the same commit as the work.
 ## Where things stand (update this when you stop)
 
 - **2026-11-24: 2.0.1 in progress on branch `release-2.0.1`** (see "Release
-  2.0.1" at the end). Built and tested offscreen; live test next, then
-  release notes and the merge (Cody approves).
+  2.0.1" and "Strict review, round 1" at the end). Round 1's findings are
+  fixed and tested; next: the mutation check clean, strict review round 2,
+  a live re-check, then release notes and the merge (Cody approves).
 - **2026-11-22: released and listed on the marketplace** (#15493,
   approved-and-verified at 25ff262). Every phase is done (B8 and phase C
   skipped by Cody's decision); v2.0.0 is public; fixes since the tag are
@@ -515,85 +516,125 @@ fit reviewer 26 of 53 (service and panel side 2 of 27); the shipped list
 (17) re-plants only 2.0.1's own fixes.
 
 High:
-- [ ] R1-H1. The Sun schedule is a day off where the clock is far from solar
+- [x] R1-H1. The Sun schedule is a day off where the clock is far from solar
       time: `sunTimes` read the local date as a UTC date. Samoa, Tonga,
       Kiritimati, Tokelau, the Chathams on all year; Tokyo's coordinates on a
       Los Angeles clock most of it; tints in the polar midnight sun. Fix:
       count in the place's solar days. (Verified: node, a year every 5 min.)
+      Fixed: solar days (`Model.solarDate`), no night in the midnight sun; `tests/zones-check.js` checks on/off and the next change on nine clocks against an independent formula.
 
 Medium:
-- [ ] R1-M1. The `hyprctl` fallback has no deadline: one hung request wedges
+- [x] R1-M1. The `hyprctl` fallback has no deadline: one hung request wedges
       every later look and send for good.
-- [ ] R1-M2. A shell start or plugin reload overwrites what's on screen
+      Fixed: `timeout 3` + watchdog + late answers dropped; service test "after a hung request".
+- [x] R1-M2. A shell start or plugin reload overwrites what's on screen
       (Omarchy's 4000K, even with Locus off): the first look clears
       `externalHold`.
-- [ ] R1-M3. A paused app coming and going ends an outside hold and re-tints.
-- [ ] R1-M4. Wrong-type values in a valid file are silently defaulted and
+      Fixed: the first look keeps an outside tint unless it agrees with the plan or is a reload's cleanup; tested off (4000K) and on ("turned off elsewhere").
+- [x] R1-M3. A paused app coming and going ends an outside hold and re-tints.
+      Fixed: only `plan.on` flips end an outside hold (`lastWant` for pausing); tested.
+- [x] R1-M4. Wrong-type values in a valid file are silently defaulted and
       then saved over (`"enabled": "false"` turns Locus on); a test asserted
       it as intended.
-- [ ] R1-M5. A preview at night never ends (`preview 2000` stays); a slider
+      Fixed: `Model.invalidKeys` -> problem `badValues` naming the keys; node and service tests.
+- [x] R1-M5. A preview at night never ends (`preview 2000` stays); a slider
       change refused by a settings problem stays on screen while status says
       the saved value; a refused switch leaves a preview showing.
-- [ ] R1-M6. Scrolling the panel changes settings: row wheel handlers step
+      Fixed: a preview ends unless it shows what the schedule shows; a refused change ends its preview; tested at night and refused.
+- [x] R1-M6. Scrolling the panel changes settings: row wheel handlers step
       once per touchpad event (sideways = minus), swallow the panel's own
       scrolling, and write locus.json each step; the slider saves on every
       wheel event.
-- [ ] R1-M7. Locus off still overrides hyprsunset: a `hyprsunset.conf`
+      Fixed: rows take the wheel only while the panel doesn't scroll, whole notches, up/down only; slider saves after 400 ms; tested through `wheel()` and slider releases.
+- [x] R1-M7. Locus off still overrides hyprsunset: a `hyprsunset.conf`
       profile and a freshly started hyprsunset are "put back" to neutral.
+      Fixed: `Service.inCharge`; off, no profile put-back, no fresh clear, no gamma; tested.
 
 Low:
-- [ ] R1-L1. hyprsunset that can't start (or answers oddly): a look a second
+- [x] R1-L1. hyprsunset that can't start (or answers oddly): a look a second
       and a launch every 10 s, all night (rule 2).
-- [ ] R1-L2. The settle loop re-sends over any outside reading; with a
+      Fixed: after 30 tries, the usual pace and a launch every 5 minutes; tested.
+- [x] R1-L2. The settle loop re-sends over any outside reading; with a
       fresh hyprsunset (6000K) Locus can race Omarchy's toggle starting it.
-- [ ] R1-L3. A preview's end clears an outside tint instead of restoring it.
-- [ ] R1-L4. After hours without a look, any reading counts as
+      Fixed: re-send only for a profile value; a fresh hyprsunset waits 1.5 s while Locus wants neutral; tested with an emulated Omarchy toggle start.
+- [x] R1-L3. A preview's end clears an outside tint instead of restoring it.
+      Fixed: `previewOutside`; tested.
+- [x] R1-L4. After hours without a look, any reading counts as
       `hyprsunset.conf`'s own switch and is overwritten.
-- [ ] R1-L5. Teardown keys off cached values (gamma unknown, a shader run in
+      Fixed: a profile switch counts only for a profile's value; tested.
+- [x] R1-L5. Teardown keys off cached values (gamma unknown, a shader run in
       flight).
-- [ ] R1-L6. "Set elsewhere ... until X" names the plan's next change, not
+      Fixed: `dimmedByUs`, a shader run in flight; teardown tested (and a missing `Registry.clearedAt` declaration found by it).
+- [x] R1-L6. "Set elsewhere ... until X" names the plan's next change, not
       the next real on/off flip (wrong under holds).
-- [ ] R1-L7. Sundown's one-time import isn't one-time: deleting both files
+      Fixed: `Model.planFlipAt`, `elsewhereUntil`; tested under Off till morning.
+- [x] R1-L7. Sundown's one-time import isn't one-time: deleting both files
       brings its old coordinates and hold back.
-- [ ] R1-L8. A settings file Locus can't read (permissions) leaves it
+      Fixed: `importAllowed`; tested.
+- [x] R1-L8. A settings file Locus can't read (permissions) leaves it
       waiting with no panel line or notification.
-- [ ] R1-L9. The start-up shader clear can be skipped (Locus off, hyprsunset
+      Fixed: problem `unreadable`; tested with a folder in the file's place (Locus's own chmod repairs a mode-000 file it owns).
+- [x] R1-L9. The start-up shader clear can be skipped (Locus off, hyprsunset
       down), and when it runs it creates `$XDG_RUNTIME_DIR/locus` for
       everyone, unlike the README's "What it changes".
-- [ ] R1-L10. Switching Locus off clears an outside tint; removing it leaves
+      Fixed: the start-up clear runs once nothing is applied, and `warm-shader.sh` exits creating nothing when the shader isn't Locus's; tested both ways. Also: deep red now comes off as an outside hold starts (found by the new test).
+- [x] R1-L10. Switching Locus off clears an outside tint; removing it leaves
       it. One rule for both.
-- [ ] R1-L11. The settings-problem line and notification aren't translated.
-- [ ] R1-L12. The hidden icon keeps 1 px, so Omarchy's numbered panel keys
+      Fixed: switching off leaves an outside tint (End hold clears it); tested.
+- [x] R1-L11. The settings-problem line and notification aren't translated.
+      Fixed: `problem.*` strings in i18n/en.json, built through Translations.
+- [x] R1-L12. The hidden icon keeps 1 px, so Omarchy's numbered panel keys
       count an invisible slot (a trade-off: state it in the README).
-- [ ] R1-L13. The drag-off warning is only in the optional indicators section.
-- [ ] R1-L14. Omarchy's own Night Light indicator is stale while Locus
+      Kept (Tab reaches the panel); stated in the README's indicators route.
+- [x] R1-L13. The drag-off warning is only in the optional indicators section.
+      Fixed: a paragraph under Install.
+- [x] R1-L14. Omarchy's own Night Light indicator is stale while Locus
       drives the screen (it refreshes only on its own actions).
-- [ ] R1-L15. Overclaims: "pausing adds no checking of its own", looks a day,
+      Fixed: `omarchy-shell -q nightlight refresh` as the tint settles; tested (once per edge).
+- [x] R1-L15. Overclaims: "pausing adds no checking of its own", looks a day,
       uninstall leftovers (gamma, shader).
-- [ ] R1-L16. `tests/run` writes a predictable `/tmp` file.
-- [ ] R1-L17. Personal machine details and `~/Work` paths in public docs.
-- [ ] R1-L18. `panelOpen` is one flag for every monitor's panel.
-- [ ] R1-L19. A plugin reload's teardown (detached) can land after the new
+      Fixed in the README (pausing, looks, uninstall leftovers).
+- [x] R1-L16. `tests/run` writes a predictable `/tmp` file.
+      Fixed: mktemp.
+- [x] R1-L17. Personal machine details and `~/Work` paths in public docs.
+      Fixed: CLAUDE.md and this plan.
+- [x] R1-L18. `panelOpen` is one flag for every monitor's panel.
+      Fixed: `openPanels`; tested with two panels.
+- [x] R1-L19. A plugin reload's teardown (detached) can land after the new
       instance's first send.
-- [ ] R1-L20. Nits: `lastStartAttempt` and a backwards clock jump;
+      Fixed: the first look waits 1.5 s after a reload's cleanup and counts a neutral screen within a minute of it as its own; tested with a slow cleanup.
+- [x] R1-L20. Nits: `lastStartAttempt` and a backwards clock jump;
       `warm-shader.sh` passes a path to grep/sed without `--`; an outside
       change during Locus's own 2 s switch fade is overwritten.
-- [ ] R1-L21. The socket-watch platform fact ("sees it start within about
+      Fixed the first two; the third is documented as rule 1's one exception.
+- [x] R1-L21. The socket-watch platform fact ("sees it start within about
       2 s") vs the 2.0.1 live note: reconcile (both reviewers' harnesses say
       the watch fires at once).
+      Reconciled in CLAUDE.md (the watch acts only once a look found it down); a log line marks it; re-check live.
 
 Tests (false confidence):
-- [ ] R1-T1. The service test never runs the socket transport, runs with
+- [x] R1-T1. The service test never runs the socket transport, runs with
       Locus off almost throughout, and its "nothing else ran" allows any
       hyprctl. Untested: rule 1 mid-fade, rule 2 in the service, rules 4, 6,
       7, 11, teardown, pausing, night, fades, hold expiry, profile switches,
       commands, the IP-lookup guard, curl's `@file` guard, the panel's wheel
       rows and close.
-- [ ] R1-T2. The node runner stops at the first failure; fixtures assume New
+      Fixed: the service test runs the socket path against `tests/fake-hyprsunset.py` (118 checks).
+- [x] R1-T2. The node runner stops at the first failure; fixtures assume New
       York local time; a regex stands in for the text-field behaviour test;
       `hyprsunsetProfiles`' comment stripping is untested.
-- [ ] R1-T3. The mutation list re-plants only 2.0.1's fixes: add both
+      Fixed: the runner keeps going; zone checks in child processes; the text-field test checks the exact condition; comment stripping tested.
+- [x] R1-T3. The mutation list re-plants only 2.0.1's fixes: add both
       reviewers' engine mutants.
+      Run after the fixes: 92 of 119 killed; the survivors led to new tests
+      (and two fixes, see R1-L8, R1-L9), then 24 of 27 killed. Two dropped
+      as equivalent: `rule7-hold-rewrites-tracked-file` (FileView skips a
+      setText whose text is unchanged, so an unchanged half is never
+      written either way) and `time-rows-sideways-is-down`
+      (`Util.wheelSteps` turns a zero delta into zero steps). The third,
+      `fade-resends-same`, was killed by a deterministic test (a fade
+      between close values).
+      Fixed: `tests/mutations.json` has both reviewers' mutants (`from`).
 
 Claims to correct: README "always looks before it sends... never
 overwrites", "Omarchy's Night Light... a hold until its next scheduled

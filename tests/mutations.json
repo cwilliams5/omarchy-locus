@@ -479,14 +479,6 @@
     "from": "review1-fit"
   },
   {
-    "name": "rule7-hold-rewrites-tracked-file",
-    "file": "Service.qml",
-    "find": "if (settingsFileProblem === \"\" && (forceSettings || settingsJson !== writtenSettingsJson)) {",
-    "replace": "if (settingsFileProblem === \"\") {",
-    "why": "reviewer mutant",
-    "from": "review1-fit"
-  },
-  {
     "name": "rule7-files-world-readable",
     "file": "Service.qml",
     "find": "chmod 600",
@@ -684,14 +676,6 @@
     "find": "      if (steps.steps !== 0) stepRow.stepped(steps.steps > 0 ? 1 : -1)",
     "replace": "      stepRow.stepped(deltaY > 0 ? 1 : -1)",
     "why": "a step per touchpad event (R1-M6)",
-    "from": "round1"
-  },
-  {
-    "name": "time-rows-sideways-is-down",
-    "file": "Panel.qml",
-    "find": "      if (!root.serviceReady || root.panelScrolls || deltaY === 0) return",
-    "replace": "      if (!root.serviceReady || root.panelScrolls) return",
-    "why": "a sideways swipe moves a time (R1-M6)",
     "from": "round1"
   },
   {

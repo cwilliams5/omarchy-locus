@@ -312,7 +312,8 @@ refreshes() { grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt" 2>
 ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; ctl schedule custom >/dev/null; sleep 3; before=$(refreshes); sent=$(requests); ctl on >/dev/null
 check "Locus on at night: warm at the saved temperature" "$(await sun 2700 5)" "2700"
 sleep 2.5; t poke previewMilliseconds 3000
-check "...its two-second fade sends the last value once" "$(since "$sent" | grep -c '^temperature 2700$')" "1"
+echo 2710 > "$state/sunset"; qs_look; sleep 0.5; sent=$(requests); ctl resume >/dev/null; sleep 2.6
+check "a two-second fade between close values sends each value once, not every 100 ms" "$(( $(since "$sent" | grep -c -E '^temperature 27[01]0$') <= 2 ))" "1"
 check "Omarchy's Night Light indicator is told to look again, once (R1-L14)" "$(( $(await "echo \$(( \$(refreshes) - $before ))" 1 5) ))" "1"
 check "the next look is never more than a minute away (rule 2)" "$(st '.nextCheckSeconds <= 60')" "true"
 before=$(requests); qs_look; qs_look; qs_look; sleep 0.5
