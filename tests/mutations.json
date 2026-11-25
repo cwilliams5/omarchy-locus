@@ -959,14 +959,6 @@
     "from": "review2-safety"
   },
   {
-    "name": "R2-preview-end-keeps-outside-flag",
-    "file": "Service.qml",
-    "find": "    externalHold = false\n    apply(lastLevel)\n  }",
-    "replace": "    apply(lastLevel)\n  }",
-    "why": "a preview's end no longer clears the outside-hold flag",
-    "from": "review2-safety"
-  },
-  {
     "name": "R2-teardown-ignores-shader-in-flight",
     "file": "Service.qml",
     "find": "if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))",

@@ -11,6 +11,11 @@ set -u
 step=${1:-0}
 [[ $step =~ ^([0-9]|10)$ ]] || { echo "STEP must be 0 to 10" >&2; exit 2; }
 
+# One run at a time (a lock on this script itself, so nothing is created):
+# Locus's teardown takes the shader off while a run that puts it on may still
+# be going, and must find that run's shader to take it off.
+exec 9<"$0" && flock 9 || exit 1
+
 # Only the session's own runtime folder: never a shared one like /tmp, where
 # someone else could leave a "base" file for us to read.
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || { echo "XDG_RUNTIME_DIR isn't set" >&2; exit 1; }

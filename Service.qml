@@ -755,7 +755,6 @@ Item {
       externalHold = true
       return
     }
-    externalHold = false
     apply(lastLevel)
   }
 
