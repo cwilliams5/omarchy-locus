@@ -31,8 +31,11 @@ in the same commit as the work.
   Each round's new mutants were run; the full set hasn't been run in one go
   on the final code (about 9 hours). Next, with Cody: decide on a round 7,
   the live test (it restarts the shell), release notes he approves, the
-  merge, the Plugin verification request. His installed copy is still main
-  `25ff262`, which has R2-H1 (the shell crash).
+  merge, the Plugin verification request. **Update 2026-11-26:** round 7
+  done (no high or medium; safety's lows fixed, fit's lows open, above); the
+  live test passed and Cody's installed copy is on 2.0.1 `c65e522`. Next:
+  round 7 fit's lows, then Cody decides on a round 8 or the full mutation
+  run, then the release.
 - **2026-11-22: released and listed on the marketplace** (#15493,
   approved-and-verified at 25ff262). Every phase is done (B8 and phase C
   skipped by Cody's decision); v2.0.0 is public; fixes since the tag are
@@ -1239,8 +1242,42 @@ hangs, settings abuse, stale runtime files and slow cleanups all held):
 - [ ] Nit, not changed: an outside tint that comes back to exactly Locus's
       level counts as Locus's own, so removal then takes it off (Omarchy's
       toggle did set it; defensible).
+- [x] Round 7's mutants (6 new, 2 re-aimed): 8 of 8 killed.
+
+Fit (no critical, high or medium; its own mutants 12 of 20 meaningful killed).
+Cody: judge, don't develop yet. All open:
+- [ ] R7-FF1 (low, cost): below 1000K every fade step re-sends `temperature
+      1000` (hyprsunset re-commits its matrix on every monitor each time);
+      skip the send when the hyprsunset value is unchanged and only the
+      shader step moves.
+- [ ] R7-FF2 (low, by reading): `omarchy plugin remove` deletes the plugin
+      folder right after disabling it, and the teardown takes the deep red
+      off with `warm-shader.sh` from that folder: the deep red may stay.
+- [ ] R7-FF3 (low): nothing tells Heliotrope (Sundown) users to remove it;
+      both would drive one hyprsunset (a README line).
+- [ ] R7-FF4 (low): the time zone's fallback location is read once per
+      shell start.
+- [ ] R7-FF5 (low, claims): looks a day (about 1,600 default, 2,200 with
+      twilight, 3,500 in deep red; the README's bullet and table disagree);
+      the process count leaves out the evening hyprsunset start and shader
+      runs; a file change reloads every plugin, not "that plugin"; the
+      "not covered" list leaves out the panel's buttons.
+- [ ] Tests: the panel's switch, hold buttons and presets are never pressed;
+      a short night with overlapping fades; identity during the early
+      warm-up; dimming that starts after the tint settled; two Model.js
+      gaps. `start_sunset` waits for the socket file, which `stop_sunset`
+      leaves behind: the "hyprsunset killed at night" check is flaky (it
+      falsely killed two mutants); wait for a connection instead.
+- [ ] For 2.1 (design, Cody decides): a delayed teardown that a new
+      instance can cancel would remove most of the reload-cleanup knot (eight
+      past findings) and the tint blink at every plugin install.
 
 ## Log
+- 2026-11-25/26: overnight, strict review rounds 3 to 6; then round 7 on
+  Cody's go, and the live test (passed, 2.0.1 stays installed at `c65e522`).
+  At the handoff (`4605049`): about 150 node tests, 280-odd service checks,
+  268 mutants; each round's mutants run, the full set not yet in one go;
+  round 7 fit's lows open; nothing pushed.
 - 2026-11-24/25: 2.0.1 grew through two strict-review rounds (above). At the
   handoff (`ba52be5`): 144 node tests, 171 service checks green; 179 mutants,
   round 2's re-run of 14 survivors stopped by Cody before it finished; the
