@@ -100,8 +100,8 @@ if [ "\${1:-}" = hyprsunset ]; then
   exit 0
 fi
 case "\$*" in
-  "getoption decoration:screen_shader -j") [ -e "$state/failget" ] && exit 1; printf '{"str":"%s","set":true}\n' "\$(cat "$state/shader" 2>/dev/null)" ;;
-  "eval hl.config({ decoration = { screen_shader = [["*) [ -e "$state/sloweval" ] && sleep 1; [ -e "$state/refuse" ] || { s=\${2#*\[\[}; printf '%s' "\${s%%\]\]*}" > "$state/shader"; } ;;
+  "getoption decoration:screen_shader -j") [ -e "$state/failget" ] && exit 1; [ -e "$state/shader" ] || { echo '{"str":"[[EMPTY]]","set":false}'; exit 0; }; printf '{"str":"%s","set":true}\n' "\$(cat "$state/shader" 2>/dev/null)" ;;
+  "eval hl.config({ decoration = { screen_shader = [["*) [ -e "$state/sloweval" ] && sleep 1; [ -e "$state/refuse" ] || { s=\${2#*\[\[}; printf '%s' "\${s%%\]\]*}" > "$state/shader"; }; [ -e "$state/reloadafter" ] && { rm -f "$state/reloadafter"; : > "$state/shader"; echo "configreloaded>>" >> "$state/events"; } ;;
 esac
 exit 0
 EOF
@@ -264,6 +264,8 @@ ShellRoot {
     // The panel's Enter and a typed letter, as its key catcher reports them.
     function keyEnter(): string { find(panelLoader.item, "keyCatcher").activateRequested(); return "ok" }
     function keyText(text: string): string { find(panelLoader.item, "keyCatcher").textKey(text, 0); return "ok" }
+    // Two saves in one go: the second reads the file while the first lands.
+    function saveTwice(): string { svc.setTwilight(!svc.twilight); svc.setTwilight(!svc.twilight); return "ok" }
     // A left-click on the indicator's icon.
     function indicatorLeftClick(): string { indicatorLoader.item.pressed(Qt.LeftButton); return "ok" }
     // The IP lookup's answer, as curl would give it (qs ipc splits on commas,
@@ -271,6 +273,7 @@ ShellRoot {
     function detected(latitude: string, longitude: string): string { svc.handleDetected(JSON.stringify({ latitude: Number(latitude), longitude: Number(longitude) })); return "ok" }
     // The bar widget's own settings (Omarchy hands them over from shell.json).
     function widgetSettings(json: string): string { panelLoader.item.settings = JSON.parse(json); return "ok" }
+    function barVertical(on: bool): string { fakeBar.vertical = on; return "ok" }
     function iconSize(): string { var p = panelLoader.item; return p.implicitWidth + "x" + p.implicitHeight + (find(p, "barIcon").visible ? " shown" : " hidden") }
     // A right-click on the indicator's icon.
     function indicatorRightClick(): string { indicatorLoader.item.pressed(Qt.RightButton); return "ok" }
@@ -1034,6 +1037,11 @@ printf '%s' "$dir/odd]]dir/base.frag" > "$state/shader"
 XDG_RUNTIME_DIR="$dir/run3" bash "$dir/repo/warm-shader.sh" 5 >/dev/null 2>&1
 XDG_RUNTIME_DIR="$dir/run3" bash "$dir/repo/warm-shader.sh" 0 >/dev/null 2>&1; rc=$?
 check "the shader script won't put back a base shader whose path could end its Lua string" "$rc,$(grep -c 'odd\]\]dir' "$dir/calls.txt")" "1,0"
+mkdir -p "$dir/run4"; printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/base.frag]"
+printf '%s' "$dir/base.frag]" > "$state/shader"
+XDG_RUNTIME_DIR="$dir/run4" bash "$dir/repo/warm-shader.sh" 5 >/dev/null 2>&1
+XDG_RUNTIME_DIR="$dir/run4" bash "$dir/repo/warm-shader.sh" 0 >/dev/null 2>&1; rc=$?
+check "...nor one whose path ends in ] (it ends the string too)" "$rc,$(grep -c 'base\.frag\]\]\]' "$dir/calls.txt")" "1,0"
 : > "$state/shader"
 # Strict review round 4.
 hung_cleanup() { rm -f "$state/hang" "$state/nostart"; for pid in $(cat "$state/hung.pids" 2>/dev/null); do kill "$pid" 2>/dev/null; done; : > "$state/hung.pids"; }
@@ -1306,7 +1314,9 @@ check "an answered look resets the timed-out count" "$(valof timedOutLooks)" "0"
 echo 4000 > "$state/sunset"; qs_look; sleep 0.6
 ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4500 > "$state/sunset"; t unload; sleep 1.5
 check "removed during a preview, a newer tint set unseen: the teardown leaves it (it looks first)" "$(sun)" "4500"
-t load; t poke previewMilliseconds 3000; sleep 2; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
+check "...and the reloaded Locus leaves it too: the note's preview flag isn't trusted after a reload" "$(sun),$(st .externalHold)" "4500,true"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 # Strict review round 7, fit (and earlier fit items it confirmed).
 tq() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest "$@" 2>/dev/null; }
 clk() { tq click "$1"; }
@@ -1336,6 +1346,11 @@ clk row.ramp/switch >/dev/null; sleep 0.3
 f=$(ctl status | jq -r .fadeIn)
 check "the warm-up's + button: 5 minutes longer" "$(clk row.fadeIn/up),$(await 'ctl status | jq -r .fadeIn' $((f + 5)) 3)" "ok,$((f + 5))"
 clk row.fadeIn/down >/dev/null; sleep 0.3
+sleep 0.6; f=$(ctl status | jq -r .fadeIn)
+for _ in 1 2 3 4; do t wheel row.fadeIn 120; done; unsaved=$(sfile .fadeIn)
+check "four quick notches on a row: shown at once, not saved yet (R8 fit F3)" "$(ctl status | jq -r .fadeIn),$unsaved" "$((f + 20)),$f"
+check "...saved once they stop" "$(await 'sfile .fadeIn' $((f + 20)) 3)" "$((f + 20))"
+ctl fade "$f" "$(ctl status | jq -r .fadeOut)" >/dev/null; sleep 0.3
 f=$(ctl status | jq -r .fadeOut)
 check "the clear-down's - button: 5 minutes shorter" "$(clk row.fadeOut/down),$(await 'ctl status | jq -r .fadeOut' $((f - 5)) 3)" "ok,$((f - 5))"
 clk row.fadeOut/up >/dev/null; sleep 0.3
@@ -1348,6 +1363,8 @@ check "the dimming switch, then its rows: on, earlier, dimmer" "$(clk row.dim/sw
 d=$(ctl status | jq -r .dimFrom); dp=$(ctl status | jq -r .dimPercent)
 clk row.dimFrom/down >/dev/null; clk row.dimPercent/down >/dev/null; sleep 0.5
 check "...each saved its own setting" "$(ctl status | jq -r .dimFrom),$(ctl status | jq -r .dimPercent)" "$(date -d "$d 15 minutes ago" +%H:%M),$((dp > 50 ? dp - 5 : 50))"
+d=$(ctl status | jq -r .dimFrom); t wheel row.dimFrom 120; sleep 0.3
+check "a wheel notch up over a time row: 15 minutes later" "$(ctl status | jq -r .dimFrom)" "$(date -d "$d 15 minutes" +%H:%M)"
 clk row.dim/switch >/dev/null; await 'ctl status | jq -r .dim' false 3 >/dev/null; await gam 100 5 >/dev/null
 pf=$(ctl status | jq -r .pauseFullscreen)
 check "the fullscreen pause switch" "$(clk row.pauseFullscreen/switch),$(await 'ctl status | jq -r .pauseFullscreen' "$(flipped "$pf")" 3)" "ok,$(flipped "$pf")"
@@ -1360,6 +1377,10 @@ check "Enter in the panel turns Locus off, and on" "$(tq keyEnter),$(await 'st .
 await sun 2700 5 >/dev/null; sleep 2.5
 check "m in the panel steps through the modes" "$(tq keyText m),$(ctl status | jq -r .mode),$(tq keyText m),$(ctl status | jq -r .mode),$(tq keyText m),$(ctl status | jq -r .mode)" "ok,always,ok,sun,ok,custom"
 await sun 2700 5 >/dev/null; sleep 2.5
+# Two quick wheel notches over the slider add up: two steps warmer.
+t sliderwheel 120; t sliderwheel 120
+check "two quick notches over the slider: two steps warmer, saved once" "$(await savedtemp 2500 3)" "2500"
+ctl set 2700 >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
 # The arrow keys and the icon's wheel: shown at once, saved once they stop,
 # as the slider is (R5-FF3: a held key wrote locus.json 30 times a second).
 t key 1 0; t key 1 0; t key 1 0; unsaved=$(sfile .temperature)
@@ -1371,7 +1392,10 @@ ctl set 2700 >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
 # (Offscreen no panel has a window, so both monitors' panels answer.)
 check "the indicator's left-click opens the panel" "$(tq indicatorLeftClick),$(await "st '.openPanels > 0'" true 3)" "ok,true"
 t realpanel 1 false; t realpanel 2 false; sleep 0.3
-check "the hidden icon (the indicators route): one pixel wide, not shown" "$(tq widgetSettings '{"showIcon":false}'),$(tq iconSize)" "ok,1x0 hidden"
+# Omarchy's bar leaves a slot with a zero side out of Tab's round (R8 fit F1).
+check "the hidden icon (the indicators route): one pixel each way, not shown" "$(tq widgetSettings '{"showIcon":false}'),$(tq iconSize)" "ok,1x1 hidden"
+check "...on a vertical bar too" "$(tq barVertical true),$(tq iconSize)" "ok,1x1 hidden"
+tq barVertical false >/dev/null
 tq widgetSettings '{}' >/dev/null
 check "...and back" "$(tq iconSize | sed 's/.* //')" "shown"
 # Locus off for the rest: Sun mode's rows don't depend on the time of day then.
@@ -1404,6 +1428,73 @@ mv "$dir/repo/warm-shader.sh" "$dir/warm-shader.away"; t unload; sleep 2
 check "removed with its folder already gone: the deep red off, the user's own shader back (R7-FF2)" "$(cat "$state/shader"),$(sun)" "$dir/mine.frag,6500"
 mv "$dir/warm-shader.away" "$dir/repo/warm-shader.sh"; t load; t poke previewMilliseconds 3000; sleep 2
 ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' "$dir/mine.frag" 6 >/dev/null; : > "$state/shader"; sleep 2.5
+# Strict review round 8.
+logcount() { grep -c "$1" "$dir/log.txt" 2>/dev/null || true; }
+# Locus off in the day: a preview over a tint set elsewhere gives it back;
+# that tint then turned off: no hold, at the next look either (R8-F2: it came
+# back every other look).
+ctl off >/dev/null; ctl schedule custom >/dev/null; ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; await sun 4000 6 >/dev/null; sleep 0.5
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6; first="$(st .externalHold),$(st .statusLine)"; qs_look; sleep 0.6
+check "a tint given back after a preview, then turned off: no hold, at this look or the next (R8-F2)" "$first;$(st .externalHold),$(st .statusLine)" "false,Off;false,Off"
+# A preview whose first look times out (hyprsunset stalled) over a tint set
+# elsewhere: it still ends back at that tint (R8-F1: read as neutral, the end
+# cleared it, Locus off too).
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+t poke previewMilliseconds 10000; touch "$state/hang"; ctl preview 2400 >/dev/null; sleep 2.5; rm -f "$state/hang"
+check "a preview whose first look timed out, over 4000K set elsewhere: shown, then 4000K given back, held (R8-F1)" "$(await sun 2400 8),$(await sun 4000 14),$(st .externalHold)" "2400,4000,true"
+hung_cleanup; t poke previewMilliseconds 3000; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# A crash after a change elsewhere was seen during a preview: that change
+# isn't taken for the stranded preview (the note's flag goes with the hold).
+t poke previewMilliseconds 10000; ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; relaunch_qs; qs_look; sleep 1
+check "a crash after a change elsewhere was seen during a preview: that change stays, held" "$(sun),$(st .externalHold)" "4000,true"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# An outside tint over a barely warm warm-up step (6000-6490K), then turned
+# off: both read as off, so no hold, at this look or the next.
+ctl on >/dev/null; ctl fade 60 30 >/dev/null; ctl hours "$(hm '-2 minutes')" "$(hm '+3 hours')" >/dev/null; sleep 4
+w=$(sun); echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6; first=$(st .externalHold); qs_look; sleep 0.6
+check "a barely warm warm-up step ($w), set elsewhere, then turned off: no hold (both read as off)" "$([ "$w" -ge 6000 ] && [ "$w" -lt 6500 ] && echo early || echo "$w"),$first,$(st .externalHold)" "early,false,false"
+# A wheel or arrow-key step still waiting when Locus is switched off: saved,
+# without a preview after the switch (R8-N2).
+ctl fade 2 30 >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+t realpanel 1 true; t key 1 0; ctl off >/dev/null; sleep 1
+check "a step waiting as Locus is switched off: saved, and no preview after the switch (R8-N2)" "$(savedtemp),$(st .previewing),$(await sun 6500 5)" "2600,false,6500"
+t realpanel 1 false; ctl set 2700 >/dev/null; ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Quick saves one after another don't read Locus's own save still landing as
+# a change made on disk (R8-N1: a false log line and a re-attach each).
+unseen=$(logcount 'changed on disk unseen'); t saveTwice; t saveTwice; sleep 0.5
+check "quick saves in a row: none taken for a change made on disk (R8-N1)" "$(( $(logcount 'changed on disk unseen') - unseen ))" "0"
+# Deep red and config reloads (R8-F3): a reload after a failed re-run tries
+# again; a reload landing during a run gets one more run.
+ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+touch "$state/refuse"; : > "$state/shader"; echo "configreloaded>>" >> "$state/events"; sleep 2.5
+rm -f "$state/refuse"; echo "configreloaded>>" >> "$state/events"
+check "a config reload after a re-run Hyprland refused: tried again, the deep red back (R8-F3)" "$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 6)" "1"
+ctl set 2700 >/dev/null; await 'cat "$state/shader"' '' 6 >/dev/null; sleep 2.5
+touch "$state/reloadafter"; ctl set 800 >/dev/null
+check "a config reload landing during the deep red's run: one more run, the deep red on (R8-F3)" "$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8)" "1"
+rm -f "$state/reloadafter"; sleep 2.5
+# A copy of the plugin whose script lost its exec bit (not a git clone):
+# the deep red still goes on (R8 fit N7: it failed at every check).
+chmod -x "$dir/repo/warm-shader.sh"; ctl set 800 >/dev/null
+check "the shader script without its exec bit: the deep red still goes on" "$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8)" "1"
+chmod +x "$dir/repo/warm-shader.sh"; sleep 2.5
+# A shader the user set over Locus's deep red stays at removal (the teardown
+# takes off only a shader in Locus's own folder).
+printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/theirs.frag"
+printf '%s' "$dir/theirs.frag" > "$state/shader"; t unload; sleep 2
+check "a shader set over Locus's deep red, then removal: that shader stays" "$(cat "$state/shader")" "$dir/theirs.frag"
+t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Hyprland says [[EMPTY]] for a screen shader nothing has set yet: that's no
+# shader, and the deep red goes on and comes off over it.
+rm -f "$state/shader"; ctl set 800 >/dev/null
+check "a screen shader never set ([[EMPTY]]): the deep red goes on" "$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8)" "1"
+ctl set 2700 >/dev/null
+check "...and comes off, to no shader" "$(await 'cat "$state/shader"' '' 6),$([ -e "$state/shader" ] && echo set || echo unset)" ",set"
+sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 
@@ -1530,8 +1621,8 @@ check "the panel found the service" "$(st .panelReady)" "true"
 check "nothing else ran" "$(grep -v -E -e '^hyprctl hyprsunset (temperature|identity|gamma)( [0-9]+)?$' -e '^hyprctl getoption decoration:screen_shader -j$' \
   -e '^hyprctl eval hl\.config\(\{ decoration = \{ screen_shader = \[\[[^]]*\]\] \} \}\)$' -e '^hyprctl -j getoption ' -e '^uwsm-app -- hyprsunset$' \
   -e '^omarchy-shell -q nightlight refresh @[0-9]*$' -e '^notify-send ' \
-  -e '^curl -fsS --max-time 6 --get --data-urlencode name=.* https://geocoding-api\.open-meteo\.com/v1/search$' \
-  -e '^curl -fsS --max-time 4 https://geo\.omarchy\.org/$' -e '^readlink -f ' <(cat "$dir/all-calls.txt" "$dir/calls.txt" 2>/dev/null))" ""
+  -e '^curl -fsS --max-time 6 --max-filesize 65536 --get --data-urlencode name=.* https://geocoding-api\.open-meteo\.com/v1/search$' \
+  -e '^curl -fsS --max-time 4 --max-filesize 65536 https://geo\.omarchy\.org/$' -e '^readlink -f ' <(cat "$dir/all-calls.txt" "$dir/calls.txt" 2>/dev/null))" ""
 
 [ $fail = 0 ] || { echo "--- shell log (last 40 lines)"; tail -40 "$dir/log.txt"; }
 exit $fail

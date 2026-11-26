@@ -77,7 +77,7 @@ A night light runs all day, so Locus is built to cost almost nothing:
 |---|---|---|
 | Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,600 a day with the defaults, up to about 2,300 with twilight fades, bedtime and dimming, about 2,900 with three-hour fades into deep red |
 | How | a new `hyprctl` process each time (about 9 ms of processor time) | a message on hyprsunset's own socket (about 0.1 ms) |
-| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each) |
+| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change |
 | Processor time | more than a minute a day | a few seconds a day |
 
 How it stays that small:
@@ -143,7 +143,8 @@ only by you), a one-line note of the temperature it last set in
 and its own cleanup, from another's; both gone at logout), and, once the deep-red shader has been used, its
 shader files in `$XDG_RUNTIME_DIR/locus`, which Hyprland's `screen_shader`
 setting points to until Locus takes it off. It starts `hyprsunset` when the
-screen needs a tint.
+screen needs a tint (it keeps running afterwards, removal included, as the one
+Omarchy's own toggle starts does; at neutral it changes nothing).
 It never edits `hyprsunset.conf`, your Hyprland config or anything else of
 Omarchy's. It makes no network requests unless you turn on location detection
 or look up a city.
@@ -219,6 +220,11 @@ tint survived a suspend and resume.
 - **The time zone is only a rough location:** sunset can be off by a while if
   you live far from your time zone's main city. Type your city into the panel
   instead.
+- **Below 1000K, a Hyprland config reload empties `hyprctl configerrors`:**
+  the reload drops the deep-red shader, and putting it back is a `hyprctl
+  eval`, which clears Hyprland's list of config errors. To check a config
+  change for errors at night, look before the deep red comes back, or set a
+  temperature of 1000K or more first. Above 1000K nothing is re-applied.
 
 ---
 
@@ -515,8 +521,8 @@ changes made elsewhere.
 An unofficial workaround, optional: to have the icon appear among Omarchy's
 indicators instead of on its own:
 
-1. Hide Locus's own icon (it stays on the bar, one pixel wide, and opens the
-   panel for the indicator; one pixel rather than none so Tab can still reach
+1. Hide Locus's own icon (it stays on the bar, a single pixel, and opens the
+   panel for the indicator; a pixel rather than nothing so Tab can still reach
    Locus's panel, which means Omarchy's numbered panel keys count it as a
    slot to the right of the others):
 

@@ -26,6 +26,13 @@ Item {
   Component.onCompleted: Registry.service = root
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
+    // A stepper's change still waiting: written now (it's in memory already),
+    // or a reload within its 400 ms lost it. Best effort, and no look or
+    // re-read from here.
+    if (deferredPatch) {
+      deferredPatch = null
+      saveHalves(false, false)
+    }
     // Dimming lives in hyprsunset's gamma, which nothing else resets: removing
     // or disabling Locus at night mustn't leave the screen dim. Keyed off what
     // Locus did (dimmedByUs), not the last known value, which a failed change
@@ -349,6 +356,9 @@ Item {
   property int shaderRunStep: 0
   // Failed runs taking the deep red off, retried (onExited).
   property int shaderOffRetries: 0
+  // The step Locus wants on screen now (0 for none): none while something
+  // else holds the screen.
+  readonly property int shaderWanted: externalHold || !applyTarget ? 0 : Model.extraWarmStep(applyTarget)
   readonly property string shaderScript: String(Qt.resolvedUrl("warm-shader.sh")).replace(/^file:\/\//, "")
   // The teardown's take-off of the deep red (warm-shader.sh 0's steps, inline:
   // see Component.onDestruction). Only when the shader on screen is Locus's.
@@ -357,7 +367,7 @@ Item {
     + 'cur=$(timeout 3 hyprctl getoption decoration:screen_shader -j | jq -r \'.str // ""\') || exit 0; '
     + 'case $cur in "$d"/*) ;; *) exit 0 ;; esac; '
     + 'base=$(cat "$d/base" 2>/dev/null); '
-    + 'case $base in *"]]"*|*$\'\\n\'*) exit 0 ;; esac; '
+    + 'case $base in *"]]"*|*"]"|*$\'\\n\'*) exit 0 ;; esac; '
     + 'timeout 3 hyprctl eval "hl.config({ decoration = { screen_shader = [[$base]] } })" >/dev/null'
 
   // Late-night dimming: the gamma last set (a whole percent), or null when not
@@ -487,6 +497,44 @@ Item {
     return true
   }
 
+  // A change from one of the panel's steppers: in memory at once (shown, and
+  // the schedule follows), saved once the steps stop (400 ms), when the panel
+  // closes or before a switch, as the temperature's steps are. Saved per
+  // step, a wheel over a row wrote locus.json once a notch (R8 fit F3). If
+  // the file changes meanwhile, the save puts these keys on top of it.
+  property var deferredPatch: null
+  function updateSettingsSoon(patch) {
+    if (!settingsLoaded) return false
+    if (Model.patchBlocked(patch, { settings: settingsFileProblem !== "", state: stateFileProblem !== "" })) {
+      console.warn("locus: not saved: " + settingsProblem)
+      return false
+    }
+    var merged = {}
+    for (var waiting in deferredPatch || {}) merged[waiting] = deferredPatch[waiting]
+    var next = {}
+    for (var key in settings) next[key] = settings[key]
+    for (var changed in patch) {
+      merged[changed] = patch[changed]
+      next[changed] = patch[changed]
+    }
+    deferredPatch = merged
+    settings = Model.normalizeSettings(next)
+    deferredSave.restart()
+    tick()
+    return true
+  }
+  function saveDeferred() {
+    deferredSave.stop()
+    var patch = deferredPatch
+    deferredPatch = null
+    if (patch) updateSettings(patch)
+  }
+  Timer {
+    id: deferredSave
+    interval: 400
+    onTriggered: root.saveDeferred()
+  }
+
   function halves() {
     return Model.splitSettings(settings, { settings: settingsExtra, state: stateExtra })
   }
@@ -525,7 +573,12 @@ Item {
   function refreshHalf(which) {
     var text = readNow(which === "settings" ? settingsPath : statePath)
     var known = which === "settings" ? settingsSeenText : stateSeenText
-    if (text === "" || text === known) return
+    // Locus's own save still landing, or the text before it: nothing new
+    // (every quick second change used to log an unseen change and re-attach
+    // the watcher, R8-N1).
+    var pending = which === "settings" ? settingsPendingText : statePendingText
+    var disk = which === "settings" ? settingsDiskText : stateDiskText
+    if (text === "" || text === known || text === pending || text === disk) return
     console.log("locus: " + which + " file changed on disk unseen; reading it again before saving")
     loadHalf(which, text)
     reattach(which)
@@ -579,6 +632,17 @@ Item {
   // Saves a change to Locus on/off or a hold, then fades to where it leaves the screen.
   function switchTo(patch) {
     if (!settingsLoaded) return false
+    // A stepper's change still waiting is saved first.
+    if (deferredPatch) saveDeferred()
+    // A wheel or arrow-key step still waiting to be saved is saved first, as
+    // a setting only: its preview would otherwise show after the switch
+    // (R8-N2).
+    if (nudgedTemperature) {
+      var nudged = nudgedTemperature
+      nudgedTemperature = 0
+      nudgeSave.stop()
+      saveTemperature(nudged)
+    }
     // Read the files first, so a problem found now refuses the switch before
     // anything on screen changes.
     refreshFromDisk()
@@ -640,8 +704,13 @@ Item {
         if (!root.previewing) return
         var text = String(reply).trim()
         var seen = /^[0-9]+$/.test(text) ? Number(text) : null
+        // A look that only timed out (hyprsunset stalled, not down) says
+        // nothing about the screen (R4-F1): the tint last seen is still the
+        // one to give back. Read as neutral, the preview's end cleared it,
+        // Locus off too (R8-F1).
+        if (seen === null && text === "" && !root.sunsetDown) seen = root.actualTemp
         // Still a tint set elsewhere: give that back. Neutral while Locus
-        // wants neutral (or nothing read): there's nothing to give back.
+        // wants neutral (or hyprsunset down): there's nothing to give back.
         var neutral = seen === null || (seen >= Model.FRESH_TEMP && root.currentLevel() >= Model.FRESH_TEMP)
         root.previewOutside = neutral ? null : seen
         root.externalHold = false
@@ -707,6 +776,12 @@ Item {
     onTriggered: root.saveNudge()
   }
 
+  // Saves a temperature as a setting only, with no preview (a step still
+  // waiting when Locus is switched on or off).
+  function saveTemperature(kelvin) {
+    return updateSettings(Model.temperaturePatch(settings, location, Model.clampTemp(kelvin), Date.now()))
+  }
+
   // True when it's a preset's name.
   function setPreset(name) {
     var kelvin = Model.presetKelvin(name)
@@ -733,7 +808,7 @@ Item {
     lookupState = "searching"
     // The name goes to curl as an argument, never through a shell; "name="
     // keeps --data-urlencode from reading a file for a name starting with @.
-    geocodeProcess.command = ["curl", "-fsS", "--max-time", "6", "--get",
+    geocodeProcess.command = ["curl", "-fsS", "--max-time", "6", "--max-filesize", "65536", "--get",
       "--data-urlencode", "name=" + request.query,
       "--data", "count=1", "--data", "language=en", "--data", "format=json",
       "https://geocoding-api.open-meteo.com/v1/search"]
@@ -795,8 +870,12 @@ Item {
   }
 
   // onTime, offTime or bedtimeAt.
+  // The panel's steppers (a row's wheel, its - and + buttons) go through
+  // updateSettingsSoon: shown at once, saved once they stop.
   function stepTime(key, deltaMinutes) {
-    setTime(key, Model.stepTime(settings[key], deltaMinutes))
+    var patch = {}
+    patch[key] = Model.stepTime(settings[key], deltaMinutes)
+    updateSettingsSoon(patch)
   }
 
   function setBedtime(enabled) {
@@ -808,7 +887,7 @@ Item {
   }
 
   function stepBedtimeTemperature(deltaKelvin) {
-    setBedtimeTemperature(bedtimeTemperature + deltaKelvin)
+    updateSettingsSoon({ bedtimeTemperature: Model.clampTemp(bedtimeTemperature + deltaKelvin) })
   }
 
   // How much later bedtime is when the night starts on a Friday or Saturday.
@@ -817,7 +896,7 @@ Item {
   }
 
   function stepWeekendDelay(deltaMinutes) {
-    setWeekendDelay(weekendDelay + deltaMinutes)
+    updateSettingsSoon({ weekendDelay: weekendDelay + deltaMinutes })
   }
 
   function setTwilight(enabled) {
@@ -834,7 +913,7 @@ Item {
   }
 
   function stepDimPercent(delta) {
-    setDimPercent(dimPercent + delta)
+    updateSettingsSoon({ dimPercent: dimPercent + delta })
   }
 
   // Minutes before sunset that Sun mode turns on; negative is after it.
@@ -843,7 +922,7 @@ Item {
   }
 
   function stepSunsetOffset(deltaMinutes) {
-    setSunsetOffset(sunsetOffset + deltaMinutes)
+    updateSettingsSoon({ sunsetOffset: sunsetOffset + deltaMinutes })
   }
 
   // Warm-up and clear-down lengths in minutes; 0 switches at once.
@@ -854,7 +933,7 @@ Item {
   function stepFade(key, deltaMinutes) {
     var patch = {}
     patch[key] = (key === "fadeIn" ? fadeIn : fadeOut) + deltaMinutes
-    updateSettings(patch)
+    updateSettingsSoon(patch)
   }
 
   function setPauseFullscreen(enabled) {
@@ -1271,14 +1350,16 @@ Item {
         lastLevel = level
         fadeTo(level)
       }
-    } else if (!externalHold && !previewing && !fadeTimer.running
-               && Model.isVisibleStep(lastLevel, level, Model.restingKelvin(settings, location, Date.now()))) {
+    } else if (!externalHold && !previewing && !fadeTimer.running) {
       // A fade's next step goes straight on; a bigger jump, like waking up in the
       // middle of a fade or changing a setting during one, fades over 2 seconds.
-      var jump = Model.isBigJump(lastLevel, level)
-      lastLevel = level
-      if (jump) fadeTo(level)
-      else apply(level)
+      // (Model.nextSend: the node tests' day simulations use the same call.)
+      var send = Model.nextSend(lastLevel, level, settings, location, Date.now())
+      if (send !== null) {
+        lastLevel = level
+        if (send === "fade") fadeTo(level)
+        else apply(level)
+      }
     }
     syncGamma()
     // Deep red comes off with an outside hold, at once rather than at the next check.
@@ -1351,7 +1432,9 @@ Item {
   // file's older value). Written at once, not after the usual 2 s.
   function forgetApplied() {
     appliedNote.stop()
-    if (Registry.lastApplied === 0 && lastAppliedNote === 0) return
+    // Written even when both were 0 already if a preview shows: its "p" flag
+    // must go once the screen is someone else's (R8 review).
+    if (Registry.lastApplied === 0 && lastAppliedNote === 0 && !previewing) return
     Registry.lastApplied = 0
     lastAppliedNote = 0
     if (appliedFile.path !== "") appliedFile.setText(noteText())
@@ -1412,12 +1495,14 @@ Item {
       shaderQueued = true
       return
     }
-    var step = externalHold || !applyTarget ? 0 : Model.extraWarmStep(applyTarget)
+    var step = shaderWanted
     // Only when it changes: a config reload (which drops the shader) sets
     // shaderStep back to -1 (see the configreloaded event below).
     if (step === shaderStep || step === shaderFailedStep) return
     shaderRunStep = step
-    shaderProcess.command = [shaderScript, String(step)]
+    // Through bash, not by its exec bit: a copy that lost the bit (not a git
+    // clone) failed to start at every check, all day (R8 fit N7).
+    shaderProcess.command = ["bash", shaderScript, String(step)]
     shaderProcess.running = true
   }
 
@@ -1578,6 +1663,11 @@ Item {
       // the screen is back at Locus's own level. (Not "back at what Locus last
       // sent": that's the outside tint itself after a preview gives it back.)
       externalHold = false
+      // And what's on screen is Locus's own again: after a give-back,
+      // applyTarget still held the outside tint, so the next look took the
+      // screen for a new hand, and the hold came back every other minute
+      // (R8-F2).
+      applyTarget = ownTarget
     } else if (reported !== applyTarget && !fadeTimer.running) {
       if (profileMove && inCharge()) {
         // hyprsunset's own clock moved it, not a hand: put it back (or the
@@ -2020,6 +2110,13 @@ Item {
       } else {
         root.shaderFailedStep = root.shaderRunStep
       }
+      // A config reload came during this run: whatever it set may be gone,
+      // so run once more (hyprlandEvent queued it).
+      if (root.shaderReloadedDuringRun) {
+        root.shaderReloadedDuringRun = false
+        root.shaderStep = -1
+        root.shaderFailedStep = -2
+      }
       if (!root.shaderQueued) return
       root.shaderQueued = false
       root.syncShader()
@@ -2043,7 +2140,7 @@ Item {
   // or the next location in line, is used until it answers.
   Process {
     id: detectProcess
-    command: ["curl", "-fsS", "--max-time", "4", "https://geo.omarchy.org/"]
+    command: ["curl", "-fsS", "--max-time", "4", "--max-filesize", "65536", "https://geo.omarchy.org/"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.handleDetected(text)
@@ -2099,20 +2196,26 @@ Item {
     }
   }
 
-  // A config reload drops the screen shader: put it back, only while it's ours.
+  // A config reload drops the screen shader: put it back, only while it's ours
+  // or wanted. (Wanted too: after one reload the step is -1 until its re-run
+  // ends, and a second reload then was ignored, R8-F3.)
   Connections {
     target: Hyprland
-    enabled: root.shaderStep > 0
+    enabled: root.shaderStep > 0 || root.shaderWanted > 0
     function onRawEvent(event) { root.hyprlandEvent(String(event.name)) }
   }
 
   // Hyprland's events that matter here (the test harness calls this too).
+  // A reload during a run may drop what that run sets: one more run after it.
+  // A step whose run failed is tried again.
   function hyprlandEvent(name) {
-    if (name !== "configreloaded" || shaderStep <= 0) return
+    if (name !== "configreloaded" || (shaderStep <= 0 && shaderWanted <= 0)) return
+    if (shaderProcess.running) shaderReloadedDuringRun = true
     shaderStep = -1
     shaderFailedStep = -2
     syncShader()
   }
+  property bool shaderReloadedDuringRun: false
 
   Timer {
     id: fullscreenRefresh

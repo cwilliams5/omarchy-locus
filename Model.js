@@ -1155,6 +1155,15 @@ function sameOnScreen(a, b) {
   return hyprsunsetKelvin(a) === hyprsunsetKelvin(b) && extraWarmStep(a) === extraWarmStep(b)
 }
 
+// What step() sends at a look, once nothing else is going on: null (nothing
+// visible to send), "step" (straight on) or "fade" (a jump too big for a
+// step, faded over two seconds). The node tests' day simulations use this
+// same call, so they check the service's real decision.
+function nextSend(lastLevel, level, settings, location, nowMs) {
+  if (!isVisibleStep(lastLevel, level, restingKelvin(settings, location, nowMs))) return null
+  return isBigJump(lastLevel, level) ? "fade" : "step"
+}
+
 // A change too big to be a fade's next step, which looks better faded over a
 // couple of seconds than snapped to.
 function isBigJump(from, to) {
@@ -1485,6 +1494,7 @@ if (typeof module !== "undefined") {
     rampAt: rampAt,
     isVisibleStep: isVisibleStep,
     sameOnScreen: sameOnScreen,
+    nextSend: nextSend,
     isBigJump: isBigJump,
     fadeStepMs: fadeStepMs,
     nextClock: nextClock,

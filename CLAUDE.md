@@ -132,11 +132,15 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      hyprsunset first and clears, or gives a preview's outside tint back,
      only over what Locus last sent (R4-F3, F5);
    - a look that times out (a hung hyprsunset): it changes nothing at all;
-     the next look that answers decides (R4-F1).
+     the next look that answers decides (R4-F1), a preview's first look
+     included (it keeps the tint last seen to give back, R8-F1);
+   - the hold's end when the screen comes back to Locus's own level: what's
+     on screen is then Locus's (`applyTarget = ownTarget`), or after a
+     give-back the next look took it for a new hand (R8-F2).
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
-   without looking. Strict review rounds 1 to 6 found eighteen ways this used
-   to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1, M2;
-   R4-F1, F3, F5; R5-F2; R6-F2).
+   without looking. Strict review rounds 1 to 8 found twenty-two ways this
+   used to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1,
+   M2; R4-F1, F3, F5; R5-F2; R6-F2; R7-F1, F2; R8-F1, F2).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
@@ -172,7 +176,10 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    `omarchy-toggle-nightlight` read as off. A test enforces it.
 6. **The shader script runs only when its step changes** (`shaderStep`), after
    Hyprland's `configreloaded` event (a reload drops the shader, so the step
-   goes back to -1), and once after a shell start to clear a leftover (it
+   goes back to -1; listened to whenever Locus's deep red is on or wanted,
+   `shaderWanted`, and a reload during a run gets one more run after it:
+   ignored while the step was -1, two quick reloads lost the deep red,
+   R8-F3), and once after a shell start to clear a leftover (it
    exits at once, creating nothing, when the shader on screen isn't Locus's:
    R1-L9). Running
    it on every check cost about 29,000 short-lived processes a day (and each
@@ -255,8 +262,9 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
 - **Hiding the icon** is only for the indicators route (README, "Show it
   with Omarchy's indicators"): the widget setting `showIcon`, set with
   `omarchy-shell shell setBarWidget io.github.cwilliams5.locus showIcon false '{}'`.
-  The widget stays on the bar at zero size (one pixel, or the bar skips it
-  for Tab), keeps Locus on, and opens the panel for the indicator. Losing
+  The widget stays on the bar at almost no size (one pixel each way: a zero
+  side on either axis and the bar skips it for Tab, `Bar.qml`
+  `panelNavigationSlots`; 1x0 on a top bar did, R8 fit F1), keeps Locus on, and opens the panel for the indicator. Losing
   that setting (the widget removed and re-added) only brings the icon back,
   which the skill allows in a bar entry.
 - **Settings** live only in Locus's own two files (rule 7), protected by rule 13.
@@ -438,7 +446,12 @@ Quickshell 0.3.2.
   starts at 100%, and every profile switch sets the profile's gamma (100%
   unless it names one).
 - Hyprland reports a cleared `decoration:screen_shader` as `""` with
-  `set: true` once anything has set it, not `[[EMPTY]]`.
+  `set: true` once anything has set it, and `[[EMPTY]]` before.
+- **Every `hyprctl eval` empties `hyprctl configerrors`** (Hyprland 0.56's
+  `CConfigManager::eval` starts with `m_errors.clear()`): putting the deep
+  red back after a config reload hides that reload's errors from scripts and
+  agents that read the list. README, Known limits. Locus evals only when the
+  shader must change, never above 1000K (round 8 fit F2).
 - The Omarchy UI kit (`qs.Ui`: `KeyboardPanel`, `Button`, `PanelHero`...)
   renders text as plain text.
 - **Clipboard reads** (Qt 6.12, QTBUG-149610, omarchy#15083): editable text
@@ -470,7 +483,8 @@ Quickshell 0.3.2.
 - **Omarchy starts the shell with `QS_DISABLE_FILE_WATCHER=1`**
   (`omarchy-launch-shell`); that only stops Quickshell reloading its own QML.
   `FileView` watches still fire with it set, a socket file created where
-  there was none and one re-bound included (round 7's reviewer, measured). **`omarchy restart shell` runs the teardown too:** it stops the
+  there was none and one re-bound included (round 7's reviewer, measured).
+- **`omarchy restart shell` runs the teardown too:** it stops the
   shell with `quickshell kill`, a graceful quit (`omarchy-restart-shell`),
   so the tint comes off and the next shell must recognize that cleanup: the
   `locus-cleared` marker is on disk for that reason (R4-FF1: the next shell
@@ -489,7 +503,7 @@ Quickshell 0.3.2.
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 320 checks, 11 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 335 checks, 11 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
@@ -500,7 +514,9 @@ Quickshell 0.3.2.
     own Hyprland integration runs: fullscreen comes from its events and
     `j/clients`, config reloads from its `configreloaded` event. The fake
     hyprsunset can hang, close a connection without answering, and start at
-    a profile's value. Test seams: `frontForTests` (the app in front, a
+    a profile's value; the stand-in `hyprctl` answers `[[EMPTY]]` for a
+    screen shader never set, as Hyprland does, and can drop a shader with a
+    reload right after an `eval`. Test seams: `frontForTests` (the app in front, a
     class name: no Wayland toplevels offscreen), `previewMilliseconds`, the
     rows' `wheel()` and the slider's `sliderWheel()`, object names on the
     key catcher, the bar icon, the twilight row and the slider (the bar
@@ -508,11 +524,14 @@ Quickshell 0.3.2.
     checks at once and a look racing a preview's send, and properties set
     through the harness's `poke`. The real panel is opened and closed (two of
     them for two monitors, one destroyed while open), its own buttons,
-    switches, button groups and keys are pressed (`click`, `choose`, `key`:
-    R7 fit T1, none ever had been), the indicator is loaded, and a shell
-    restart is a real `kill -9` and relaunch. It fails if
-    any command but the expected ones ran, over the whole run (`reset_calls`
-    keeps what each count-check clears). No display, session bus or GTK theme
+    switches, button groups and keys are pressed by firing their signals
+    (`click`, `choose`, `key`: R7 fit T1, none ever had been; no real pointer
+    or key events reach them offscreen), the indicator is loaded, and a shell
+    restart is a real `kill -9` and relaunch. It fails if any of the logged
+    stand-ins (`hyprctl`, `uwsm-app`, `omarchy`, `omarchy-shell`,
+    `notify-send`, `curl`, `readlink`) ran in a way it doesn't expect, over
+    the whole run (`reset_calls` keeps what each count-check clears); other
+    commands (`sh`, `bash`, `jq`, `timeout`) run unlogged. No display, session bus or GTK theme
     reaches it (unset for the whole script: the IPC client finds the test
     shell by display). It runs on New York's clock (`TZ`), and checks both
     daylight-saving changes inside the shell's own engine (QV4 builds local
@@ -539,9 +558,12 @@ Quickshell 0.3.2.
     is down (the watch itself fires first), the IP lookup's 3-hour pace (the
     stand-in never answers), the 24-hour strip's minute timer, the location
     field's own Enter and Escape (a `TextField`; `setLocation` is tested),
-    the indicator's peek hold (no bar to hold offscreen), and the time zone
-    read again when the clock's offset changes (the test's clock is a fixed
-    `TZ`; the long-sleep path is tested).
+    the indicator's peek hold (no bar to hold offscreen), which monitor's
+    panel the indicator opens (offscreen no panel has a window, so every
+    panel answers), Qt delivering real clicks and key presses to the panel's
+    controls (their signals are fired instead), and the time zone read again
+    when the clock's offset changes (the test's clock is a fixed `TZ`; the
+    long-sleep path is tested).
 - `omarchy plugin validate .` checks the manifest.
 - To try a branch live: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus fetch <working copy> <branch>`,
   check out `FETCH_HEAD`, `omarchy restart shell`. **The restart is not

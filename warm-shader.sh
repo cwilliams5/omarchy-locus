@@ -47,8 +47,9 @@ fi
 
 set_shader() {
   [[ $1 == "$current" ]] && return 0
-  # The path goes inside a Lua long string: refuse anything that could end it.
-  case $1 in *']]'* | *$'\n'*) echo "refusing an unusual shader path" >&2; return 1 ;; esac
+  # The path goes inside a Lua long string: refuse anything that could end it
+  # (a path ending in "]" does too: [[/x/y]]]).
+  case $1 in *']]'* | *']' | *$'\n'*) echo "refusing an unusual shader path" >&2; return 1 ;; esac
   hyprctl eval "hl.config({ decoration = { screen_shader = [[$1]] } })" >/dev/null || return 1
   # hyprctl exits 0 even when Hyprland refuses: read it back.
   local now

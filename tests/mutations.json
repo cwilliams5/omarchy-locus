@@ -577,8 +577,8 @@
   {
     "name": "shader-stays-under-outside-hold",
     "file": "Service.qml",
-    "find": "    var step = externalHold || !applyTarget ? 0 : Model.extraWarmStep(applyTarget)",
-    "replace": "    var step = !applyTarget ? 0 : Model.extraWarmStep(applyTarget)",
+    "find": "  readonly property int shaderWanted: externalHold || !applyTarget ? 0 : Model.extraWarmStep(applyTarget)",
+    "replace": "  readonly property int shaderWanted: !applyTarget ? 0 : Model.extraWarmStep(applyTarget)",
     "why": "deep red stays over a temperature set elsewhere",
     "from": "round1"
   },
@@ -1137,7 +1137,7 @@
   {
     "name": "R2-configreload-not-wired",
     "file": "Service.qml",
-    "find": "    enabled: root.shaderStep > 0\n",
+    "find": "    enabled: root.shaderStep > 0 || root.shaderWanted > 0\n",
     "replace": "    enabled: false\n",
     "why": "Hyprland's configreloaded never reaches hyprlandEvent: deep red lost after a reload",
     "from": "review2-fit"
@@ -1473,7 +1473,7 @@
   {
     "name": "R3-shader-lua-guard",
     "file": "warm-shader.sh",
-    "find": "  case $1 in *']]'* | *$'\\n'*) echo \"refusing an unusual shader path\" >&2; return 1 ;; esac\n",
+    "find": "  case $1 in *']]'* | *']' | *$'\\n'*) echo \"refusing an unusual shader path\" >&2; return 1 ;; esac\n",
     "replace": "",
     "why": "a shader path closing the Lua long string reaches hyprctl eval",
     "from": "review3-safety"
@@ -2253,5 +2253,173 @@
     "replace": "  readonly property int stepFromTemperature: activeTemperature\n",
     "why": "fast steps all start from the saved value: three notches move one step",
     "from": "round7"
+  },
+  {
+    "name": "R8-teardown-any-shader",
+    "file": "Service.qml",
+    "find": "+ 'case $cur in \"$d\"/*) ;; *) exit 0 ;; esac; '",
+    "replace": "+ ''",
+    "why": "the teardown puts the old base back over a shader that isn't Locus's (one set after Locus's)",
+    "from": "review8-safety"
+  },
+  {
+    "name": "R8-reload-keeps-failed-step",
+    "file": "Service.qml",
+    "find": "    if (shaderProcess.running) shaderReloadedDuringRun = true\n    shaderStep = -1\n    shaderFailedStep = -2\n",
+    "replace": "    if (shaderProcess.running) shaderReloadedDuringRun = true\n    shaderStep = -1\n",
+    "why": "a config reload no longer retries a step whose run failed",
+    "from": "review8-safety"
+  },
+  {
+    "name": "R8-preview-note-trusted-on-reload",
+    "file": "Service.qml",
+    "find": "if (previewNoteSeen && Registry.lastApplied === null) return true",
+    "replace": "if (previewNoteSeen) return true",
+    "why": "after a reload during a preview over an outside tint, the given-back tint is taken for Locus's own",
+    "from": "review8-safety"
+  },
+  {
+    "name": "R8-empty-marker-kept",
+    "file": "warm-shader.sh",
+    "find": "[[ $current == \"[[EMPTY]]\" ]] && current=\"\"",
+    "replace": "true",
+    "why": "Hyprland's [[EMPTY]] for a never-set shader is kept as the base shader, so the deep red can never go on",
+    "from": "review8-safety"
+  },
+  {
+    "name": "R8-preview-flag-over-seen-hand",
+    "file": "Service.qml",
+    "find": "(previewing && !externalHold ? \" p\" : \"\")",
+    "replace": "(previewing ? \" p\" : \"\")",
+    "why": "a crash after a change made elsewhere was seen during a preview takes that change for the stranded preview",
+    "from": "review8-safety"
+  },
+  {
+    "name": "R8-release-neutral-pair-dropped",
+    "file": "Service.qml",
+    "find": "\n               || (reported >= Model.FRESH_TEMP && ownTarget >= Model.FRESH_TEMP))) {",
+    "replace": ")) {",
+    "why": "a tint set elsewhere turned off again while Locus's own level is barely warm (6000-6490K) is held till the next flip",
+    "from": "review8-safety"
+  },
+  {
+    "name": "R8-F1-timeout-reads-neutral",
+    "file": "Service.qml",
+    "find": "        if (seen === null && text === \"\" && !root.sunsetDown) seen = root.actualTemp\n",
+    "replace": "",
+    "why": "a preview's first look that times out is read as nothing to give back: its end clears a tint set elsewhere (R8-F1)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-F2-release-keeps-outside-target",
+    "file": "Service.qml",
+    "find": "      applyTarget = ownTarget\n    } else if (reported !== applyTarget && !fadeTimer.running) {",
+    "replace": "    } else if (reported !== applyTarget && !fadeTimer.running) {",
+    "why": "after a give-back, the hold comes back at every other look (R8-F2)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-F3-reload-ignored-while-unknown",
+    "file": "Service.qml",
+    "find": "    if (name !== \"configreloaded\" || (shaderStep <= 0 && shaderWanted <= 0)) return\n",
+    "replace": "    if (name !== \"configreloaded\" || shaderStep <= 0) return\n",
+    "why": "a config reload while the step is unknown (after a reload or a failed run) is ignored: the deep red stays off (R8-F3)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-F3-events-only-while-on",
+    "file": "Service.qml",
+    "find": "    enabled: root.shaderStep > 0 || root.shaderWanted > 0\n",
+    "replace": "    enabled: root.shaderStep > 0\n",
+    "why": "Hyprland's reload events aren't listened to while the step is unknown (R8-F3)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-F3-no-run-after-reload-mid-run",
+    "file": "Service.qml",
+    "find": "    if (shaderProcess.running) shaderReloadedDuringRun = true\n",
+    "replace": "",
+    "why": "a reload landing during a run that then succeeds is forgotten: what it dropped stays dropped (R8-F3)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-stale-preview-flag",
+    "file": "Service.qml",
+    "find": "    if (Registry.lastApplied === 0 && lastAppliedNote === 0 && !previewing) return\n",
+    "replace": "    if (Registry.lastApplied === 0 && lastAppliedNote === 0) return\n",
+    "why": "an outside hold seen during a preview with nothing noted leaves the preview flag in the note",
+    "from": "round8"
+  },
+  {
+    "name": "R8-N2-switch-ignores-nudge",
+    "file": "Service.qml",
+    "find": "    if (nudgedTemperature) {\n      var nudged = nudgedTemperature\n",
+    "replace": "    if (false) {\n      var nudged = nudgedTemperature\n",
+    "why": "a step waiting when Locus is switched off previews after the switch (R8-N2)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-N1-own-save-unseen",
+    "file": "Service.qml",
+    "find": "    if (text === \"\" || text === known || text === pending || text === disk) return",
+    "replace": "    if (text === \"\" || text === known) return",
+    "why": "Locus's own save still landing is read as a change made on disk (R8-N1)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-fit-fade-end-not-forced",
+    "file": "Model.js",
+    "find": "  if (!isVisibleStep(lastLevel, level, restingKelvin(settings, location, nowMs))) return null",
+    "replace": "  if (!isVisibleStep(lastLevel, level, 0)) return null",
+    "why": "a fade's last step isn't forced to land (round 8 fit's r8f-fade-end-lands, now in Model)",
+    "from": "review8-fit"
+  },
+  {
+    "name": "r8f-timerow-wheel-sign",
+    "file": "Panel.qml",
+    "find": "root.service.stepTime(timeRow.timeKey, steps.steps > 0 ? root.stepMinutes : -root.stepMinutes)",
+    "replace": "root.service.stepTime(timeRow.timeKey, steps.steps > 0 ? -root.stepMinutes : root.stepMinutes)",
+    "why": "the wheel over a time row steps the wrong way",
+    "from": "review8-fit"
+  },
+  {
+    "name": "R8-fit-F1-hidden-zero-height",
+    "file": "Panel.qml",
+    "find": "  implicitHeight: showIcon ? button.implicitHeight : 1",
+    "replace": "  implicitHeight: showIcon ? button.implicitHeight : 0",
+    "why": "the hidden widget is 1x0 on a top bar: Omarchy's bar skips it for Tab (R8 fit F1)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-fit-F3-stepper-saves-each",
+    "file": "Service.qml",
+    "find": "    deferredPatch = merged\n    settings = Model.normalizeSettings(next)\n    deferredSave.restart()\n",
+    "replace": "    deferredPatch = null\n    updateSettings(patch)\n    return true\n",
+    "why": "a wheel over a stepper row writes locus.json once a notch (R8 fit F3)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-fit-F3-steps-from-saved",
+    "file": "Service.qml",
+    "find": "    for (var key in settings) next[key] = settings[key]\n    for (var changed in patch) {\n      merged[changed] = patch[changed]\n      next[changed] = patch[changed]\n    }\n",
+    "replace": "    for (var key in settings) next[key] = settings[key]\n    for (var changed in patch) merged[changed] = patch[changed]\n",
+    "why": "a stepper's change isn't shown until it's saved: quick notches all start from the saved value",
+    "from": "round8"
+  },
+  {
+    "name": "R8-fit-N7-script-needs-exec-bit",
+    "file": "Service.qml",
+    "find": "    shaderProcess.command = [\"bash\", shaderScript, String(step)]",
+    "replace": "    shaderProcess.command = [shaderScript, String(step)]",
+    "why": "a copy whose script lost its exec bit never shows the deep red (R8 fit N7)",
+    "from": "round8"
+  },
+  {
+    "name": "R8-fit-N3-bracket-end-allowed",
+    "file": "warm-shader.sh",
+    "find": "  case $1 in *']]'* | *']' | *$'\\n'*)",
+    "replace": "  case $1 in *']]'* | *$'\\n'*)",
+    "why": "a shader path ending in ] ends the Lua long string",
+    "from": "round8"
   }
 ]

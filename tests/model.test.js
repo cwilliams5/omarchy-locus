@@ -1083,7 +1083,8 @@ function simulate(s, location, from, to, profileMinutes) {
   while (now < to) {
     checks.push(now)
     const level = Model.kelvinAt(s, location, now)
-    if (Model.isVisibleStep(last, level, Model.restingKelvin(s, location, now))) {
+    // The service's own decision (Model.nextSend), not a copy of it.
+    if (Model.nextSend(last, level, s, location, now) !== null) {
       steps.push({ at: now, from: last, to: level })
       last = level
     }
@@ -1126,6 +1127,16 @@ test("below 1000K only a new shader step is sent, never the same 1000K again (R7
   // one every 3 mireds (about 600 a night here before R7-FF1).
   const deep = run.steps.filter((x) => x.to < 1000).length
   assert.ok(deep <= 24, deep + " deep-red sends")
+})
+
+test("the service's send decision: a fade's last step always lands, a tiny middle step waits (Model.nextSend)", () => {
+  const s = settings({ mode: "custom", onTime: "21:00", offTime: "07:00", temperature: 3000 })
+  const night = at(2026, 11, 5, 23)
+  assert.strictEqual(Model.nextSend(3005, 3000, s, place, night), "step", "half a mired, but it's where the fade ends")
+  assert.strictEqual(Model.nextSend(3015, 3010, s, place, night), null, "half a mired in the middle: nothing visible")
+  assert.strictEqual(Model.nextSend(3100, 3000, s, place, night), "step")
+  assert.strictEqual(Model.nextSend(Model.OFF_TEMP, 3000, s, place, night), "fade", "a jump fades over two seconds")
+  assert.strictEqual(Model.nextSend(null, 3000, s, place, night), "step", "the first value")
 })
 
 test("a big change fades over two seconds instead of snapping", () => {

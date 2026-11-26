@@ -21,21 +21,16 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
-- **2026-11-25 (after the overnight run): 2.0.1 on branch `release-2.0.1`,
-  local only.** Cody's controls decision built; strict review rounds 3 to 6
-  done overnight, every finding fixed or decided (below). Rounds 5 and 6
-  found no critical or high issue; round 6 found no medium in fit and one
-  (my own R5-F4 regression, fixed) in safety. Tests: 150-odd node tests in
-  three zones, about 280 service checks (10 minutes, New York's clock, both
-  daylight-saving changes checked inside the shell's engine), 262 mutants.
-  Each round's new mutants were run; the full set hasn't been run in one go
-  on the final code (about 9 hours). Next, with Cody: decide on a round 7,
-  the live test (it restarts the shell), release notes he approves, the
-  merge, the Plugin verification request. **Update 2026-11-25:** round 7
-  done (no high or medium; safety's lows fixed, fit's lows open, above); the
-  live test passed and Cody's installed copy is on 2.0.1 `c65e522`. Next:
-  round 7 fit's lows, then Cody decides on a round 8 or the full mutation
-  run, then the release.
+- **2026-11-25 (late evening): round 8 done, no critical, high or medium
+  finding in either review.** Round 7's fit lows and R5-FF3 built
+  (`0b8276c`), then round 8's lows and nits fixed on `r8-fixes`, each with a
+  test (round 8, below). Open for Cody: R8-FF4 and R8-FF5 (2.1 design), the
+  cancellable teardown and a version in `status` (2.1), then the release.
+
+- **2026-11-24 and 25: 2.0.1 on branch `release-2.0.1`, local only.** Rounds
+  1 and 2 (11-24), Cody's controls decision, rounds 3 to 6 overnight, round 7
+  and the live test (11-25: passed; Cody's installed copy is on `c65e522`).
+  Rounds 5 to 8 found no critical or high issue.
 - **2026-11-22: released and listed on the marketplace** (#15493,
   approved-and-verified at 25ff262). Every phase is done (B8 and phase C
   skipped by Cody's decision); v2.0.0 is public; fixes since the tag are
@@ -1318,8 +1313,105 @@ rule), each with a test that fails without it:
 Cody: "do all of step 1, then a round 8 review. we are hoping for a review
 with no highs plus you feel comfortable with where it's at."
 
-- [ ] Reviewers launched on the commit with round 7's fit items; reports
-      `locus-review8-safety.md` and `locus-review8-fit.md`.
+Reviewers on `0b8276c`; reports `locus-review8-safety.md` and
+`locus-review8-fit.md`. Fixes on branch `r8-fixes` (a worktree, while the
+reviewers and a mutation run read the working copy).
+
+Safety (no critical, high or medium; three lows, all reproduced by the
+reviewer and confirmed by reading; its six mutants: 0 killed, all now
+checked):
+- [x] R8-F1 (low): a preview's first look over a tint set elsewhere that only
+      timed out (hyprsunset stalled) was read as "nothing to give back", so
+      the preview's end cleared that tint, Locus off too: a second door
+      around R4-F1. Now a timed-out look keeps the tint last seen. Tested
+      (a 5 s stall as the preview starts: it still ends back at 4000K, held).
+- [x] R8-F2 (low): after a preview gave back an outside tint, `applyTarget`
+      stayed at that tint, so when it was turned off the hold was released,
+      then re-made at the next look, and so on every other minute ("Off" /
+      "Turned off elsewhere"; at night with dimming, gamma too). The release
+      now makes `applyTarget` Locus's own level. Tested over two looks (R2-L4's
+      checks had made one).
+- [x] R8-F3 (low): at a deep-red night, a config reload while the step was
+      unknown (just after another reload, or after a failed run) was ignored,
+      and the deep red stayed off until the step changed. Reloads now count
+      whenever Locus wants deep red (`shaderWanted`), clear a failed step,
+      and one landing during a run gets one more run after it. Tested (a
+      reload after a refused re-run; a reload landing right after the run's
+      `eval`, from the stand-in Hyprland).
+- [x] Its mutants, each now killed by a check: the teardown's "only Locus's
+      shader" guard (a user's shader set over the deep red stays at
+      removal); a reload retrying a failed step; `[[EMPTY]]` from a shader
+      never set (the stand-in Hyprland now answers it); the note's preview
+      flag not trusted after a reload; the flag dropped once a hand is seen
+      (and `forgetApplied` now rewrites the note during a preview even when
+      both values were already 0); a release while Locus's level is barely
+      warm (6000-6490K).
+- [x] N1: quick saves read Locus's own save still landing as a change made
+      on disk (a false log line and a watcher re-attach each); now skipped
+      when the file holds the pending or last saved text. Tested.
+- [x] N2: a wheel, arrow-key or slider step still waiting when Locus was
+      switched off previewed after the switch; it's saved first, as a
+      setting only (`saveTemperature`). Tested.
+- [x] N5: the geocoder and IP lookups take at most 64 KB (`--max-filesize`).
+- [x] N6: the README's process row names the time zone's `readlink`.
+- [ ] Not changed: N3 (`chmod 600` at each start: rule 7, both files 600 on
+      purpose; chezmoi's `private_` gives 600 anyway), N4 (the runtime notes
+      trust `XDG_RUNTIME_DIR`: Omarchy always has `/run/user/UID`; a shared
+      one is a broken session).
+
+Fit (no critical, high or medium; five lows, each checked against the code;
+its own mutants: Model.js 19 of 19, service level 3 of 9, two of the
+survivors equivalent):
+- [x] R8-FF1 (low): the hidden icon (the indicators route) was 1x0 on a top
+      bar, and Omarchy's bar leaves a slot with a zero side out of Tab's
+      round (`Bar.qml` `panelNavigationSlots`, read): the opposite of what the
+      README, CLAUDE.md and Panel.qml said. Now one pixel each way. Tested on
+      a horizontal and a vertical stand-in bar (the old check pinned 1x0).
+- [x] R8-FF2 (low): below 1000K every config reload is followed by a
+      `hyprctl eval` (the deep red put back), which empties `hyprctl
+      configerrors`. Locus already evals only when the shader must change;
+      now said in README Known limits and the platform facts (the checklist's
+      remedy).
+- [x] R8-FF3 (low, cost): the panel's stepper rows (the wheel, and - / +)
+      saved once a notch (8 notches, 8 writes, measured). They now change
+      memory at once and save once they stop, when the panel closes, before a
+      switch or at a reload (`updateSettingsSoon`). Tested (four quick
+      notches: shown at once, the file unchanged, then saved once).
+- [ ] R8-FF4 (low, UX, for Cody): with Omarchy's toggle at 4000K in the day,
+      the evening's flip takes the screen back by fading to the warm-up's
+      start (neutral) and warming over the fade: about half an hour cooler
+      than the user chose. Rule 1 as designed (the flip takes over); options
+      for 2.1: skip the part of the warm-up that's cooler than the screen, or
+      keep the hold until the warm-up reaches it.
+- [ ] R8-FF5 (low, design, for Cody): the panel has no keyboard cursor
+      (holds, presets and rows only by mouse); Omarchy's own panels drive one
+      through `PanelKeyCatcher`. The README describes the keys it has. For 2.1.
+- [x] Claims: "fails if any command but the expected ones ran" now names the
+      logged stand-ins; "pressed" now says signals are fired, not real
+      events; the not-covered list adds which monitor's panel the indicator
+      opens and Qt's real event delivery; README says the hyprsunset Locus
+      starts keeps running (as Omarchy's toggle's does) and names the
+      time zone's `readlink`.
+- [x] Tests: the hidden icon's size; four quick notches on a stepper row
+      saved once; a time row's wheel direction; two quick slider notches
+      adding up. `step()`'s send decision moved to `Model.nextSend`, which the
+      node simulations now call (they had re-implemented it, so
+      `r8f-fade-end-lands` survived), plus a direct test that a fade's last
+      half-mired step lands.
+- [x] Nits: the slider's wheel uses the same waiting value as the icon, the
+      indicator and the arrow keys (`nudgeTemperature`, N1); the unused
+      `Panel.vertical` removed (N2; the reviewer's "unused" `import
+      qs.Commons` isn't: `ShellIpc` comes from it, and the suite failed
+      to load without it); a shader path
+      ending in `]` refused like `]]` (N3, the script and the teardown); the
+      shader script runs through `bash`, so a copy that lost its exec bit
+      works (N7). Not changed: N5 (the weather file's folder: Omarchy makes it
+      at install), N6 (English command-line replies: Omarchy's guide allows
+      them), N8 (review tags in comments), N9 (number formatting, plurals and
+      the strip's mirroring for other languages: English is the only one
+      shipped), `r8f-save-unchanged` (equivalent: Quickshell's `setText`
+      skips identical text) and `r8f-detected-write` (cost only, an
+      identical answer changes nothing).
 
 ## Log
 - 2026-11-25 evening: round 7's fit lows and the open R5-FF3 built with tests

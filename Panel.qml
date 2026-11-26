@@ -46,11 +46,12 @@ Panel {
   property real wheelAccumulator: 0
 
   readonly property bool showIcon: setting("showIcon", true) !== false
-  readonly property bool vertical: !!bar && bar.vertical === true
 
-  // Not zero without the icon, or the bar leaves it out when Tab moves between panels.
-  implicitWidth: showIcon ? button.implicitWidth : (vertical ? 0 : 1)
-  implicitHeight: showIcon ? button.implicitHeight : (vertical ? 1 : 0)
+  // Not zero without the icon, on either axis: Omarchy's bar leaves a slot
+  // with a zero side out when Tab moves between panels (Bar.qml's
+  // panelNavigationSlots; 1x0 on a top bar did, R8 fit F1).
+  implicitWidth: showIcon ? button.implicitWidth : 1
+  implicitHeight: showIcon ? button.implicitHeight : 1
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -78,6 +79,7 @@ Panel {
     // close ends previews (it used to land after, with no panel open).
     if (!opened && sliderSave.running) saveSlider()
     if (!opened && serviceReady && service.nudgedTemperature) service.saveNudge()
+    if (!opened && serviceReady && service.deferredPatch) service.saveDeferred()
     if (!serviceReady || opened === countedOpen) return
     countedOpen = opened
     service.panelOpened(opened)
@@ -120,11 +122,9 @@ Panel {
     var steps = Util.wheelSteps(sliderWheelAccumulator, deltaY)
     sliderWheelAccumulator = steps.remainder
     if (steps.steps === 0 || !serviceReady) return
-    var from = pendingTemp || temperature
-    var kelvin = Math.max(minTemp, Math.min(maxTemp, from - steps.steps * stepTemp))
-    pendingTemp = kelvin
-    service.preview(kelvin)
-    sliderSave.restart()
+    // The same steps as the icon's wheel and the arrow keys (one waiting
+    // value, not two that each saved their own, R8 fit N1).
+    service.nudgeTemperature(-steps.steps * stepTemp)
   }
 
   // The panel's Flickable, for the wheel over the slider and for Up and Down.
@@ -167,7 +167,15 @@ Panel {
   }
 
   function flipSwitch() {
-    if (serviceReady) service.setEnabled(!locusOn)
+    if (!serviceReady) return
+    // A slider change still waiting is saved first, without its preview,
+    // which would otherwise show after the switch (R8-N2).
+    if (sliderSave.running && pendingTemp) {
+      sliderSave.stop()
+      service.saveTemperature(pendingTemp)
+      pendingTemp = 0
+    }
+    service.setEnabled(!locusOn)
   }
 
   // Just the place. Where it came from shows in the buttons beside it.
