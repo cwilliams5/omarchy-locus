@@ -55,6 +55,9 @@ def answer(parts):
     if parts[:1] == ["gamma"]:
         if len(parts) == 1:
             return read("gamma", "100")
+        # While `failgamma` exists, a gamma change is refused.
+        if os.path.exists(os.path.join(state, "failgamma")):
+            return "Invalid gamma value"
         write("gamma", parts[1])
         return "ok"
     return "unknown request"

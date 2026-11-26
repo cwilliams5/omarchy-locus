@@ -151,14 +151,6 @@
     "from": "review1-safety"
   },
   {
-    "name": "S-teardown-clears-others-tint",
-    "file": "Service.qml",
-    "find": "    } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
-    "replace": "    } else if (((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
-    "why": "removal clears Omarchy's Night Light",
-    "from": "review1-safety"
-  },
-  {
     "name": "S-gamma-not-full-when-external",
     "file": "Service.qml",
     "find": "    if (externalHold) return Model.FULL_GAMMA\n",
@@ -2691,30 +2683,6 @@
     "find": "      root.gammaSent = reply === \"ok\" ? root.gammaRunValue : null\n",
     "replace": "      root.gammaSent = root.gammaRunValue\n",
     "why": "a gamma change that failed is taken as done, never retried",
-    "file": "Service.qml",
-    "from": "review10-safety"
-  },
-  {
-    "name": "R10-heldoffdown-never-cleared",
-    "find": "    if (!externalHold) heldOffDown = false\n",
-    "replace": "",
-    "why": "turned-off-elsewhere-while-down outlives the hold",
-    "file": "Service.qml",
-    "from": "review10-safety"
-  },
-  {
-    "name": "R10-socket-ready-keeps-down",
-    "find": "  function sunsetSocketReady() {\n    sunsetDown = false\n",
-    "replace": "  function sunsetSocketReady() {\n",
-    "why": "a connection that works doesn't clear 'down' (a timed-out look then reads as down)",
-    "file": "Service.qml",
-    "from": "review10-safety"
-  },
-  {
-    "name": "R10-reattach-load-failure-is-a-problem",
-    "find": "    if (reattaching) return\n",
-    "replace": "",
-    "why": "re-pointing a watcher reports the file unreadable",
     "file": "Service.qml",
     "from": "review10-safety"
   },

@@ -599,7 +599,9 @@ Quickshell 0.3.2.
     is down (the watch itself fires first), the IP lookup's 3-hour pace (the
     stand-in never answers), the 24-hour strip's minute timer, the location
     field's own Enter and Escape (a `TextField`; `setLocation` is tested),
-    the indicator's peek hold (no bar to hold offscreen), which monitor's
+    the indicator's peek hold (no bar to hold offscreen), a working
+    connection clearing "down" when the socket watch hasn't (the watch fires
+    first), which monitor's
     panel the indicator opens (offscreen no panel has a window, so every
     panel answers), Qt delivering real clicks and key presses to the panel's
     controls (their signals are fired instead), and the time zone read again
@@ -669,9 +671,11 @@ while Locus is on, its off switch clears an outside tint, removal and the
 command-line preview leave it); rounds 3 to 6 overnight 2026-11-24/25 and
 round 7 the next day, none of 5 to 7 with a critical or high issue. The live
 test passed on 2026-11-25 (Cody's installed copy is on `c65e522`, not main).
-Round 7's fit lows were built the same evening, then rounds 8 to 10 (8 and 10
-with no critical or high, 9 with one medium); Cody's standing goal is a round
-with no critical or high that Claude is comfortable stopping at.
+Round 7's fit lows were built the same evening, then rounds 8 to 11 (8, 10
+and 11 with no critical or high, 11 nothing above low; 9 one medium). Round
+11 is the stopping point (Cody's rule: no critical or high, and Claude
+comfortable); `docs/PLAN.md` round 11 has why, the redesign proposed for 2.1
+(a teardown the next instance cancels), and what the rounds cost.
 
 **Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
 off main: `omarchy plugin update` ships main to every user). Since the tag:

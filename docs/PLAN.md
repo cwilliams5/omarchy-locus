@@ -1634,11 +1634,42 @@ Fit (no critical, high or medium; five lows):
       (node test).
 
 **Where it stands after round 11.** Rounds 8, 10 and 11 had no critical or
-high issue, and round 11 nothing above low. What keeps turning up lows is one
-knot: telling the instance before's cleanup and hyprsunset's own resets
-(restarts, the identity profile) from a change made elsewhere, across reloads
-and restarts. The cancellable teardown proposed for 2.1 (a new instance
-cancels the old one's cleanup) would remove most of it.
+high issue, and round 11 nothing above low. The final mutation batch (51:
+every round 9 to 11 mutant on the final code, the three my 07:41 cleanup
+spoiled, the ones re-aimed since) killed 45; of the six survivors, four
+are equivalent now (dropped: the teardown's look-first makes its
+`!externalHold` guard redundant; `heldOffDown` resets at every reading, so its
+second reset went too; a re-pointed watcher sends no load failure; a
+working connection clears "down" only where the socket watch already has)
+and two were real test gaps, closed (a refused dimming change retried; the
+deep-red switch fade shows a step between, not just the crossing and the
+end).
+
+**The stopping point (Claude's call under Cody's rule, 2026-11-26).** By
+the strict-review skill's rule: no critical or high issue a user could
+plausibly hit, and the mutation check kills everything planted. Round 11
+qualifies. And by its other rule, "the same area three rounds running: stop
+patching and redesign": rounds 9, 10 and 11 all found their lows in one
+knot, telling the instance before's cleanup and hyprsunset's own resets
+(restarts, the identity profile) from a change made elsewhere, across
+reloads and restarts. Patching it further would keep adding flags
+(`heldOffDown`, `noteSaysNone`, `previewAtTeardown` came from rounds 9 to 11).
+The rule it's really trying to keep, in one sentence: **Locus only touches
+the screen while it still shows what Locus last put there, and no instance
+ever has to recognize another's cleanup.** The redesign for 2.1, for Cody to
+decide: a teardown that waits a few seconds and that the next instance
+cancels (so a reload or restart never clears the screen at all), with one
+runtime note of what Locus last put there. It would remove `Registry.clearedAt`,
+the `locus-cleared` marker and its wait, `consumeCleanup`, the no-note rule,
+`previewAtTeardown`, `noteSaysNone`/`handedOffBefore`, and the tint blink at
+every plugin install.
+
+**What rounds 8 to 11 cost** (85a83c1 to now): Service.qml 2,220 to 2,542
+lines (much of it comments), 158 to 172 properties, 214 to 241 `if`s;
+Model.js 1,548 to 1,606; Panel.qml 1,190 to 1,256. The code also carries
+about 80 finding IDs in comments (70 in Service.qml), which the skill now
+says belong in the plan and commit messages only: a cleanup before the
+release, since the marketplace reviewer reads every file.
 
 ## Log
 - 2026-11-25 evening: round 7's fit lows and the open R5-FF3 built with tests

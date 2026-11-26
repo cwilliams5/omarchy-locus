@@ -268,7 +268,6 @@ Item {
   // real on/off flip (Model.planFlipAt), 0 for never. Worked out on each check.
   property real elsewhereUntil: 0
   onExternalHoldChanged: {
-    if (!externalHold) heldOffDown = false
     elsewhereUntil = externalHold ? Model.planFlipAt(settings, location, Date.now()) : 0
     // The screen is someone else's now: the note of what Locus last set no
     // longer describes it (a restart would take that tint for Locus's, R3-M1).

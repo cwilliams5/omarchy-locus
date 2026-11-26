@@ -1662,9 +1662,14 @@ ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # fit: 11 sends of the same 1000K and 9 shader runs, an eval each).
 ctl set 500 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
 ctl off >/dev/null; await sun 6500 6 >/dev/null; sleep 3; before=$(requests); reset_calls; ctl on >/dev/null; sleep 4
-evals=$(grep -c '^hyprctl eval' "$dir/calls.txt")
-check "switched on at night into deep red: a few sends and shader runs, not one a step nor a snap at the end, and it ends at full red (rounds 10, 11 fit)" "$(( $(since "$before" | grep -c '^temperature 1000$') <= 5 )),$(( evals >= 2 && evals <= 5 )),$(await 'grep -c "/locus/warm-10-" "$state/shader" 2>/dev/null' 1 4)" "1,1,1"
+evals=$(grep -c '^hyprctl eval' "$dir/calls.txt"); between=$(grep -cE '/locus/warm-[2-9]-' "$dir/calls.txt")
+check "switched on at night into deep red: a few sends and shader runs, not one a step nor a snap at the end (a step between shown), and it ends at full red (rounds 10, 11 fit)" "$(( $(since "$before" | grep -c '^temperature 1000$') <= 5 )),$(( evals <= 5 && between >= 1 )),$(await 'grep -c "/locus/warm-10-" "$state/shader" 2>/dev/null' 1 4)" "1,1,1"
 ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' '' 6 >/dev/null; sleep 2.5
+# A dimming change hyprsunset refuses is tried again, not taken as done.
+touch "$state/failgamma"; ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; sleep 2
+refused=$(gam); rm -f "$state/failgamma"; qs_look
+check "a dimming change refused: tried again once hyprsunset takes it" "$refused,$(await gam 80 6)" "100,80"
+ctl dim off >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 # Removed while a send of Locus's own is still in flight (its answer not in
 # yet): the teardown's look accepts it, and the tint comes off (R9-N2).
 touch "$state/slowreply"; ctl set 2500 >/dev/null; sleep 2.7; t unload; rm -f "$state/slowreply"; sleep 3
