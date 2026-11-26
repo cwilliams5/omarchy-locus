@@ -153,8 +153,8 @@
   {
     "name": "S-teardown-clears-others-tint",
     "file": "Service.qml",
-    "find": "    } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {",
-    "replace": "    } else if (applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {",
+    "find": "    } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
+    "replace": "    } else if (((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
     "why": "removal clears Omarchy's Night Light",
     "from": "review1-safety"
   },
@@ -201,7 +201,7 @@
   {
     "name": "S-idle-down-polls",
     "file": "Service.qml",
-    "find": "    var idleDown = sunsetDown && (currentLevel() === Model.OFF_TEMP || (externalHold && heldOffDown)) && !previewing && !applyBusy",
+    "find": "    var idleDown = sunsetDown && currentLevel() === Model.OFF_TEMP && !previewing && !applyBusy",
     "replace": "    var idleDown = false",
     "why": "rule 2 exception: looks all day while hyprsunset is down",
     "from": "review1-safety"
@@ -497,8 +497,8 @@
   {
     "name": "probe-every-minute-while-down",
     "file": "Service.qml",
-    "find": "    var idleDown = sunsetDown && (currentLevel()",
-    "replace": "    var idleDown = false && (currentLevel()",
+    "find": "    var idleDown = sunsetDown && currentLevel()",
+    "replace": "    var idleDown = false && currentLevel()",
     "why": "reviewer mutant",
     "from": "review1-fit"
   },
@@ -649,15 +649,15 @@
   {
     "name": "teardown-leaves-tint",
     "file": "Service.qml",
-    "find": "    } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {",
-    "replace": "    } else if (false) {",
+    "find": "    } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
+    "replace": "    } else if (false && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
     "why": "removal leaves the tint on screen",
     "from": "round1"
   },
   {
     "name": "teardown-leaves-dim",
     "file": "Service.qml",
-    "find": "    if (dimmedByUs) {\n      Quickshell",
+    "find": "    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA)) {\n      Quickshell",
     "replace": "    if (false) {\n      Quickshell",
     "why": "removal leaves the screen dim",
     "from": "round1"
@@ -905,8 +905,8 @@
   {
     "name": "fade-resends-same",
     "file": "Service.qml",
-    "find": "    if (kelvin !== applyTarget) apply(kelvin)",
-    "replace": "    apply(kelvin)",
+    "find": "    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget))) apply(kelvin)",
+    "replace": "    if (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget)) apply(kelvin)",
     "why": "a fade sends the same value again at its end",
     "from": "round1"
   },
@@ -1121,8 +1121,8 @@
   {
     "name": "R2-refresh-before-settle",
     "file": "Service.qml",
-    "find": "  onOmarchyReadsOnChanged: nightLightRefresh.restart()",
-    "replace": "  onNightOnChanged: nightLightRefresh.restart()",
+    "find": "  onOmarchyReadsOnChanged: if (sentChange || inCharge()) nightLightRefresh.restart()",
+    "replace": "  onNightOnChanged: if (sentChange || inCharge()) nightLightRefresh.restart()",
     "why": "Omarchy's indicator is told to look before the tint has settled (it reads the old value)",
     "from": "review2-fit"
   },
@@ -1321,8 +1321,8 @@
   {
     "name": "teardown-skips-6000s",
     "file": "Service.qml",
-    "find": "    } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {",
-    "replace": "    } else if (!externalHold && applyTarget > 0 && applyTarget < Model.FRESH_TEMP) {",
+    "find": "    } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
+    "replace": "    } else if (!externalHold && ((applyTarget > 0 && applyTarget < Model.FRESH_TEMP)\n",
     "why": "removal leaves a 6000-6490K tint (R2-L3)",
     "from": "round2"
   },
@@ -1713,8 +1713,8 @@
   {
     "name": "R4-preview-end-while-down-kept",
     "file": "Service.qml",
-    "find": "      if (previewEnding) {\n        previewOutside = null\n        previewing = false\n      }\n      // (Not while turned off elsewhere: neutral is what was chosen, R9-M1.)\n      if ((currentLevel() !== Model.OFF_TEMP && !(externalHold && heldOffDown)) || previewing) {",
-    "replace": "      // (Not while turned off elsewhere: neutral is what was chosen, R9-M1.)\n      if ((currentLevel() !== Model.OFF_TEMP && !(externalHold && heldOffDown)) || previewing) {",
+    "find": "      if (previewEnding) {\n        previewOutside = null\n        previewing = false\n      }\n      if (currentLevel() !== Model.OFF_TEMP || previewing) {",
+    "replace": "      if (currentLevel() !== Model.OFF_TEMP || previewing) {",
     "why": "A preview ending while hyprsunset is down never ends: Locus keeps starting hyprsunset to show it.",
     "from": "review4-safety"
   },
@@ -2423,27 +2423,11 @@
     "from": "round9"
   },
   {
-    "name": "R9-M1-relaunch-under-held-off",
-    "file": "Service.qml",
-    "find": "      if ((currentLevel() !== Model.OFF_TEMP && !(externalHold && heldOffDown)) || previewing) {\n",
-    "replace": "      if (currentLevel() !== Model.OFF_TEMP || previewing) {\n",
-    "why": "turned off elsewhere, hyprsunset gone: Locus starts it again and re-tints (R9-M1)",
-    "from": "round9"
-  },
-  {
     "name": "R9-M1-down-flip-keeps-hold",
     "file": "Service.qml",
     "find": "      if (externalHold && lastPlanOn !== null && lastPlanOn !== plan.on) externalHold = false\n",
     "replace": "",
     "why": "a hold kept past the plan's flip while hyprsunset is down keeps the next night from starting it",
-    "from": "round9"
-  },
-  {
-    "name": "R9-M1-idle-flip-keeps-hold",
-    "file": "Service.qml",
-    "find": "    if (externalHold && heldOffDown && lastPlanOn !== null && lastPlanOn !== plan.on) externalHold = false\n",
-    "replace": "",
-    "why": "idle while held off and down, the plan's flip never ends the hold: no night",
     "from": "round9"
   },
   {
@@ -2457,8 +2441,8 @@
   {
     "name": "R9-L1-unseen-not-foreign",
     "file": "Service.qml",
-    "find": "        var foreign = heldBefore || (seen !== null && seen !== root.actualTemp\n",
-    "replace": "        var foreign = heldBefore || (false && seen !== null && seen !== root.actualTemp\n",
+    "find": "        var foreign = heldBefore || root.externalHold || (seen !== null && seen !== root.actualTemp\n",
+    "replace": "        var foreign = heldBefore || root.externalHold || (false && seen !== null && seen !== root.actualTemp\n",
     "why": "the preview's first look sees the unseen change but doesn't give it back (R9-L1)",
     "from": "round9"
   },
@@ -2553,7 +2537,7 @@
   {
     "name": "R9-N2-inflight-not-accepted",
     "file": "Service.qml",
-    "find": "    var sending = applyBusy && !applyOutside && applyTarget > 0 ? String(Model.hyprsunsetKelvin(applyTarget)) : \"\"\n",
+    "find": "    var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : \"\"\n",
     "replace": "    var sending = \"\"\n",
     "why": "removed with a send's answer still to come: the tint stays (R9-N2)",
     "from": "round9"
@@ -2669,5 +2653,125 @@
     "replace": "  onOmarchyReadsOnChanged: nightLightRefresh.restart()",
     "why": "Locus off: every press of Omarchy's toggle makes Locus refresh Omarchy's Night Light too (R9-FF5)",
     "from": "round9"
+  },
+  {
+    "name": "R10-header-whole-line",
+    "file": "Panel.qml",
+    "find": "          meta: root.headlineText() || root.statusText()",
+    "replace": "          meta: root.statusText()",
+    "why": "the header's one elided line loses \"until ...\" (round 10 fit)",
+    "from": "round10"
+  },
+  {
+    "name": "R10-detail-hidden",
+    "file": "Panel.qml",
+    "find": "          visible: root.headlineText() !== null\n",
+    "replace": "          visible: false\n",
+    "why": "the whole status line isn't shown under a short header",
+    "from": "round10"
+  },
+  {
+    "name": "R10-switchfade-resends-1000",
+    "file": "Service.qml",
+    "find": "    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget))) apply(kelvin)",
+    "replace": "    if (kelvin !== applyTarget) apply(kelvin)",
+    "why": "a switch fade into deep red sends the same 1000K about 11 times (round 10 fit)",
+    "from": "round10"
+  },
+  {
+    "name": "R10-switchfade-shader-each-step",
+    "file": "Service.qml",
+    "find": "    if (fadeTimer.running) return\n    // Nothing applied yet",
+    "replace": "    // Nothing applied yet",
+    "why": "a switch fade into deep red runs the shader script, an eval each, at every step (round 10 fit)",
+    "from": "round10"
+  },
+  {
+    "name": "R10-profile-minute-strict",
+    "file": "Model.js",
+    "find": "    if (at <= minute && (current < 0 || at > profiles.minutes[current])) current = i",
+    "replace": "    if (at < minute && (current < 0 || at > profiles.minutes[current])) current = i",
+    "why": "in a switch's own minute the profile before it counts (round 10 fit)",
+    "from": "review10-fit"
+  },
+  {
+    "name": "R10-broken-state-saved-automatic",
+    "find": "    if (stateFileProblem === \"\" && (forceState || stateJson !== writtenStateJson)) {\n",
+    "replace": "    if ((forceState || stateJson !== writtenStateJson)) {\n",
+    "why": "an automatic change (a hold ending, a detected place) saved over a broken state file",
+    "file": "Service.qml",
+    "from": "review10-safety"
+  },
+  {
+    "name": "R10-gamma-failure-trusted",
+    "find": "      root.gammaSent = reply === \"ok\" ? root.gammaRunValue : null\n",
+    "replace": "      root.gammaSent = root.gammaRunValue\n",
+    "why": "a gamma change that failed is taken as done, never retried",
+    "file": "Service.qml",
+    "from": "review10-safety"
+  },
+  {
+    "name": "R10-heldoffdown-never-cleared",
+    "find": "    if (!externalHold) heldOffDown = false\n",
+    "replace": "",
+    "why": "turned-off-elsewhere-while-down outlives the hold",
+    "file": "Service.qml",
+    "from": "review10-safety"
+  },
+  {
+    "name": "R10-socket-ready-keeps-down",
+    "find": "  function sunsetSocketReady() {\n    sunsetDown = false\n",
+    "replace": "  function sunsetSocketReady() {\n",
+    "why": "a connection that works doesn't clear 'down' (a timed-out look then reads as down)",
+    "file": "Service.qml",
+    "from": "review10-safety"
+  },
+  {
+    "name": "R10-reattach-load-failure-is-a-problem",
+    "find": "    if (reattaching) return\n",
+    "replace": "",
+    "why": "re-pointing a watcher reports the file unreadable",
+    "file": "Service.qml",
+    "from": "review10-safety"
+  },
+  {
+    "name": "R10-F1-idle-flip-missed",
+    "file": "Service.qml",
+    "find": "    if (idleDown && lastPlanOn !== null) {\n",
+    "replace": "    if (false) {\n",
+    "why": "idle while hyprsunset is down, the plan's flips go unrecorded: the next look acts on one long past (R10-F1)",
+    "from": "round10"
+  },
+  {
+    "name": "R10-F6-hold-meanwhile-ignored",
+    "file": "Service.qml",
+    "find": "        var foreign = heldBefore || root.externalHold || (seen !== null && seen !== root.actualTemp",
+    "replace": "        var foreign = heldBefore || (seen !== null && seen !== root.actualTemp",
+    "why": "a preview started while a check's look is out loses the change that look saw (R10-F6)",
+    "from": "round10"
+  },
+  {
+    "name": "R10-F3-unanswered-gamma-left",
+    "file": "Service.qml",
+    "find": "    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA)) {\n",
+    "replace": "    if (dimmedByUs) {\n",
+    "why": "removed while the first dimming change is unanswered: the screen stays dim (R10-F3)",
+    "from": "round10"
+  },
+  {
+    "name": "R10-F3-queued-named",
+    "file": "Service.qml",
+    "find": "    var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : \"\"",
+    "replace": "    var sending = applyBusy && !applyOutside && applyTarget > 0 ? String(Model.hyprsunsetKelvin(applyTarget)) : \"\"",
+    "why": "the teardown's look names the queued step, not the one on screen (R10-F3)",
+    "from": "round10"
+  },
+  {
+    "name": "R10-F3-queued-off-skips-clear",
+    "file": "Service.qml",
+    "find": "               || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))) {\n",
+    "replace": "               || false)) {\n",
+    "why": "a switch fade's queued 6500 skips the clear, its step left on screen (R10-F3)",
+    "from": "round10"
   }
 ]

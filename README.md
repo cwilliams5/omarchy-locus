@@ -75,9 +75,9 @@ A night light runs all day, so Locus is built to cost almost nothing:
 
 | | Sundown 1.x, which Locus grew from | Locus 2.0 |
 |---|---|---|
-| Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,600 a day with the defaults, up to about 2,300 with twilight fades, bedtime and dimming, about 2,900 with three-hour fades into deep red |
+| Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,600 a day with the defaults, about 1,800 with twilight fades, bedtime and dimming, about 2,900 with three-hour fades into deep red (up to about 3,100 with twilight far north) |
 | How | a new `hyprctl` process each time (about 9 ms of processor time) | a message on hyprsunset's own socket (about 0.1 ms) |
-| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change; and at each start, which includes every plugin reload (Omarchy reloads all plugins when any is installed, updated or changed), a handful: the settings folder check, the time zone, the shader check |
+| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint, around a preview, and after a plugin reload at night; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change; and at each start, which includes every plugin reload (Omarchy reloads all plugins when any is installed, updated or changed), a handful: the settings folder check, the time zone, the shader check |
 | Processor time | more than a minute a day | a few seconds a day |
 
 How it stays that small:
@@ -92,8 +92,9 @@ How it stays that small:
 - **It listens instead of polling** for the things it reacts to: Hyprland's
   events for focus, fullscreen and config reloads; file watchers for its
   settings and `hyprsunset.conf`.
-- **Nothing runs for the panel while it's closed,** and the 24-hour strip is
-  worked out once per day and setting, not every time the panel opens.
+- **The panel does almost nothing while it's closed** (its status line
+  follows each check), and the 24-hour strip is worked out once per day and
+  setting, not every time the panel opens.
 - **The deep-red shader script runs only when the shader changes,** not on
   every look. While the deep red itself is on (below 1000K), Hyprland draws
   through a screen shader every frame, a small GPU cost that hyprsunset's own
@@ -229,8 +230,9 @@ tint survived a suspend and resume.
   instead.
 - **Below 1000K, Locus's shader changes empty `hyprctl configerrors`:**
   each is a `hyprctl eval`, which clears Hyprland's list of config errors:
-  every step of the deep red (about 20 a night with the default fades) and
-  putting it back after each config reload (which drops it). To check a
+  every step of the deep red (about 20 a night with the default fades), once
+  for each switch or hold into or out of it, and putting it back after each
+  config reload (which drops it). To check a
   config change for errors at night, look right after the reload, or set a
   temperature of 1000K or more first. Above 1000K Locus never evals.
 
@@ -353,9 +355,10 @@ changes; while the panel is open only the mark moves, once a minute.
 
 `omarchy toggle nightlight` still works. It uses Omarchy's fixed 4000K, and
 Locus leaves that alone until its next scheduled change, even during a
-gradual change. Meanwhile Locus's panel says so ("Set elsewhere to 4000K
-until 6:42 PM", or "Turned off elsewhere until 6:30 AM"), and **Back to
-schedule** hands the screen back to Locus at once. The same goes for any
+gradual change. Meanwhile Locus's panel says so: "Set elsewhere" (or
+"Turned off elsewhere") in its header, and the whole line under it ("Set
+elsewhere to 4000K until 6:42 PM"), and **Back to schedule** hands the
+screen back to Locus at once. The same goes for any
 other change Locus didn't make, such as a `hyprctl hyprsunset temperature`
 command (a bare `identity` can't be seen: see Known limits), and
 it holds through a shell restart or plugin update, a paused app coming and

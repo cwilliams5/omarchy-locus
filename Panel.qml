@@ -217,6 +217,13 @@ Panel {
     return Status.line(serviceReady ? service : null, function(key) { return strings.t(key) }, clockText)
   }
 
+  // The header's own line: short when the whole one wouldn't fit there
+  // (it's one elided line), which then shows under the header (R10 fit:
+  // "Set elsewhere to 4000K unt..." lost when Locus takes over).
+  function headlineText() {
+    return Status.headline(serviceReady ? service : null, function(key) { return strings.t(key) })
+  }
+
   Item {
     id: anchorPoint
     anchors.fill: parent
@@ -310,7 +317,7 @@ Panel {
         PanelHero {
           width: parent.width
           title: strings.t("title")
-          meta: root.statusText()
+          meta: root.headlineText() || root.statusText()
           foreground: root.bar.foreground
           fontFamily: root.bar.fontFamily
           iconOpacity: root.nightOn ? 1.0 : 0.5
@@ -330,6 +337,19 @@ Panel {
               onToggled: root.flipSwitch()
             }
           }
+        }
+
+        // The whole status line, when the header shows a short one.
+        Text {
+          objectName: "statusDetail"
+          width: parent.width
+          visible: root.headlineText() !== null
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          text: visible ? root.statusText() : ""
+          color: root.bar.foreground
+          font.family: root.bar.fontFamily
+          font.pixelSize: Style.font.caption
         }
 
         // A settings file Locus can't read or save. Nothing is saved over it

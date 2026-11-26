@@ -196,7 +196,9 @@ ShellRoot {
       var line = find(p, "settingsProblem")
       var resume = find(p, "resumeButton")
       if (!svc) return JSON.stringify({ service: false, indicatorTooltip: indicatorLoader.item ? indicatorLoader.item.activeTooltipText : "" })
+      var detail = find(p, "statusDetail")
       return JSON.stringify({
+        heroMeta: p ? (p.headlineText() || p.statusText()) : "", detailShown: !!detail && detail.visible, detailText: detail ? detail.text : "",
         service: true, loaded: svc.settingsLoaded, problem: svc.settingsProblem, previewing: svc.previewing,
         temperature: svc.temperature, twilight: svc.twilight, holding: svc.holding, externalHold: svc.externalHold,
         actual: svc.actualTemp, paused: svc.pausedNow, frontFullscreen: svc.frontFullscreen, nightOn: svc.nightOn,
@@ -511,6 +513,7 @@ check "at rest, looks only (rule 1: nothing sent without a change)" "$(since "$b
 ctl pauseapp gimp on >/dev/null
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 check "turned off elsewhere while warm: said, with when Locus takes over" "$(st '.statusLine | test("^Turned off elsewhere until ")'),$(st .resumeShown)" "true,true"
+check "...the header says it short, and the whole line shows under it (it's one elided line)" "$(st .heroMeta),$(st .detailShown),$(st '.detailText | test("^Turned off elsewhere until ")')" "Turned off elsewhere,true,true"
 t front gimp; sleep 0.6; qs_look; t front foot; sleep 0.6; qs_look; sleep 2.5
 check "...a paused app coming and going doesn't end it (R1-M3)" "$(sun),$(st .externalHold)" "6500,true"
 ctl resume >/dev/null
@@ -637,9 +640,9 @@ t expireHold; qs_look
 check "a hold that runs out ends, and the night comes back" "$(await sun 2700 5),$(st .holding)" "2700,false"
 cp "$settings_dir/locus-state.json" "$dir/state-before.json"
 ctl hold off 60 >/dev/null; await sun 6500 4 >/dev/null
-printf '{ "override": ' > "$settings_dir/locus-state.json"; sleep 0.8
+printf '{ "override": ' > "$settings_dir/locus-state.json"; sleep 0.8; cp "$settings_dir/locus-state.json" "$dir/broken-state.json"
 t expireHold; qs_look
-check "a hold runs out while the state file is broken: it still ends (in memory)" "$(await sun 2700 5),$(st .holding)" "2700,false"
+check "a hold runs out while the state file is broken: it still ends (in memory), the file untouched (rule 13)" "$(await sun 2700 5),$(st .holding),$(cmp -s "$dir/broken-state.json" "$settings_dir/locus-state.json" && echo same || echo written)" "2700,false,same"
 cp "$dir/state-before.json" "$settings_dir/.s.tmp"; mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"; sleep 0.8
 
 # Late-night dimming: sent once, not on every look (rule 11); full brightness
@@ -824,9 +827,9 @@ check "no socket file, then hyprsunset starts: seen within a check (R2-L15)" "$(
 
 # A hyprsunset that accepts requests and never answers: Locus gives up on that
 # request (the socket's 2 s, then hyprctl's own 3 s limit) and carries on (R1-M1).
-touch "$state/hang"; qs_look; sleep 7; rm -f "$state/hang"
+touch "$state/hang"; qs_look; sleep 1; await 'st .probeBusy' false 15 >/dev/null; rm -f "$state/hang"
 before=$(requests); qs_look
-check "after a hung request, the next look still goes through (R1-M1)" "$(await "[ \$(since $before | grep -c '^temperature\$') -ge 1 ] && echo through" through 6),$(st .probeBusy)" "through,false"
+check "after a hung request, the next look still goes through (R1-M1)" "$(await "[ \$(since $before | grep -c '^temperature\$') -ge 1 ] && echo through" through 6),$(await 'st .probeBusy' false 6)" "through,false"
 
 # hyprsunset closing a connection before it answers (exiting mid-request):
 # Quickshell segfaulted on it, and with it the whole Omarchy shell (R2-H1).
@@ -1532,16 +1535,26 @@ check "...then the identity profile's 6000K: still off, held, nothing sent (R9-M
 rm -f "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
 before=$(requests); stop_sunset; start_sunset 6000; qs_look; sleep 2; qs_look; sleep 0.6
 check "...then hyprsunset restarted between two looks: still off, held, nothing sent (R9-M1)" "$(sun),$(st .externalHold),$(sends_since "$before")" "6000,true,0"
-stop_sunset; reset_calls; qs_look; sleep 3; qs_look; sleep 0.5
-check "...then hyprsunset gone: Locus doesn't start it again, still held (R9-M1)" "$(grep -c '^uwsm-app' "$dir/calls.txt"),$(st .externalHold)" "0,true"
-before=$(requests); start_sunset 6000; sleep 1.5; qs_look; sleep 2; qs_look; sleep 0.6
-check "...and when someone else starts it: still off, held, nothing sent (R9-M1)" "$(sun),$(st .externalHold),$(sends_since "$before")" "6000,true,0"
-# Turned off elsewhere, hyprsunset gone, then the plan's flips (the morning,
-# then the evening): the hold ends, and the next night starts hyprsunset.
-stop_sunset; qs_look; sleep 0.5; ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; sleep 1
-check "...the plan's flip with hyprsunset gone ends the hold" "$(st .externalHold)" "false"
-reset_calls; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null
-check "...and the next night starts hyprsunset and warms" "$(await 'grep -c "^uwsm-app -- hyprsunset" "$dir/calls.txt"' 1 6),$(await sun 2700 10)" "1,2700"
+before=$(requests); stop_sunset; reset_calls; qs_look
+check "...then hyprsunset gone: Locus starts it again for the night (R9-M1)" "$(await 'grep -c "^uwsm-app -- hyprsunset" "$dir/calls.txt"' 1 4),$(await sun 6000 6)" "1,6000"
+sleep 2; qs_look; sleep 0.6
+check "...and when it's back at 6000K: still off, held, nothing sent (R9-M1)" "$(sun),$(st .externalHold),$(sends_since "$before")" "6000,true,0"
+# Turned off elsewhere, hyprsunset down (it can't start), then the plan's
+# flips (the morning, then the evening): the hold ends, and the next night
+# starts hyprsunset and warms.
+touch "$state/nostart"; stop_sunset; qs_look; sleep 0.5; ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; sleep 1.5
+check "...the plan's flip with hyprsunset down ends the hold" "$(st .externalHold)" "false"
+rm -f "$state/nostart"; t poke lastStartAttempt 0; reset_calls; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null
+check "...and the next night starts hyprsunset and warms" "$(await 'grep -c "^uwsm-app -- hyprsunset" "$dir/calls.txt"' 1 12),$(await sun 2700 12)" "1,2700"
+sleep 2.5
+# Idle with hyprsunset down (a paused app at night), the night over
+# meanwhile; then Omarchy's toggle starts hyprsunset at 4000K in the day: left
+# alone (R10-F1: the old flip, seen when hyprsunset came back, cleared it).
+ctl pauseapp gimp on >/dev/null; t front gimp; await sun 6500 5 >/dev/null; sleep 2.5
+stop_sunset; qs_look; sleep 0.5; ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; sleep 1; t front -; ctl pauseapp gimp off >/dev/null; sleep 0.5
+before=$(requests); start_sunset 4000; sleep 1.5; qs_look; sleep 2; qs_look; sleep 0.6
+check "idle with hyprsunset down, the night over meanwhile, then 4000K as it starts: left alone (R10-F1)" "$(sun),$(st .externalHold),$(sends_since "$before")" "4000,true,0"
+ctl resume >/dev/null; await sun 6500 5 >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null
 sleep 2.5
 # A preview started after a change made elsewhere that Locus hasn't looked at
 # yet: it ends back at that change, held (R9-L1: it ended at neutral). The
@@ -1553,6 +1566,11 @@ echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 echo 4000 > "$state/sunset"; t iconWheel 120
 check "...and the icon's wheel there: shown, then 4000K given back, held (R9-L1)" "$(await sun 2600 3),$(await sun 4000 8),$(st .externalHold)" "2600,4000,true"
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6; ctl set 2700 >/dev/null; sleep 4; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# ...and one started while a check's look is still out, which sees that
+# change first: it ends back at it too (R10-F6).
+echo 4000 > "$state/sunset"; t lookThenPreview 2500
+check "a preview started while a look that sees a change made elsewhere is out: ends back at it, held (R10-F6)" "$(await sun 2500 3),$(await sun 4000 8),$(st .externalHold)" "2500,4000,true"
+echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 # A change made elsewhere during a preview, unseen, then a plugin reload or a
 # graceful restart before any look: that change stays, held (R9-L2: the
 # reload took it for Locus's own, "between" the preview and neutral).
@@ -1613,11 +1631,28 @@ ctl off >/dev/null; await sun 6500 5 >/dev/null; sleep 3; reset_calls
 echo 4000 > "$state/sunset"; qs_look; sleep 3; echo 6500 > "$state/sunset"; qs_look; sleep 3
 check "Locus off, a tint set elsewhere and taken off: Omarchy's Night Light isn't told by Locus (R9-FF5)" "$(grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt")" "0"
 ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Switching on at night into deep red (500K): the two-second fade sends
+# hyprsunset only what changes it, and the shader once, at its end (round 10
+# fit: 11 sends of the same 1000K and 9 shader runs, an eval each).
+ctl set 500 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+ctl off >/dev/null; await sun 6500 6 >/dev/null; sleep 3; before=$(requests); reset_calls; ctl on >/dev/null; sleep 4
+check "switched on at night into deep red: 1000K sent at most twice (reaching it, the end), the shader run once (round 10 fit)" "$(( $(since "$before" | grep -c '^temperature 1000$') <= 2 )),$(grep -c '^hyprctl eval' "$dir/calls.txt"),$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 4)" "1,1,1"
+ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' '' 6 >/dev/null; sleep 2.5
 # Removed while a send of Locus's own is still in flight (its answer not in
 # yet): the teardown's look accepts it, and the tint comes off (R9-N2).
 touch "$state/slowreply"; ctl set 2500 >/dev/null; sleep 2.7; t unload; rm -f "$state/slowreply"; sleep 3
 check "removed with a send's answer still to come: the tint comes off (R9-N2)" "$(sun)" "6500"
 t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Removed during the switch fade, one step on its way and the rest queued
+# behind it (the last, 6500K): that step doesn't stay on screen (R10-F3).
+touch "$state/slowreply"; ctl off >/dev/null; sleep 2.5; t unload; rm -f "$state/slowreply"; sleep 3
+check "removed during the switch fade off, a step still on its way: cleared to identity (R10-F3)" "$(sun),$(cat "$state/identity")" "6500,1"
+t load; t poke previewMilliseconds 3000; sleep 2; ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Removed while Locus's first dimming change hasn't been answered: it comes
+# off too (R10-F3).
+touch "$state/slowreply"; ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; sleep 2.7; t unload; rm -f "$state/slowreply"; sleep 3
+check "removed with its first dimming change unanswered: full brightness again (R10-F3)" "$(gam)" "100"
+t load; t poke previewMilliseconds 3000; sleep 2; ctl dim off >/dev/null; await gam 100 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 

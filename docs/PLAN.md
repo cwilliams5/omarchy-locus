@@ -21,6 +21,10 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-11-26: round 10 done** (no critical or high; one fit medium, and
+  round 9's own down-state machinery behind four safety lows, so not the
+  stopping point); fixed on `r10-fixes` (round 10, below). Next: round 11.
+  For Cody: R10-FF5 (the location field), and the 2.1 items.
 - **2026-11-26: round 9 done** (no critical or high; one medium, R9-M1,
   so not a stopping point); every finding fixed or decided on `r9-fixes`
   (round 9, below). Next: round 10.
@@ -1508,6 +1512,75 @@ Fit (no critical, high or medium; six lows):
 - [x] Tests: the documented ranges and paces pinned as numbers; an identity
       profile naming a temperature; the geocoder's first result; the slider
       showing a waiting step. The reviewer's survivors among those now killed.
+
+## Strict review, round 10 (2026-11-26, on dd26a11)
+
+Reports `locus-review10-safety.md` and `locus-review10-fit.md`. Neither found
+a critical or high issue; fit found one medium. Not the stopping point yet:
+four of safety's six lows came from round 9's own "held off while hyprsunset
+is down" machinery, so the fixes below simplify it, and round 11 follows.
+(Process: at 07:41 a cleanup of mine, `rm -rf /tmp/locus-service.*`, broke
+five test runs in flight, three of my round 9 mutation run's and two of the
+safety reviewer's; those mutants were re-run, and the reviewer was told.)
+
+Safety (no critical, high or medium; six lows, all reproduced):
+- [x] R10-F1: idle with hyprsunset down (no tint wanted: a paused app at
+      night, or the day), the plan's flips went unrecorded; when hyprsunset
+      next started (Omarchy's toggle, 4000K) the old flip was acted on and
+      cleared it. Idle now keeps step()'s bookkeeping current (a flip ends a
+      hold there too). Tested.
+- [x] R10-F2, F4, F5 (the "held off while down" state round 9 added): a
+      command-line preview there ended at the night; the panel said "Warm
+      until" without Back to schedule; a reload there put the night back.
+      Simplified instead of patched: Locus starts hyprsunset again for the
+      night as before round 9, and only remembers the held "off" across the
+      gap, so it sends nothing when hyprsunset comes back at 6000K. The
+      down state now lasts seconds. Tested (restructured R9-M1 checks: Locus
+      starts it, nothing sent, still held; the flips with it down).
+- [x] R10-F3: removal left the dimming on while its first gamma change was
+      unanswered, and a switch-fade step on screen when the next one was
+      queued (the teardown named the queued one, and skipped the clear when
+      it was 6500K). The teardown now resets an unanswered dimming and names
+      the send in flight. Tested both (a slow-answering stand-in).
+- [x] R10-F6: a preview started while a check's look was out lost the change
+      that look saw (its own look compared with the value just updated). A
+      hold seen meanwhile counts now. Tested.
+- [x] Its mutants: the broken-state guard for automatic changes (rule 13)
+      had no test: now checked (the file untouched as a hold runs out); its
+      four undecided ones (spoiled by my cleanup) are in the list.
+      `R10-unsettled-pace-5s` not added: while hyprsunset starts, the 1 s
+      pace is also set by `checkSoon`, so it's equivalent there.
+- [ ] Not changed: the fake hyprsunset serves clients in parallel (the real
+      one one at a time): R9-N2's check shows the teardown's acceptance of a
+      send in flight, which with the real one only matters for an answer
+      already written. A serial fake would mean reworking the hang checks.
+
+Fit (no critical or high; one medium, five lows):
+- [x] R10-FF1 (medium): "Set elsewhere to 4000K until 6:42 PM" was cut off in
+      the panel header (Omarchy's `PanelHero` meta is one elided line,
+      measured 259 px of 206). The header now says it short ("Set
+      elsewhere", "Turned off elsewhere", "Paused") and the whole line shows
+      under it (`Status.headline`). Tested.
+- [x] R10-FF2 (low, cost, the third door of R7-FF1): the two-second switch
+      fade into deep red sent the same `temperature 1000` about 11 times and
+      ran the shader script, a Hyprland eval each, about 9. It now sends only
+      what changes hyprsunset, with the shader at its end. Tested (at most two
+      1000K sends, one eval).
+- [x] R10-FF3: the minute of a profile switch untested: node test.
+- [x] R10-FF4 (claims): "up to about 2,300 looks with twilight, bedtime and
+      dimming" was about 1,800; deep red with twilight far north about 3,100.
+      README and CLAUDE.md corrected, and a node test now pins the figures.
+- [ ] R10-FF5 (release risk, for Cody): the location field is Omarchy's
+      `Ui/TextField`, a native text input, a class the marketplace reviewer
+      has blocked since 2026-11-10 ("no grandfathering"); it passed the
+      2.0.0 review at `25ff262`. Options: keep (it's in a Loader, only while
+      editing), or Omarchy's own non-native input. Decide before the
+      verification request.
+- [x] R10-FF6 (test quality): the R1-M1 check now awaits instead of sleeping
+      and reading once (it failed once under load).
+- [x] Nits: CLAUDE.md's status refreshed; "nothing runs for the panel while
+      it's closed" reworded. Not changed: `sendableKelvin`'s guard that can't
+      fire (equivalent), two checks per settings change (cheap).
 
 ## Log
 - 2026-11-25 evening: round 7's fit lows and the open R5-FF3 built with tests

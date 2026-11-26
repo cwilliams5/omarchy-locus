@@ -55,6 +55,7 @@
   "hold.movieTip": "Milder, at %1K, for two and a half hours, then back to the schedule",
   "status.movieUntil": "Movie mode until %1",
   "status.elsewhere": "Set elsewhere to %1K",
+  "status.elsewhereShort": "Set elsewhere",
   "status.elsewhereUntil": "Set elsewhere to %1K until %2",
   "status.elsewhereOff": "Turned off elsewhere",
   "status.elsewhereOffUntil": "Turned off elsewhere until %1",

@@ -49,7 +49,8 @@ Item {
     // Locus did (dimmedByUs), not the last known value, which a failed change
     // or a profile switch leaves unknown.
     // Every hyprctl here under `timeout`: it waits forever on a hung hyprsunset.
-    if (dimmedByUs) {
+    // (Also one sent but not answered yet: R10-F3.)
+    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA)) {
       Quickshell.execDetached(["timeout", "3", "hyprctl", "hyprsunset", "gamma", String(Model.FULL_GAMMA)])
       Registry.dimLeft = false
     }
@@ -75,7 +76,8 @@ Item {
     var shown = Registry.lastApplied ? String(Model.hyprsunsetKelvin(Registry.lastApplied)) : ""
     // A send of Locus's own whose reply isn't in yet (the switch fade, a
     // hyprctl fallback) is on screen too (R9-N2).
-    var sending = applyBusy && !applyOutside && applyTarget > 0 ? String(Model.hyprsunsetKelvin(applyTarget)) : ""
+    // The one being sent, not the next one queued behind it (R10-F3).
+    var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : ""
     var look = 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
       + '{ [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; } || exit 0; '
     if (previewing && previewOutside !== null && !externalHold) {
@@ -86,7 +88,10 @@ Item {
       Registry.lastApplied = 0
       Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" && { [ -z "$3" ] || printf "0 0\\n" > "$3"; }',
         "sh", shown, String(previewOutside), appliedFile.path, sending])
-    } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {
+    } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)
+               || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))) {
+      // (A fade step still on its way counts: a switch fade's queued 6500 left
+      // its last step on screen, R10-F3.)
       var stamp = Date.now()
       Registry.clearedAt = stamp
       // Omarchy's Night Light icon only reads hyprsunset when told: tell it,
@@ -295,7 +300,9 @@ Item {
   // which is no hand, so it's sent again.
   property bool applyFailed: false
   // Turned off elsewhere (neutral, held) when hyprsunset went down: still so
-  // when it comes back at 6000K (R9-M1).
+  // when it comes back at 6000K, whoever starts it (R9-M1; Locus does, for
+  // the night, and then sends nothing). Round 9 had Locus not start it and
+  // stop looking instead, which round 10 found five ways around.
   property bool heldOffDown: false
   // The previous look found hyprsunset not answering: a profile's value now is
   // hyprsunset's own start (0.4.0 applies the current profile before it opens
@@ -343,6 +350,10 @@ Item {
   // long hang stopped the re-send and Locus took its own old tint for a hand).
   property int timedOutLooks: 0
   property int queuedTarget: 0
+  // The send in flight: its value, and whether it gives back a tint set
+  // elsewhere (the teardown's look accepts it, R9-N2, R10-F3).
+  property int sendingTarget: 0
+  property bool sendingOutside: false
   // A look, a send or a gamma change in flight (see sunsetRequest).
   property bool probeBusy: false
   property bool applyBusy: false
@@ -755,7 +766,9 @@ Item {
         // Not Locus's: a tint held as set elsewhere, or one this look is the
         // first to see (not what Locus last knew on screen; both neutral is
         // no change).
-        var foreign = heldBefore || (seen !== null && seen !== root.actualTemp
+        // (A hold seen by a check's look answered meanwhile counts too:
+        // actualTemp is that tint then, R10-F6.)
+        var foreign = heldBefore || root.externalHold || (seen !== null && seen !== root.actualTemp
           && !(seen >= Model.FRESH_TEMP && root.actualTemp !== null && root.actualTemp >= Model.FRESH_TEMP))
         // Give that back at the end. Neutral while Locus wants neutral (or
         // hyprsunset down): there's nothing to give back.
@@ -1107,8 +1120,12 @@ Item {
     if (progress < 0) progress = 1
     if (progress >= 1) fadeTimer.stop()
     // Near the end several 100 ms steps round to the same value: send it once.
+    // Below 1000K hyprsunset is told 1000 whatever the step, so only the end
+    // is sent there, and the shader waits for the end too (syncShader): into
+    // or out of deep red a fade sent the same 1000 about 11 times and ran
+    // the shader script, a Hyprland eval each, about 9 (round 10 fit).
     var kelvin = Model.mixKelvin(fadeFrom, fadeTarget, progress)
-    if (kelvin !== applyTarget) apply(kelvin)
+    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget))) apply(kelvin)
     syncGamma()
   }
 
@@ -1282,10 +1299,17 @@ Item {
     // Look first; step() decides what to send once hyprsunset has answered. A
     // look already under way, or the one that follows a send, does the same.
     // While hyprsunset is down and not needed, the socket watch below wakes us.
-    // Turned off elsewhere and hyprsunset down: neutral is what was chosen, so
-    // no looks either (R9-M1), until the plan's flip ends that hold.
-    if (externalHold && heldOffDown && lastPlanOn !== null && lastPlanOn !== plan.on) externalHold = false
-    var idleDown = sunsetDown && (currentLevel() === Model.OFF_TEMP || (externalHold && heldOffDown)) && !previewing && !applyBusy
+    var idleDown = sunsetDown && currentLevel() === Model.OFF_TEMP && !previewing && !applyBusy
+    // Idle while hyprsunset is down, the plan still flips: step()'s
+    // bookkeeping follows here (nothing on screen to change), as a look's
+    // would. Left behind, the next look acted on a flip long past and undid
+    // whatever had started hyprsunset (Omarchy's toggle's 4000K, R10-F1).
+    if (idleDown && lastPlanOn !== null) {
+      if (lastPlanOn !== plan.on) externalHold = false
+      lastPlanOn = plan.on
+      lastWant = wantOn()
+      lastLevel = Model.OFF_TEMP
+    }
     if (!probeBusy && !applyBusy && !idleDown) startProbe()
     else if (idleDown && sunsetSocketMissing) sunsetWatch.reload()
     syncShader()
@@ -1485,6 +1509,8 @@ Item {
     // Even 6500K tints the screen, so off also restores the identity matrix.
     var target = Number(applyTarget)
     var outside = applyOutside
+    sendingTarget = target
+    sendingOutside = outside
     applyBusy = true
     sunsetRequest(["temperature", String(Model.hyprsunsetKelvin(target))], function(reply) {
       root.applyFailed = reply !== "ok"
@@ -1565,6 +1591,8 @@ Item {
   // to -1), and once at start to clear a leftover. Not on every check: a run
   // costs about 80 ms and a dozen processes.
   function syncShader() {
+    // During the two-second switch fade the shader waits for its last step.
+    if (fadeTimer.running) return
     // Nothing applied yet: only the start-up clear of a leftover (step -1 to 0).
     if (!applyTarget && shaderStep !== -1) return
     // Queued even at 0: the run in progress may be putting the shader on.
@@ -1635,8 +1663,7 @@ Item {
         previewOutside = null
         previewing = false
       }
-      // (Not while turned off elsewhere: neutral is what was chosen, R9-M1.)
-      if ((currentLevel() !== Model.OFF_TEMP && !(externalHold && heldOffDown)) || previewing) {
+      if (currentLevel() !== Model.OFF_TEMP || previewing) {
         // Not running, and needed. Starting it only when needed keeps days free
         // of it. Every 10 s and a look a second while it starts; if it still
         // isn't up after 30 tries, every 5 minutes at the usual pace (rule 2),

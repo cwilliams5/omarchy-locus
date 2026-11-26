@@ -29,6 +29,17 @@ function line(service, t, clock) {
   return t("status.off")
 }
 
+// The panel header's line is one elided line (Omarchy's PanelHero meta): for
+// a line that wouldn't fit there ("Set elsewhere to 4000K until 6:42 PM",
+// "Paused for" a long app name), a short one, and the panel shows the whole
+// line under the header. Null when the line itself is short.
+function headline(service, t) {
+  if (!service || service.previewing) return null
+  if (service.elsewhere) return service.elsewhereOff ? t("status.elsewhereOff") : t("status.elsewhereShort")
+  if (service.pausedNow && service.frontLabel !== "") return t("status.pausedPlain")
+  return null
+}
+
 function tooltip(service, t, clock, kelvin) {
   var text = line(service, t, clock)
   // No service (Locus disabled under the indicators route): right-click can't

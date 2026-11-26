@@ -140,10 +140,15 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      on screen is then Locus's (`applyTarget = ownTarget`), or after a
      give-back the next look took it for a new hand (R8-F2);
    - "turned off elsewhere" (neutral, held) through hyprsunset's own 6000K
-     (its identity profile, Omarchy's at 07:00, or a restart), and while
-     hyprsunset is down (`heldOffDown`: not started again, no looks, the
-     plan's flip still ends the hold): nothing changed on screen, so nothing
-     is sent (R9-M1: every winter morning the night came back);
+     (its identity profile, Omarchy's at 07:00, or a restart, including one
+     Locus makes for the night after it went down: `heldOffDown` remembers
+     the gap): nothing changed on screen, so nothing is sent (R9-M1: every
+     winter morning the night came back). Round 9 also stopped Locus
+     starting hyprsunset and looking in that state; round 10 found five ways
+     around that, so it was taken out;
+   - idle while hyprsunset is down, the plan's flips are still recorded
+     (step()'s bookkeeping, in `tick`): a flip first seen when hyprsunset came
+     back undid whatever had started it (R10-F1);
    - a reload's first look after a preview: "between" the last value and the
      level counts only for a fade cut short, not a preview's far value
      (`Registry.previewAtTeardown`), and a teardown that finds someone
@@ -152,9 +157,10 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      own (`Model.currentProfileValue`; R9-L3: Omarchy's toggle's 4000K passed
      for the 4000K profile Omarchy's stock file suggests, at any hour).
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
-   without looking. Strict review rounds 1 to 9 found twenty-six ways this
-   used to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1,
-   M2; R4-F1, F3, F5; R5-F2; R6-F2; R7-F1, F2; R8-F1, F2; R9-M1, L1, L2, L3).
+   without looking. Strict review rounds 1 to 10 found twenty-eight ways
+   this used to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1,
+   M1, M2; R4-F1, F3, F5; R5-F2; R6-F2; R7-F1, F2; R8-F1, F2; R9-M1, L1, L2,
+   L3; R10-F1, F6).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
@@ -165,9 +171,10 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    (at most 30 tries, a look that timed out counting as one, then the usual
    pace and a launch every 5 minutes: R1-L1, R5-F4). The fork began at a fixed
    15 s (5,760 checks a day); this is about 1,470 checks a day with the
-   defaults, about 1,600 looks with the look after each send (round 8's
-   simulation: up to about 2,300 with twilight fades, bedtime and dimming,
-   about 2,900 with three-hour fades into deep red). A one-minute ceiling is
+   defaults, about 1,600 looks with the look after each send (round 10's
+   simulations, also a node test: about 1,800 with twilight fades, bedtime
+   and dimming; about 2,900 with three-hour fades into deep red, up to about
+   3,100 with twilight at high latitudes). A one-minute ceiling is
    what lets changes made elsewhere, and a restarted hyprsunset, be noticed.
 3. **Fade steps are spaced `STEP_MIREDS` (3) apart and sent only from
    `MIN_SEND_MIREDS` (1.5).** The half step is not a typo: temperatures are
@@ -179,7 +186,12 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    though, hyprsunset is told 1000 whatever the step, so a step is sent only
    when the shader's step changes, and at the fade's end (`Model.sameOnScreen`;
    R7-FF1: every step re-sent `temperature 1000`, and hyprsunset re-commits
-   its matrix to every monitor each time).
+   its matrix to every monitor each time). A jump is judged on what
+   hyprsunset is told and against the schedule's own step (`Model.nextSend`,
+   R9-FF1: each shader step had become a two-second fade), and the
+   two-second switch fade sends only what changes hyprsunset, with the
+   shader at its end (round 10 fit: 11 sends of the same 1000K and 9
+   shader runs, a Hyprland eval each, per switch into deep red).
 4. **Real fullscreen only: Hyprland's fullscreen bit 2.** A maximized window
    reports fullscreen 1 (Omarchy's Super+Shift+F can use maximized mode),
    and a workspace reports both as `hasFullscreen`. Omarchy's own bar uses the
@@ -529,7 +541,7 @@ Quickshell 0.3.2.
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 360 checks, 13 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 365 checks, 13 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
@@ -629,7 +641,7 @@ Plain, practical, Windows terms where they help, no hype, no emoji. See
 `branding/BRANDING.md` for the project's own voice notes (no health claims;
 temperatures as `3000K`). Commit messages say what changed and why.
 
-## Status and open ideas (2026-11-25)
+## Status and open ideas (2026-11-26)
 
 **Released and public.** v2.0.0 (tag on e590349, 2026-11-20); the history of
 how it got here is `docs/PLAN.md`. The go-public run (Cody's skill) is done;
@@ -654,7 +666,9 @@ while Locus is on, its off switch clears an outside tint, removal and the
 command-line preview leave it); rounds 3 to 6 overnight 2026-11-24/25 and
 round 7 the next day, none of 5 to 7 with a critical or high issue. The live
 test passed on 2026-11-25 (Cody's installed copy is on `c65e522`, not main).
-Round 7's fit lows were built the same evening, then round 8.
+Round 7's fit lows were built the same evening, then rounds 8 to 10 (8 and 10
+with no critical or high, 9 with one medium); Cody's standing goal is a round
+with no critical or high that Claude is comfortable stopping at.
 
 **Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
 off main: `omarchy plugin update` ships main to every user). Since the tag:
@@ -663,9 +677,9 @@ fb8763a, 25ff262 (marketplace review), then on the branch: the preview fix
 the schedule back, undoing it), the settings rules (rule 13), the offscreen
 service test and mutation check, and the README (hyprsunset#103 fixed
 upstream; the indicators route hides the icon by command, with a warning
-not to drag it off). Version is 2.0.1 in `manifest.json`. Also the "set elsewhere" status line (below). Left: round 8's
-outcome, release notes Cody approves, merge, release, then the Plugin
-verification form.
+not to drag it off). Version is 2.0.1 in `manifest.json`. Also the "set elsewhere" status line (below). Left: the
+review rounds' end, a live test of the final code, release notes Cody
+approves, merge, release, then the Plugin verification form.
 
 **Omarchy's own Night Light** (Cody, 2026-11-24): no `shell.json` writes to
 remove it (rule 10 and the README's promise; and a disabled Locus would

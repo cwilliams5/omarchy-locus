@@ -1153,6 +1153,21 @@ test("the service's send decision: a fade's last step always lands, a tiny middl
   assert.strictEqual(Model.nextSend(null, 3000, s, place, night), "step", "the first value")
 })
 
+test("the documented look counts hold (README, Battery; CLAUDE.md rule 2)", () => {
+  // A day's checks plus the look after each send, as the service paces them.
+  const looks = (patch, where, day) => {
+    const run = simulate(settings(patch), where, day, day + 86400000)
+    return run.checks.length + run.steps.length
+  }
+  const oslo = { latitude: 59.91, longitude: 10.75, source: "custom", label: "" }
+  for (const day of [at(2026, 6, 21, 12), at(2026, 12, 21, 12)]) {
+    assert.ok(looks({ mode: "sun" }, place, day) < 1650, "defaults")
+    for (const where of [place, oslo])
+      assert.ok(looks({ mode: "sun", twilight: true, bedtime: true, dim: true }, where, day) < 1900, "twilight, bedtime and dimming")
+    assert.ok(looks({ mode: "custom", fadeIn: 180, fadeOut: 180, temperature: 500 }, place, day) < 3000, "three-hour fades into deep red")
+  }
+})
+
 test("the documented ranges and paces are what the code uses", () => {
   // Pinned as numbers: asserting them against the constants themselves
   // checked nothing (round 9).
@@ -1331,6 +1346,9 @@ test("profiles with a temperature read back as that temperature", () => {
   assert.strictEqual(Model.currentProfileValue(profiles, at(2026, 11, 5, 21)), 4000, "the 20:00 one at 21:00")
   assert.strictEqual(Model.currentProfileValue(profiles, at(2026, 11, 5, 5)), 4000, "before 07:00: yesterday's 20:00 one")
   assert.strictEqual(Model.currentProfileValue({ minutes: [], values: [] }, at(2026, 11, 5, 5)), null)
+  // In the switch's own minute (Locus's look 2 s after it lands there).
+  assert.strictEqual(Model.currentProfileValue(profiles, at(2026, 11, 5, 20, 0) + 30000), 4000, "20:00:30")
+  assert.strictEqual(Model.currentProfileValue(profiles, at(2026, 11, 5, 19, 59) + 30000), Model.FRESH_TEMP, "19:59:30")
 })
 
 test("a switch time between two looks is hyprsunset's, not a hand", () => {
