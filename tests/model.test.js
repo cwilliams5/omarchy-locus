@@ -1153,6 +1153,15 @@ test("the service's send decision: a fade's last step always lands, a tiny middl
   assert.strictEqual(Model.nextSend(null, 3000, s, place, night), "step", "the first value")
 })
 
+test("the end of the bedtime fade is a due moment (the service wakes for it)", () => {
+  const s = settings({ mode: "custom", onTime: "21:00", offTime: "07:00", temperature: 3000, bedtime: true,
+    bedtimeAt: "22:30", bedtimeTemperature: 2200 })
+  const bed = Model.bedtimeAt(s, place, at(2026, 11, 5, 22, 40))
+  assert.ok(bed && bed.lengthMs > 0, "bedtime fades")
+  const end = bed.start + bed.lengthMs
+  assert.strictEqual(Model.nextDueAt(s, place, end - 1000, []) <= end, true, "due by its end")
+})
+
 test("the documented look counts hold (README, Battery; CLAUDE.md rule 2)", () => {
   // A day's checks plus the look after each send, as the service paces them.
   const looks = (patch, where, day) => {

@@ -905,8 +905,8 @@
   {
     "name": "fade-resends-same",
     "file": "Service.qml",
-    "find": "    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget))) apply(kelvin)",
-    "replace": "    if (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget)) apply(kelvin)",
+    "find": "    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget)\n",
+    "replace": "    if ((progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget)\n",
     "why": "a fade sends the same value again at its end",
     "from": "round1"
   },
@@ -1961,8 +1961,8 @@
   {
     "name": "R5-off-without-identity",
     "file": "Service.qml",
-    "find": "      if (target === Model.OFF_TEMP && reply === \"ok\") root.sunsetRequest([\"identity\"], root.applyDone)\n      else root.applyDone()\n",
-    "replace": "      root.applyDone()\n",
+    "find": "      if ((target === Model.OFF_TEMP || (outside && target >= Model.FRESH_TEMP)) && reply === \"ok\") root.sunsetRequest([\"identity\"], root.applyDone)",
+    "replace": "      if (false) root.sunsetRequest([\"identity\"], root.applyDone)",
     "why": "Locus's own off leaves hyprsunset's 6500K matrix (a slight tint), not identity",
     "from": "review5-safety"
   },
@@ -2153,8 +2153,8 @@
   {
     "name": "r7-identity-on-warm-steps",
     "file": "Service.qml",
-    "find": "if (target === Model.OFF_TEMP && reply === \"ok\") root.sunsetRequest",
-    "replace": "if (target >= Model.FRESH_TEMP && reply === \"ok\") root.sunsetRequest",
+    "find": "(target === Model.OFF_TEMP || (outside && target >= Model.FRESH_TEMP)) && reply === \"ok\") root.sunsetRequest",
+    "replace": "(target >= Model.FRESH_TEMP || (outside && target >= Model.FRESH_TEMP)) && reply === \"ok\") root.sunsetRequest",
     "why": "identity after every 6010-6490K step: the warm-up's start is neutral on screen while hyprsunset reports it",
     "from": "review7-fit"
   },
@@ -2423,14 +2423,6 @@
     "from": "round9"
   },
   {
-    "name": "R9-M1-down-flip-keeps-hold",
-    "file": "Service.qml",
-    "find": "      if (externalHold && lastPlanOn !== null && lastPlanOn !== plan.on) externalHold = false\n",
-    "replace": "",
-    "why": "a hold kept past the plan's flip while hyprsunset is down keeps the next night from starting it",
-    "from": "round9"
-  },
-  {
     "name": "R9-L1-no-look-at-start",
     "file": "Service.qml",
     "find": "    } else if (externalHold || (!previewing && takeOver !== true)) {\n",
@@ -2673,17 +2665,9 @@
   {
     "name": "R10-switchfade-resends-1000",
     "file": "Service.qml",
-    "find": "    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget))) apply(kelvin)",
+    "find": "    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget)\n        || Math.abs(Model.extraWarmStep(kelvin) - Model.extraWarmStep(applyTarget)) >= 3)) apply(kelvin)",
     "replace": "    if (kelvin !== applyTarget) apply(kelvin)",
     "why": "a switch fade into deep red sends the same 1000K about 11 times (round 10 fit)",
-    "from": "round10"
-  },
-  {
-    "name": "R10-switchfade-shader-each-step",
-    "file": "Service.qml",
-    "find": "    if (fadeTimer.running) return\n    // Nothing applied yet",
-    "replace": "    // Nothing applied yet",
-    "why": "a switch fade into deep red runs the shader script, an eval each, at every step (round 10 fit)",
     "from": "round10"
   },
   {
@@ -2773,5 +2757,77 @@
     "replace": "               || false)) {\n",
     "why": "a switch fade's queued 6500 skips the clear, its step left on screen (R10-F3)",
     "from": "round10"
+  },
+  {
+    "name": "R11-F1-pace-stuck",
+    "file": "Service.qml",
+    "find": "        applySettled = true\n        applyAttempts = 0\n        step()\n        return\n",
+    "replace": "        step()\n        return\n",
+    "why": "after Locus starts hyprsunset under a held off, it looks every second till morning (R11-F1)",
+    "from": "round11"
+  },
+  {
+    "name": "R11-F2-first-look-fresh",
+    "file": "Service.qml",
+    "find": "      if (lastPlanOn === null && reported === Model.FRESH_TEMP && !previewing && handedOffBefore()) {\n",
+    "replace": "      if (false) {\n",
+    "why": "a reload or restart while the off is held at 6000K brings the night back (R11-F2)",
+    "from": "round11"
+  },
+  {
+    "name": "R11-F2-note-zero-unseen",
+    "file": "Service.qml",
+    "find": "      if (parts[0] === \"0\") root.noteSaysNone = true\n",
+    "replace": "",
+    "why": "after a shell restart, a note of 0 reads as no note: the held off is lost",
+    "from": "round11"
+  },
+  {
+    "name": "R11-F4-giveback-no-identity",
+    "file": "Service.qml",
+    "find": "(target === Model.OFF_TEMP || (outside && target >= Model.FRESH_TEMP)) && reply === \"ok\"",
+    "replace": "target === Model.OFF_TEMP && reply === \"ok\"",
+    "why": "a neutral tint given back after a preview stays a faint 6000K (R11-F4)",
+    "from": "round11"
+  },
+  {
+    "name": "R11-failed-while-down",
+    "file": "Service.qml",
+    "find": "      root.applyFailed = reply !== \"ok\" && !root.sunsetDown\n",
+    "replace": "      root.applyFailed = reply !== \"ok\"\n",
+    "why": "a send that failed while hyprsunset was down is re-sent over Omarchy's toggle starting it",
+    "from": "round11"
+  },
+  {
+    "name": "R11-fade-shader-at-end-only",
+    "file": "Service.qml",
+    "find": "        || Math.abs(Model.extraWarmStep(kelvin) - Model.extraWarmStep(applyTarget)) >= 3)) apply(kelvin)",
+    "replace": "        || false)) apply(kelvin)",
+    "why": "a switch fade into deep red is a 2 s pause and a snap (round 11 fit)",
+    "from": "round11"
+  },
+  {
+    "name": "R11-fade-shader-every-step",
+    "file": "Service.qml",
+    "find": "        || Math.abs(Model.extraWarmStep(kelvin) - Model.extraWarmStep(applyTarget)) >= 3)) apply(kelvin)",
+    "replace": "        || Math.abs(Model.extraWarmStep(kelvin) - Model.extraWarmStep(applyTarget)) >= 1)) apply(kelvin)",
+    "why": "a switch fade into deep red runs the shader at every step (round 10 fit)",
+    "from": "round11"
+  },
+  {
+    "name": "R11-headline-twice",
+    "file": "Panel.qml",
+    "find": "    return short !== null && short !== statusText() ? short : null",
+    "replace": "    return short",
+    "why": "Turned off elsewhere said twice in Always mode (round 11 fit)",
+    "from": "round11"
+  },
+  {
+    "name": "R11-bedtime-end-not-due",
+    "file": "Model.js",
+    "find": "    due.push(bed.start + bed.lengthMs)\n",
+    "replace": "",
+    "why": "the end of the bedtime fade isn't a due moment",
+    "from": "review11-fit"
   }
 ]

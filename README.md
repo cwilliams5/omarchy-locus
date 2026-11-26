@@ -230,8 +230,8 @@ tint survived a suspend and resume.
   instead.
 - **Below 1000K, Locus's shader changes empty `hyprctl configerrors`:**
   each is a `hyprctl eval`, which clears Hyprland's list of config errors:
-  every step of the deep red (about 20 a night with the default fades), once
-  for each switch or hold into or out of it, and putting it back after each
+  every step of the deep red (about 20 a night with the default fades), three
+  or four for each switch or hold into or out of it, and putting it back after each
   config reload (which drops it). To check a
   config change for errors at night, look right after the reload, or set a
   temperature of 1000K or more first. Above 1000K Locus never evals.

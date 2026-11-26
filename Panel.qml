@@ -217,11 +217,15 @@ Panel {
     return Status.line(serviceReady ? service : null, function(key) { return strings.t(key) }, clockText)
   }
 
-  // The header's own line: short when the whole one wouldn't fit there
-  // (it's one elided line), which then shows under the header (R10 fit:
-  // "Set elsewhere to 4000K unt..." lost when Locus takes over).
+  // The header's own line: short for the statuses whose whole line can be
+  // too long for it (it's one elided line: a time added, an app's name),
+  // which then shows under the header (R10 fit: "Set elsewhere to 4000K
+  // unt..." lost when Locus takes over).
   function headlineText() {
-    return Status.headline(serviceReady ? service : null, function(key) { return strings.t(key) })
+    var short = Status.headline(serviceReady ? service : null, function(key) { return strings.t(key) })
+    // Not when it says all there is ("Turned off elsewhere" in Always mode,
+    // with no time to add): it showed twice (round 11 fit).
+    return short !== null && short !== statusText() ? short : null
   }
 
   Item {
@@ -315,6 +319,7 @@ Panel {
         spacing: Style.space(14)
 
         PanelHero {
+          objectName: "hero"
           width: parent.width
           title: strings.t("title")
           meta: root.headlineText() || root.statusText()
@@ -1110,6 +1115,10 @@ Panel {
         font.family: root.bar.fontFamily
         font.pixelSize: Style.font.body
         font.bold: true
+        // A value too long for the box shrinks a little rather than losing
+        // its end ("15 min before sunset" was cut off, round 11 fit).
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: Style.font.caption
         elide: Text.ElideRight
         anchors.verticalCenter: parent.verticalCenter
       }

@@ -189,9 +189,11 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    its matrix to every monitor each time). A jump is judged on what
    hyprsunset is told and against the schedule's own step (`Model.nextSend`,
    R9-FF1: each shader step had become a two-second fade), and the
-   two-second switch fade sends only what changes hyprsunset, with the
-   shader at its end (round 10 fit: 11 sends of the same 1000K and 9
-   shader runs, a Hyprland eval each, per switch into deep red).
+   two-second switch fade sends only what changes hyprsunset, and below
+   1000K a step only when the shader moves three of its ten steps (round 10
+   fit: 11 sends of the same 1000K and 9 shader runs, a Hyprland eval each,
+   per switch into deep red; round 11: holding it all to the end was a pause
+   and a snap).
 4. **Real fullscreen only: Hyprland's fullscreen bit 2.** A maximized window
    reports fullscreen 1 (Omarchy's Super+Shift+F can use maximized mode),
    and a workspace reports both as `hasFullscreen`. Omarchy's own bar uses the
@@ -541,7 +543,7 @@ Quickshell 0.3.2.
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 365 checks, 13 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 370 checks, 13 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
@@ -574,7 +576,8 @@ Quickshell 0.3.2.
     shell by display). It runs on New York's clock (`TZ`), and checks both
     daylight-saving changes inside the shell's own engine (QV4 builds local
     times differently from node, R6-F4).
-  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 9 hours
+  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 15 to
+    19 hours for all 350-odd
     for all of them; a run that hits the 25-minute limit is TIMEOUT,
     undecided; `--confirm` runs the service test again for each mutant it
     killed and calls a kill that doesn't repeat FLAKY: a racy check once

@@ -198,7 +198,7 @@ ShellRoot {
       if (!svc) return JSON.stringify({ service: false, indicatorTooltip: indicatorLoader.item ? indicatorLoader.item.activeTooltipText : "" })
       var detail = find(p, "statusDetail")
       return JSON.stringify({
-        heroMeta: p ? (p.headlineText() || p.statusText()) : "", detailShown: !!detail && detail.visible, detailText: detail ? detail.text : "",
+        heroMeta: find(p, "hero") ? find(p, "hero").meta : "missing", detailShown: !!detail && detail.visible, detailText: detail ? detail.text : "",
         service: true, loaded: svc.settingsLoaded, problem: svc.settingsProblem, previewing: svc.previewing,
         temperature: svc.temperature, twilight: svc.twilight, holding: svc.holding, externalHold: svc.externalHold,
         actual: svc.actualTemp, paused: svc.pausedNow, frontFullscreen: svc.frontFullscreen, nightOn: svc.nightOn,
@@ -514,6 +514,9 @@ ctl pauseapp gimp on >/dev/null
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 check "turned off elsewhere while warm: said, with when Locus takes over" "$(st '.statusLine | test("^Turned off elsewhere until ")'),$(st .resumeShown)" "true,true"
 check "...the header says it short, and the whole line shows under it (it's one elided line)" "$(st .heroMeta),$(st .detailShown),$(st '.detailText | test("^Turned off elsewhere until ")')" "Turned off elsewhere,true,true"
+ctl schedule always >/dev/null; sleep 0.5
+check "...in Always mode (no time to add): said once, no line under it (round 11 fit)" "$(st .heroMeta),$(st .detailShown)" "Turned off elsewhere,false"
+ctl schedule custom >/dev/null; sleep 0.5
 t front gimp; sleep 0.6; qs_look; t front foot; sleep 0.6; qs_look; sleep 2.5
 check "...a paused app coming and going doesn't end it (R1-M3)" "$(sun),$(st .externalHold)" "6500,true"
 ctl resume >/dev/null
@@ -1258,6 +1261,7 @@ ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/
 check "the status at night: Warm until" "$(st '.statusLine | test("^Warm until ")')" "true"
 ctl pauseapp gimp on >/dev/null; t front gimp; sleep 0.5
 check "a paused app at night: Paused for gimp, neutral, full brightness" "$(st .statusLine),$(await sun 6500 6),$(await gam 100 6)" "Paused for gimp,6500,100"
+check "...the header says Paused, the app under it" "$(st .heroMeta),$(st .detailText)" "Paused,Paused for gimp"
 t front -; ctl pauseapp gimp off >/dev/null
 check "...it leaves: warm and dimmed again" "$(await sun 2700 6),$(await gam 80 6)" "2700,80"
 ctl dim off >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
@@ -1532,6 +1536,12 @@ check "turned off elsewhere at night: held" "$(st .externalHold),$(st '.statusLi
 printf 'profile {\n  time = %s\n  identity = true\n}\n' "$(hm '-1 minutes')" > "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
 before=$(requests); echo 6000 > "$state/sunset"; t poke lastLookAt "$(( $(date +%s%3N) - 120000 ))"; qs_look; sleep 2; qs_look; sleep 0.6
 check "...then the identity profile's 6000K: still off, held, nothing sent (R9-M1)" "$(sun),$(st .externalHold),$(sends_since "$before")" "6000,true,0"
+before=$(requests); t unload; sleep 0.5; t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
+check "...then a plugin reload there: still off, held, nothing sent (R11-F2)" "$(sun),$(st .externalHold),$(sends_since "$before")" "6000,true,0"
+before=$(requests); restart_qs; qs_look; sleep 1
+check "...and a shell restart there: still off, held, nothing sent (R11-F2)" "$(sun),$(st .externalHold),$(sends_since "$before")" "6000,true,0"
+ctl preview 2500 >/dev/null
+check "...a preview there ends back at it as identity, not a faint 6000K (R11-F4)" "$(await sun 2500 3),$(await sun 6000 6),$(await 'cat "$state/identity"' 1 3),$(st .externalHold)" "2500,6000,1,true"
 rm -f "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
 before=$(requests); stop_sunset; start_sunset 6000; qs_look; sleep 2; qs_look; sleep 0.6
 check "...then hyprsunset restarted between two looks: still off, held, nothing sent (R9-M1)" "$(sun),$(st .externalHold),$(sends_since "$before")" "6000,true,0"
@@ -1539,6 +1549,8 @@ before=$(requests); stop_sunset; reset_calls; qs_look
 check "...then hyprsunset gone: Locus starts it again for the night (R9-M1)" "$(await 'grep -c "^uwsm-app -- hyprsunset" "$dir/calls.txt"' 1 4),$(await sun 6000 6)" "1,6000"
 sleep 2; qs_look; sleep 0.6
 check "...and when it's back at 6000K: still off, held, nothing sent (R9-M1)" "$(sun),$(st .externalHold),$(sends_since "$before")" "6000,true,0"
+sleep 3
+check "...and the usual pace again, not a look a second (R11-F1)" "$(st '.nextCheckSeconds > 2')" "true"
 # Turned off elsewhere, hyprsunset down (it can't start), then the plan's
 # flips (the morning, then the evening): the hold ends, and the next night
 # starts hyprsunset and warms.
@@ -1547,6 +1559,13 @@ check "...the plan's flip with hyprsunset down ends the hold" "$(st .externalHol
 rm -f "$state/nostart"; t poke lastStartAttempt 0; reset_calls; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null
 check "...and the next night starts hyprsunset and warms" "$(await 'grep -c "^uwsm-app -- hyprsunset" "$dir/calls.txt"' 1 12),$(await sun 2700 12)" "1,2700"
 sleep 2.5
+# A send that failed because hyprsunset was down, then Omarchy's toggle
+# starts it at 4000K: left alone (round 11: it was taken for the old value
+# and sent over).
+touch "$state/nostart"; stop_sunset; qs_look; sleep 0.5; t poke applyAttempts 4; sleep 2.5
+before=$(requests); start_sunset 4000; sleep 1.5; qs_look; sleep 2; qs_look; sleep 0.6
+check "a send failed while hyprsunset was down, then 4000K as it starts: left alone (round 11)" "$(sun),$(st .externalHold),$(since "$before" | grep -c '^temperature [0-9]')" "4000,true,0"
+rm -f "$state/nostart"; ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Idle with hyprsunset down (a paused app at night), the night over
 # meanwhile; then Omarchy's toggle starts hyprsunset at 4000K in the day: left
 # alone (R10-F1: the old flip, seen when hyprsunset came back, cleared it).
@@ -1582,16 +1601,20 @@ ctl preview 2000 >/dev/null; await sun 2000 3 >/dev/null; echo 4000 > "$state/su
 restart_qs_graceful; qs_look; sleep 2; qs_look; sleep 1
 check "...and then a graceful restart: it stays, held (R9-L2)" "$(sun),$(st .externalHold)" "4000,true"
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
-# Only the profile in effect counts as hyprsunset's own: in the day (its
-# identity profile current), hyprsunset starting at 4000K is someone else's,
-# not a profile's (R9-L3: any profile's value passed).
-ctl on >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5
+# Only the profile in effect counts as hyprsunset's own: at night, with the
+# identity profile current, hyprsunset starting at 4000K is someone else's,
+# not a profile's (R9-L3: any profile's value passed; in the day a 1.5 s wait
+# hid it).
+ctl on >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 printf 'profile {\n  time = %s\n  identity = true\n}\nprofile {\n  time = %s\n  temperature = 4000\n}\n' "$(hm '-1 hours')" "$(hm '+4 hours')" > "$home/.config/hypr/hyprsunset.conf"; sleep 0.6
-t poke profileGraceUntil 0; stop_sunset; qs_look; sleep 0.5; before=$(requests); start_sunset 4000; sleep 1; qs_look; sleep 2.5; qs_look; sleep 0.6
+# (Locus's own start of hyprsunset held back, so the stand-in's 4000K is
+# the one that starts it.)
+touch "$state/nostart"; t poke profileGraceUntil 0; stop_sunset; qs_look; sleep 0.5; before=$(requests); start_sunset 4000; sleep 1; qs_look; sleep 2.5; qs_look; sleep 0.6
 check "hyprsunset starting at 4000K, a profile's value but not the current one: someone else's, left alone (R9-L3)" "$(sun),$(st .externalHold),$(sends_since "$before")" "4000,true,0"
+rm -f "$state/nostart"
 # ...nor within a switch's grace: Omarchy's 4000K just after the identity
 # profile's switch is a hand, not that switch.
-ctl resume >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5
+ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 before=$(requests); echo 4000 > "$state/sunset"; t poke lastLookAt "$(( $(date +%s%3N) - 7200000 ))"; qs_look; sleep 0.6
 check "...nor 4000K just after a switch, within its grace: left alone (R9-L3)" "$(sun),$(st .externalHold),$(sends_since "$before")" "4000,true,0"
 # ...nor at a shell restart's first look at night, when it isn't the current one.
@@ -1602,7 +1625,7 @@ rm -f "$home/.config/hypr/hyprsunset.conf"; sleep 0.6; ctl resume >/dev/null; aw
 # Locus on: its own presets over an unseen tint set elsewhere take over (the
 # controls decision), no tint given back at the end.
 ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5
-t realpanel 1 true; echo 4000 > "$state/sunset"; tq choose presets candle >/dev/null
+t realpanel 1 true; sleep 1; echo 4000 > "$state/sunset"; tq choose presets candle >/dev/null
 check "Locus on, a preset over an unseen tint set elsewhere: shown, then Locus's own level, no hold" "$(await sun 1900 3),$(await sun 6500 6),$(st .externalHold)" "1900,6500,false"
 t realpanel 1 false; ctl set 2700 >/dev/null; sleep 4
 # A wheel step, or a stepper's change, waiting when Locus reloads: saved
@@ -1630,13 +1653,17 @@ await 'st .problem' '' 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 ctl off >/dev/null; await sun 6500 5 >/dev/null; sleep 3; reset_calls
 echo 4000 > "$state/sunset"; qs_look; sleep 3; echo 6500 > "$state/sunset"; qs_look; sleep 3
 check "Locus off, a tint set elsewhere and taken off: Omarchy's Night Light isn't told by Locus (R9-FF5)" "$(grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt")" "0"
-ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 3; reset_calls
+echo 4000 > "$state/sunset"; qs_look; sleep 3; echo 6500 > "$state/sunset"; qs_look; sleep 3
+check "...nor with Locus on, for a change made elsewhere and undone (R9-FF5)" "$(grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt")" "0"
+ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Switching on at night into deep red (500K): the two-second fade sends
-# hyprsunset only what changes it, and the shader once, at its end (round 10
+# hyprsunset only what changes it, and the shader in a few steps (round 10
 # fit: 11 sends of the same 1000K and 9 shader runs, an eval each).
 ctl set 500 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
 ctl off >/dev/null; await sun 6500 6 >/dev/null; sleep 3; before=$(requests); reset_calls; ctl on >/dev/null; sleep 4
-check "switched on at night into deep red: 1000K sent at most twice (reaching it, the end), the shader run once (round 10 fit)" "$(( $(since "$before" | grep -c '^temperature 1000$') <= 2 )),$(grep -c '^hyprctl eval' "$dir/calls.txt"),$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 4)" "1,1,1"
+evals=$(grep -c '^hyprctl eval' "$dir/calls.txt")
+check "switched on at night into deep red: a few sends and shader runs, not one a step nor a snap at the end, and it ends at full red (rounds 10, 11 fit)" "$(( $(since "$before" | grep -c '^temperature 1000$') <= 5 )),$(( evals >= 2 && evals <= 5 )),$(await 'grep -c "/locus/warm-10-" "$state/shader" 2>/dev/null' 1 4)" "1,1,1"
 ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' '' 6 >/dev/null; sleep 2.5
 # Removed while a send of Locus's own is still in flight (its answer not in
 # yet): the teardown's look accepts it, and the tint comes off (R9-N2).

@@ -316,6 +316,9 @@ Item {
   // The last temperature Locus set, from an earlier instance (a shell restart):
   // $XDG_RUNTIME_DIR/locus-last. A plugin reload has Registry.lastApplied.
   property var lastAppliedNote: null
+  // The note says none of the screen was Locus's (0): handed to a change
+  // made elsewhere.
+  property bool noteSaysNone: false
   // The note says Locus's dimming was on screen when it was written.
   property bool dimLeftNote: false
   // The note says a preview was showing (a crash during it): whatever is on
@@ -1099,7 +1102,8 @@ Item {
     Quickshell.execDetached(["sh", "-c", command])
   }
 
-  // A couple of seconds rather than a jump. Needs a temperature to start from, so
+  // A couple of seconds rather than a jump (below 1000K, where the shader
+  // does the rest, in a few coarse steps). Needs a temperature to start from, so
   // a hyprsunset that isn't answering is just told where to end up.
   function fadeTo(kelvin) {
     fadeTimer.stop()
@@ -1120,12 +1124,15 @@ Item {
     if (progress < 0) progress = 1
     if (progress >= 1) fadeTimer.stop()
     // Near the end several 100 ms steps round to the same value: send it once.
-    // Below 1000K hyprsunset is told 1000 whatever the step, so only the end
-    // is sent there, and the shader waits for the end too (syncShader): into
-    // or out of deep red a fade sent the same 1000 about 11 times and ran
-    // the shader script, a Hyprland eval each, about 9 (round 10 fit).
+    // Below 1000K hyprsunset is told 1000 whatever the step, so there a step
+    // goes only when the shader moves three of its ten steps, and at the end:
+    // into or out of deep red a fade sent the same 1000 about 11 times and
+    // ran the shader script, a Hyprland eval each, about 9 (round 10 fit);
+    // holding the shader to the end instead was a 2 s pause and a snap
+    // (round 11 fit). Three or four runs now.
     var kelvin = Model.mixKelvin(fadeFrom, fadeTarget, progress)
-    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget))) apply(kelvin)
+    if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget)
+        || Math.abs(Model.extraWarmStep(kelvin) - Model.extraWarmStep(applyTarget)) >= 3)) apply(kelvin)
     syncGamma()
   }
 
@@ -1356,6 +1363,13 @@ Item {
     printErrors: false
   }
 
+  // Whether the instance before this one (a reload: Registry; a shell restart:
+  // the note) had handed the screen to a change made elsewhere: its last
+  // value 0, not unknown.
+  function handedOffBefore() {
+    return Registry.lastApplied !== null ? Registry.lastApplied === 0 : noteSaysNone
+  }
+
   // (Called from step() only, after a look that answered: reading is a number.)
   function isOwnReading(reading, level, want) {
     // A reload's own cleanup leaves the screen neutral; anything else isn't it
@@ -1513,12 +1527,16 @@ Item {
     sendingOutside = outside
     applyBusy = true
     sunsetRequest(["temperature", String(Model.hyprsunsetKelvin(target))], function(reply) {
-      root.applyFailed = reply !== "ok"
+      // (Not when hyprsunset was down: the next reading isn't the old value
+      // then, and taking it for one overwrote Omarchy's toggle starting it.)
+      root.applyFailed = reply !== "ok" && !root.sunsetDown
       if (reply === "ok") {
         if (outside) root.forgetApplied()
         else root.noteApplied(target)
       }
-      if (target === Model.OFF_TEMP && reply === "ok") root.sunsetRequest(["identity"], root.applyDone)
+      // A neutral tint given back is identity too, not a faint 6000K
+      // (R11-F4).
+      if ((target === Model.OFF_TEMP || (outside && target >= Model.FRESH_TEMP)) && reply === "ok") root.sunsetRequest(["identity"], root.applyDone)
       else root.applyDone()
     })
     syncShader()
@@ -1568,6 +1586,7 @@ Item {
       var parts = String(text()).trim().split(/\s+/)
       var kelvin = parseInt(parts[0], 10)
       if (root.lastAppliedNote === null && kelvin >= 500 && kelvin <= 20000) root.lastAppliedNote = kelvin
+      if (parts[0] === "0") root.noteSaysNone = true
       if (parts[1] === "1") root.dimLeftNote = true
       if (parts[2] === "p") root.previewNoteSeen = true
     }
@@ -1591,8 +1610,6 @@ Item {
   // to -1), and once at start to clear a leftover. Not on every check: a run
   // costs about 80 ms and a dozen processes.
   function syncShader() {
-    // During the two-second switch fade the shader waits for its last step.
-    if (fadeTimer.running) return
     // Nothing applied yet: only the start-up clear of a leftover (step -1 to 0).
     if (!applyTarget && shaderStep !== -1) return
     // Queued even at 0: the run in progress may be putting the shader on.
@@ -1644,10 +1661,6 @@ Item {
     timedOutLooks = 0
 
     if (reported === null) {
-      // The plan's own flip ends an outside hold here too (step(), which
-      // does that, doesn't run while hyprsunset is down): a hold kept past
-      // it would keep the next night from starting hyprsunset.
-      if (externalHold && lastPlanOn !== null && lastPlanOn !== plan.on) externalHold = false
       // Turned off elsewhere, then hyprsunset gone: still off (R9-M1).
       if (externalHold && actualTemp !== null && actualTemp >= Model.FRESH_TEMP) heldOffDown = true
       actualTemp = null
@@ -1732,7 +1745,29 @@ Item {
       // back over it every winter morning).
       if (wasHeldOff && reported === Model.FRESH_TEMP && !previewing) {
         freshSeenAt = 0
+        // Nothing to send, so nothing is waiting to settle: after Locus had
+        // started hyprsunset itself it looked every second till morning
+        // (R11-F1).
+        applySettled = true
+        applyAttempts = 0
         step()
+        return
+      }
+      // The first look after a reload or a shell restart, and the instance
+      // before had handed the screen to a change made elsewhere (its note
+      // says none of it is Locus's): 6000K is that "off" still, hyprsunset's
+      // own identity profile or restart since having changed nothing. Held,
+      // nothing sent (R11-F2: the night came back at a reload).
+      if (lastPlanOn === null && reported === Model.FRESH_TEMP && !previewing && handedOffBefore()) {
+        lastPlanOn = plan.on
+        lastWant = wantOn()
+        lastLevel = currentLevel()
+        ownTarget = lastLevel
+        consumeCleanup()
+        freshSeenAt = 0
+        applySettled = true
+        externalHold = true
+        syncShader()
         return
       }
       // Wanting it neutral, wait a moment: Omarchy's toggle starts hyprsunset

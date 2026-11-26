@@ -21,6 +21,11 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-11-26: round 11 done:** no critical, high or medium in either
+  review; its lows fixed on `r11-fixes` (round 11, below). The stopping
+  point for the review rounds (Claude's call under Cody's rule): see round
+  11's last paragraph. Next with Cody: the live test of the final code,
+  R10-FF5, release notes, the release.
 - **2026-11-26: round 10 done** (no critical or high; one fit medium, and
   round 9's own down-state machinery behind four safety lows, so not the
   stopping point); fixed on `r10-fixes` (round 10, below). Next: round 11.
@@ -1581,6 +1586,59 @@ Fit (no critical or high; one medium, five lows):
 - [x] Nits: CLAUDE.md's status refreshed; "nothing runs for the panel while
       it's closed" reworded. Not changed: `sendableKelvin`'s guard that can't
       fire (equivalent), two checks per settings change (cheap).
+
+## Strict review, round 11 (2026-11-26, on fdd1d7d)
+
+Reports `locus-review11-safety.md` and `locus-review11-fit.md`. Neither found
+a critical, high or medium issue: the first round since round 8 with nothing
+above low. Both found their lows mostly in round 10's own fixes.
+
+Safety (no critical or high; four lows and a nit, all reproduced):
+- [x] R11-F1 (pace): after Locus started hyprsunset again under a held
+      "off", nothing marked the start settled, so it looked every second till
+      morning (29 looks in 30 s). Settled now when the held "off" is kept.
+      Tested (the usual pace after).
+- [x] R11-F2: the first look after a plugin reload or shell restart took a
+      held "off" at 6000K (after the 07:00 identity profile) for a fresh
+      hyprsunset and put the night back. If the instance before had handed
+      the screen elsewhere (its note says 0: `handedOffBefore`), that 6000K
+      is held. Tested (a reload and a `kill -9` restart there).
+- [ ] R11-F3 (not changed): under a held "off", hyprsunset restarted while a
+      `hyprsunset.conf` temperature profile is in effect comes up at that
+      value, which ends the hold. Neither choice there is "off"; rare
+      (hyprsunset dying at night with such a profile). In the knot below.
+- [x] R11-F4: a preview over a held 6000K gave it back as `temperature 6000`
+      (a faint tint), not identity. A neutral tint given back is identity
+      now. Tested.
+- [x] Nit: a send that failed because hyprsunset was down was later taken
+      for "the old value" and re-sent over Omarchy's toggle starting it. A
+      failure while down isn't counted. Tested.
+
+Fit (no critical, high or medium; five lows):
+- [x] R11-FF1: the Start row's value ("15 min before sunset") was cut off
+      (144 px in 132, since 2.0.0); stepper values shrink to fit now. By
+      reading (the stand-in panel isn't Omarchy's width).
+- [x] R11-FF2 (my round 10 fix's side effect): the deep-red switch fade was a
+      2 s pause and a snap (the shader held to the end). The shader moves now
+      when it's three of its ten steps behind, three or four runs a switch.
+      Tested (a few runs, not one, and it ends at full red).
+- [x] R11-FF3: "Turned off elsewhere" said twice in Always mode (nothing to
+      add under it). Tested.
+- [x] R11-FF4: CLAUDE.md's 9 hours for the full mutation run is 15 to 19 now.
+- [ ] R10-FF5 still open (Cody): the native text field.
+- [x] Tests that gave false confidence: T1, round 10's medium was checked on
+      a copy of the header binding, so its mutant survived: the check reads
+      Omarchy's `PanelHero.meta` now (and the paused header too); T2, the
+      deep-red fade's end wasn't pinned (now `warm-10-` at 500K); T3, R9-FF5
+      with Locus on (checked now); T4, the bedtime fade's end as a due moment
+      (node test).
+
+**Where it stands after round 11.** Rounds 8, 10 and 11 had no critical or
+high issue, and round 11 nothing above low. What keeps turning up lows is one
+knot: telling the instance before's cleanup and hyprsunset's own resets
+(restarts, the identity profile) from a change made elsewhere, across reloads
+and restarts. The cancellable teardown proposed for 2.1 (a new instance
+cancels the old one's cleanup) would remove most of it.
 
 ## Log
 - 2026-11-25 evening: round 7's fit lows and the open R5-FF3 built with tests
