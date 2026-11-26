@@ -36,8 +36,15 @@ Item {
       Registry.dimLeft = false
     }
     // Nor deep red: the shader would stay until the next config reload. Also
-    // when a run that puts it on is still under way.
-    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)) Quickshell.execDetached([shaderScript, "0"])
+    // when a run that puts it on is still under way. Taken off right here,
+    // not by warm-shader.sh: `omarchy plugin remove` deletes the plugin's
+    // folder as soon as Locus is disabled, script included (R7-FF2). The
+    // script's own lock first, while it's still there, so a run putting the
+    // shader on finishes before this looks. What it puts back is the shader
+    // that was there before Locus's (the script's `base`), refused the same
+    // way when its path could end the Lua string.
+    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))
+      Quickshell.execDetached(["bash", "-c", shaderOffScript, "locus-teardown", shaderScript])
     // Nor warm, if the tint is ours (one set by Omarchy's toggle is left alone,
     // and a preview shown over one gives it back). Ours includes the barely
     // warm 6000-6490K of a fade's ends. Both look first, as every send does:
@@ -343,6 +350,15 @@ Item {
   // Failed runs taking the deep red off, retried (onExited).
   property int shaderOffRetries: 0
   readonly property string shaderScript: String(Qt.resolvedUrl("warm-shader.sh")).replace(/^file:\/\//, "")
+  // The teardown's take-off of the deep red (warm-shader.sh 0's steps, inline:
+  // see Component.onDestruction). Only when the shader on screen is Locus's.
+  readonly property string shaderOffScript: '{ exec 9<"$1" && flock -w 5 9; } 2>/dev/null; '
+    + '[ -n "$XDG_RUNTIME_DIR" ] || exit 0; d="$XDG_RUNTIME_DIR/locus"; '
+    + 'cur=$(timeout 3 hyprctl getoption decoration:screen_shader -j | jq -r \'.str // ""\') || exit 0; '
+    + 'case $cur in "$d"/*) ;; *) exit 0 ;; esac; '
+    + 'base=$(cat "$d/base" 2>/dev/null); '
+    + 'case $base in *"]]"*|*$\'\\n\'*) exit 0 ;; esac; '
+    + 'timeout 3 hyprctl eval "hl.config({ decoration = { screen_shader = [[$base]] } })" >/dev/null'
 
   // Late-night dimming: the gamma last set (a whole percent), or null when not
   // known. Nothing else in Omarchy sets gamma, so it isn't read back on every
@@ -663,6 +679,32 @@ Item {
       previewOutside = null
     }
     preview(clamped)
+  }
+
+  // A step of the temperature from the wheel (the bar icon's, the
+  // indicator's) or the panel's arrow keys: shown at once, saved once the
+  // steps stop, as the slider's are. Saved per step, a held arrow key wrote
+  // locus.json about 30 times a second (R5-FF3). 0 when none is waiting.
+  property int nudgedTemperature: 0
+  // What the next step starts from: one still waiting, else what shows.
+  readonly property int stepFromTemperature: nudgedTemperature || activeTemperature
+  function nudgeTemperature(deltaKelvin) {
+    if (!settingsLoaded) return
+    nudgedTemperature = Model.clampTemp(stepFromTemperature + deltaKelvin)
+    preview(nudgedTemperature)
+    nudgeSave.restart()
+  }
+  // Saves a waiting step now (the panel closing, or the steps stopped).
+  function saveNudge() {
+    nudgeSave.stop()
+    var kelvin = nudgedTemperature
+    nudgedTemperature = 0
+    if (kelvin) setTemperature(kelvin)
+  }
+  Timer {
+    id: nudgeSave
+    interval: 400
+    onTriggered: root.saveNudge()
   }
 
   // True when it's a preset's name.
@@ -1056,8 +1098,15 @@ Item {
       if (updateSettings(Model.holdEndPatch(settings.override, settings, location), true)) return
     }
 
-    // Asleep for a while, so this may be somewhere new.
-    if (lastTickAt && now - lastTickAt > 300000) detectLocation()
+    // Asleep for a while, so this may be somewhere new: the IP lookup and the
+    // time zone. The zone also when the clock's offset changed (the shell's
+    // JavaScript follows a new zone at once; a same-offset move waits for a
+    // sleep).
+    var offset = new Date(now).getTimezoneOffset()
+    var slept = lastTickAt && now - lastTickAt > 300000
+    if (slept) detectLocation()
+    if (slept || offset !== zoneOffset) readZone()
+    zoneOffset = offset
     lastTickAt = now
 
     // The next of each, so the panel agrees with "on until" after today's has passed.
@@ -1131,8 +1180,8 @@ Item {
     printErrors: false
   }
 
+  // (Called from step() only, after a look that answered: reading is a number.)
   function isOwnReading(reading, level, want) {
-    if (reading === null) return true
     // A reload's own cleanup leaves the screen neutral; anything else isn't it
     // (R3-L1: any reading used to pass for a minute).
     if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true
@@ -1395,7 +1444,6 @@ Item {
     // send that failed, a preview's end). Read as "down", it once left
     // Locus's tint on for good with the status saying "Off" (R4-F1), and
     // forgot its dimming (R3-L2).
-    if (!(reported === null && trimmed === "" && !sunsetDown)) timedOutLooks = 0
     if (reported === null && trimmed === "" && !sunsetDown) {
       // Counted for the 1 s pace, so a long hang falls back to the usual
       // pace after 30 (R5-F4: a look a second and a hyprctl every 5 s, for
@@ -1403,6 +1451,7 @@ Item {
       timedOutLooks++
       return
     }
+    timedOutLooks = 0
 
     if (reported === null) {
       actualTemp = null
@@ -1853,9 +1902,21 @@ Item {
     onLoadFailed: function() { root.zoneTableChecked = true }
   }
 
+  // The time zone's name, for the fallback location: read at start, and again
+  // when the clock's offset changes or after a long sleep (readZone). Omarchy
+  // changes the zone live (its menu, the clock, the elsewhen panel), and it
+  // used to stay the old city's until the next login (R7-FF4).
+  // zoneLinkPath is a seam for tests/service.test.sh.
+  property string zoneLinkPath: "/etc/localtime"
+  property int zoneOffset: new Date().getTimezoneOffset()
+  function readZone() {
+    if (!zoneProcess.running) zoneProcess.running = true
+  }
+
   Process {
+    id: zoneProcess
     running: true
-    command: ["readlink", "-f", "/etc/localtime"]
+    command: ["readlink", "-f", root.zoneLinkPath]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {

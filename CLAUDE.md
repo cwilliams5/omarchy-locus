@@ -146,9 +146,10 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    is open, 1 s only while hyprsunset is starting or a send hasn't settled
    (at most 30 tries, a look that timed out counting as one, then the usual
    pace and a launch every 5 minutes: R1-L1, R5-F4). The fork began at a fixed
-   15 s (5,760 checks a day); this is about 1,470 checks (a round-5
-   simulation counted 1,590 to 1,730 looks, with the look after each send
-   and fade step). A one-minute ceiling is
+   15 s (5,760 checks a day); this is about 1,470 checks a day with the
+   defaults, about 1,600 looks with the look after each send (round 8's
+   simulation: up to about 2,300 with twilight fades, bedtime and dimming,
+   about 2,900 with three-hour fades into deep red). A one-minute ceiling is
    what lets changes made elsewhere, and a restarted hyprsunset, be noticed.
 3. **Fade steps are spaced `STEP_MIREDS` (3) apart and sent only from
    `MIN_SEND_MIREDS` (1.5).** The half step is not a typo: temperatures are
@@ -156,7 +157,11 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    With a threshold of 3, real steps doubled to 6 mireds. The tests simulate
    whole fades and days and fail on that. (On screen, hyprsunset 0.4.0 only
    changes colour at whole hundreds of Kelvin, see the platform facts; Locus
-   stays fine-grained so it's right the day hyprsunset is.)
+   stays fine-grained so it's right the day hyprsunset is.) Below 1000K,
+   though, hyprsunset is told 1000 whatever the step, so a step is sent only
+   when the shader's step changes, and at the fade's end (`Model.sameOnScreen`;
+   R7-FF1: every step re-sent `temperature 1000`, and hyprsunset re-commits
+   its matrix to every monitor each time).
 4. **Real fullscreen only: Hyprland's fullscreen bit 2.** A maximized window
    reports fullscreen 1 (Omarchy's Super+Shift+F can use maximized mode),
    and a workspace reports both as `hasFullscreen`. Omarchy's own bar uses the
@@ -172,7 +177,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
    R1-L9). Running
    it on every check cost about 29,000 short-lived processes a day (and each
    run is about 80 ms and a dozen processes). Removing Locus while it's on
-   runs it once with 0 (`Component.onDestruction`). The script runs with
+   takes the shader off in the teardown itself (`shaderOffScript`, the
+   script's step 0 inline: `omarchy plugin remove` deletes the plugin's
+   folder, script included, right after disabling it, R7-FF2). The script runs with
    `pipefail` (a failed read once passed as "not Locus's shader" and left
    the deep red on), and a failed run taking the deep red off is retried at
    the next checks, up to 5 times (R4-F8); other failed steps wait for the
@@ -329,7 +336,9 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   looked up once with Open-Meteo's geocoding, on Enter, never in the
   background), IP detection (off by default, `geo.omarchy.org`), Omarchy's
   weather location if it has coordinates, the time zone's main city from
-  `zone1970.tab`.
+  `zone1970.tab`. The zone's name (`readlink -f /etc/localtime`) is read at
+  start, after a long sleep, and when the clock's offset changes (Omarchy
+  changes the zone live; R7-FF4); a same-offset move waits for a sleep.
 - Settings load from two files (`Model.combineSettings`) and save back split
   (`Model.splitSettings`). The first time Locus runs with no settings, it
   copies Sundown's `heliotrope.json` once (owner-only); a settings file that
@@ -449,10 +458,19 @@ Quickshell 0.3.2.
   property) on a component: it hides the built-in one, and Omarchy's bar
   (`Util.itemContainsPoint`) reads `item.enabled` up the parent chain to
   decide what can be clicked. Locus's on/off is `locusOn` for that reason.
-- Touching a plugin file in the installed copy makes the shell reload that
-  plugin in place ("Local plugin changed, reloading"): the service's
-  `Component.onDestruction` runs (gamma goes back to 100%), then a new one
-  starts. **`omarchy restart shell` runs the teardown too:** it stops the
+- Touching a plugin file in the installed copy makes the shell reload its
+  plugins in place ("Local plugin changed, reloading"): `reloadPlugins`
+  unloads every plugin's service, so any plugin's file changing (Locus's or
+  another's, or an install) runs Locus's `Component.onDestruction` (gamma
+  back to 100%), then a new one starts.
+- **`omarchy plugin remove` deletes the plugin's folder right after
+  disabling it** (`omarchy-plugin-remove`: `setPluginEnabled false`, then
+  `rm -rf`), while the teardown's detached commands may still be starting:
+  the teardown can't use a file from the plugin's folder (R7-FF2).
+- **Omarchy starts the shell with `QS_DISABLE_FILE_WATCHER=1`**
+  (`omarchy-launch-shell`); that only stops Quickshell reloading its own QML.
+  `FileView` watches still fire with it set, a socket file created where
+  there was none and one re-bound included (round 7's reviewer, measured). **`omarchy restart shell` runs the teardown too:** it stops the
   shell with `quickshell kill`, a graceful quit (`omarchy-restart-shell`),
   so the tint comes off and the next shell must recognize that cleanup: the
   `locus-cleared` marker is on disk for that reason (R4-FF1: the next shell
@@ -465,13 +483,13 @@ Quickshell 0.3.2.
 
 ## Working on it
 
-- Tests: `tests/run` before every commit (about 9 minutes, nothing on
+- Tests: `tests/run` before every commit (about 11 minutes, nothing on
   screen, nothing written outside temp folders):
   - `node tests/model.test.js`, in New York, Los Angeles and UTC (the
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 280 checks, 10 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 320 checks, 11 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
@@ -489,8 +507,10 @@ Quickshell 0.3.2.
     icon's and indicator's own `pressed`/`wheelMoved` are called), two
     checks at once and a look racing a preview's send, and properties set
     through the harness's `poke`. The real panel is opened and closed (two of
-    them for two monitors, one destroyed while open), the indicator is
-    loaded, and a shell restart is a real `kill -9` and relaunch. It fails if
+    them for two monitors, one destroyed while open), its own buttons,
+    switches, button groups and keys are pressed (`click`, `choose`, `key`:
+    R7 fit T1, none ever had been), the indicator is loaded, and a shell
+    restart is a real `kill -9` and relaunch. It fails if
     any command but the expected ones ran, over the whole run (`reset_calls`
     keeps what each count-check clears). No display, session bus or GTK theme
     reaches it (unset for the whole script: the IPC client finds the test
@@ -498,7 +518,10 @@ Quickshell 0.3.2.
     daylight-saving changes inside the shell's own engine (QV4 builds local
     times differently from node, R6-F4).
   - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 9 hours
-    for all of them; a run that hits the 25-minute limit is TIMEOUT, undecided)
+    for all of them; a run that hits the 25-minute limit is TIMEOUT,
+    undecided; `--confirm` runs the service test again for each mutant it
+    killed and calls a kill that doesn't repeat FLAKY: a racy check once
+    "killed" two mutants it never read, R7 fit T3)
     plants each entry of `tests/mutations.json` (the fixes, and the reviews'
     own one-line breaks to the core: `from` says which) on a scratch copy and
     expects a test to fail; plain `node tests/mutate.js` runs only the node
@@ -513,10 +536,12 @@ Quickshell 0.3.2.
     lookup backing off, a backward clock jump ending a switch fade, and
     Locus's own two-second switch fade overwriting a change made during it
     (by design), the socket watch's fallback `reload()` while hyprsunset
-    is down (the watch itself fires first), the hidden icon's one pixel and
-    visibility on the indicators route (testable through `Panel.settings`,
-    not done yet), the IP lookup's 3-hour pace (the stand-in never answers) and
-    the 24-hour strip's minute timer.
+    is down (the watch itself fires first), the IP lookup's 3-hour pace (the
+    stand-in never answers), the 24-hour strip's minute timer, the location
+    field's own Enter and Escape (a `TextField`; `setLocation` is tested),
+    the indicator's peek hold (no bar to hold offscreen), and the time zone
+    read again when the clock's offset changes (the test's clock is a fixed
+    `TZ`; the long-sleep path is tested).
 - `omarchy plugin validate .` checks the manifest.
 - To try a branch live: `git -C ~/.config/omarchy/plugins/io.github.cwilliams5.locus fetch <working copy> <branch>`,
   check out `FETCH_HEAD`, `omarchy restart shell`. **The restart is not
@@ -556,7 +581,7 @@ Plain, practical, Windows terms where they help, no hype, no emoji. See
 `branding/BRANDING.md` for the project's own voice notes (no health claims;
 temperatures as `3000K`). Commit messages say what changed and why.
 
-## Status and open ideas (2026-11-24)
+## Status and open ideas (2026-11-25)
 
 **Released and public.** v2.0.0 (tag on e590349, 2026-11-20); the history of
 how it got here is `docs/PLAN.md`. The go-public run (Cody's skill) is done;
@@ -574,14 +599,14 @@ while hyprsunset isn't running).
   is approved. Docs-only commits can wait for the next release. Every issue
   and reply is public: show Cody the exact text first.
 
-**2026-11-25: two strict-review rounds done on `release-2.0.1`** (findings,
-fixes and tests in `docs/PLAN.md`), and Cody's controls decision built
-(`docs/PLAN.md`, "Controls"): Locus's slider and presets take over while
-Locus is on, its off switch clears an outside tint, removal and the
-command-line preview leave it. Then, overnight 2026-11-25/26 (Cody's go):
-strict review rounds 3 to 6, each round's findings in `docs/PLAN.md`; rounds
-5 and 6 found no critical or high issue. Not done overnight, by Cody's word:
-the live test. Then release.
+**Strict review on `release-2.0.1`** (findings, fixes and tests in
+`docs/PLAN.md`): rounds 1 and 2 on 2026-11-24; Cody's controls decision
+built (`docs/PLAN.md`, "Controls": Locus's slider and presets take over
+while Locus is on, its off switch clears an outside tint, removal and the
+command-line preview leave it); rounds 3 to 6 overnight 2026-11-24/25 and
+round 7 the next day, none of 5 to 7 with a critical or high issue. The live
+test passed on 2026-11-25 (Cody's installed copy is on `c65e522`, not main).
+Round 7's fit lows were built the same evening, then round 8.
 
 **Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
 off main: `omarchy plugin update` ships main to every user). Since the tag:
@@ -590,8 +615,9 @@ fb8763a, 25ff262 (marketplace review), then on the branch: the preview fix
 the schedule back, undoing it), the settings rules (rule 13), the offscreen
 service test and mutation check, and the README (hyprsunset#103 fixed
 upstream; the indicators route hides the icon by command, with a warning
-not to drag it off). Version is 2.0.1 in `manifest.json`. Also the "set elsewhere" status line (below). Left: a live test, release
-notes Cody approves, merge, release, then the Plugin verification form.
+not to drag it off). Version is 2.0.1 in `manifest.json`. Also the "set elsewhere" status line (below). Left: round 8's
+outcome, release notes Cody approves, merge, release, then the Plugin
+verification form.
 
 **Omarchy's own Night Light** (Cody, 2026-11-24): no `shell.json` writes to
 remove it (rule 10 and the README's promise; and a disabled Locus would

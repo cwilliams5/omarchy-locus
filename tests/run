@@ -1,6 +1,6 @@
 #!/bin/bash
 # Every test: Model.js in node (three time zones), then the real service and
-# panel offscreen (tests/service.test.sh, about 9 minutes). Nothing reaches the
+# panel offscreen (tests/service.test.sh, about 11 minutes). Nothing reaches the
 # desktop. `tests/run quick` skips the service test.
 cd "$(dirname "$0")/.." || exit 1
 status=0

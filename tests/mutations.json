@@ -561,7 +561,7 @@
   {
     "name": "teardown-leaves-shader",
     "file": "Service.qml",
-    "find": "    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)) Quickshell.execDetached([shaderScript, \"0\"])\n",
+    "find": "    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))\n      Quickshell.execDetached([\"bash\", \"-c\", shaderOffScript, \"locus-teardown\", shaderScript])\n",
     "replace": "",
     "why": "removal leaves deep red on screen (rule 6, review1 S-teardown-shader-gone)",
     "from": "round1"
@@ -977,7 +977,7 @@
   {
     "name": "R2-wake-no-detect",
     "file": "Service.qml",
-    "find": "    if (lastTickAt && now - lastTickAt > 300000) detectLocation()\n",
+    "find": "    if (slept) detectLocation()\n",
     "replace": "",
     "why": "no new IP lookup after a long sleep",
     "from": "review2-safety"
@@ -1185,8 +1185,8 @@
   {
     "name": "R2-tooltip-kelvin-while-elsewhere",
     "file": "Status.js",
-    "find": "if (service && service.nightOn && !service.elsewhere) text",
-    "replace": "if (service && service.nightOn) text",
+    "find": "if (service.nightOn && !service.elsewhere) text",
+    "replace": "if (service.nightOn) text",
     "why": "the tooltip appends Locus's temperature to 'Set elsewhere to 4000K'",
     "from": "review2-fit"
   },
@@ -1625,16 +1625,16 @@
   {
     "name": "F-indicator-wheel-inverted",
     "file": "Indicator.qml",
-    "find": "root.service.setTemperature(root.service.activeTemperature - wheel.steps * 100)",
-    "replace": "root.service.setTemperature(root.service.activeTemperature + wheel.steps * 100)",
+    "find": "root.service.nudgeTemperature(-wheel.steps * 100)",
+    "replace": "root.service.nudgeTemperature(wheel.steps * 100)",
     "why": "the indicator's wheel goes the other way from the bar icon's",
     "from": "review3-fit"
   },
   {
     "name": "F-tooltip-on-off-swapped",
     "file": "Status.js",
-    "find": "  return (service && service.locusOn ? t(\"tooltip.turnOff\") : t(\"tooltip.turnOn\")).arg(text)",
-    "replace": "  return (service && service.locusOn ? t(\"tooltip.turnOn\") : t(\"tooltip.turnOff\")).arg(text)",
+    "find": "  return (service.locusOn ? t(\"tooltip.turnOff\") : t(\"tooltip.turnOn\")).arg(text)",
+    "replace": "  return (service.locusOn ? t(\"tooltip.turnOn\") : t(\"tooltip.turnOff\")).arg(text)",
     "why": "tooltip says 'Right-click to turn on' while Locus is on",
     "from": "review3-fit"
   },
@@ -1689,8 +1689,8 @@
   {
     "name": "R3-slider-snaps-back",
     "file": "Panel.qml",
-    "find": "  readonly property int sliderTemp: pendingTemp || temperature",
-    "replace": "  readonly property int sliderTemp: temperature",
+    "find": "  readonly property int sliderTemp: pendingTemp || (serviceReady ? service.nudgedTemperature : 0) || temperature",
+    "replace": "  readonly property int sliderTemp: (serviceReady ? service.nudgedTemperature : 0) || temperature",
     "why": "the slider thumb jumps back for 400 ms after a drag (R3-FL2)",
     "from": "round3"
   },
@@ -2081,8 +2081,8 @@
   {
     "name": "R7-timedout-count-never-reset",
     "file": "Service.qml",
-    "find": "    if (!(reported === null && trimmed === \"\" && !sunsetDown)) timedOutLooks = 0\n",
-    "replace": "",
+    "find": "      return\n    }\n    timedOutLooks = 0\n",
+    "replace": "      return\n    }\n",
     "why": "after one long hang, the 1 s pace for a failed send never comes back",
     "from": "review7-safety"
   },
@@ -2124,6 +2124,134 @@
     "find": "  for (var p = -26; p <= 26; p += 2) probes.push(wall + p * 3600000)",
     "replace": "  for (var p = -12; p <= 12; p += 2) probes.push(wall + p * 3600000)",
     "why": "local times wrong at clock changes in UTC+13 and +13:45 (R7-F3)",
+    "from": "round7"
+  },
+  {
+    "name": "r7-moved-needs-both",
+    "file": "Model.js",
+    "find": "    || Math.abs(previous.longitude - next.longitude) >= MOVED_DEGREES",
+    "replace": "    && Math.abs(previous.longitude - next.longitude) >= MOVED_DEGREES",
+    "why": "an IP move along one axis only is never saved",
+    "from": "review7-fit"
+  },
+  {
+    "name": "r7-override-until-unchecked",
+    "file": "Model.js",
+    "find": "isBool(v.on) && isNumber(v.until)",
+    "replace": "isBool(v.on)",
+    "why": "a hand-typed hold with an unreadable end is dropped silently, not reported (rule 13)",
+    "from": "review7-fit"
+  },
+  {
+    "name": "r7-short-night-farther-fade-wins",
+    "file": "Model.js",
+    "find": "if (inProgress < 1 && (!ramp || inProgress < ramp.progress))",
+    "replace": "if (inProgress < 1 && (!ramp || inProgress > ramp.progress))",
+    "why": "on a short night the fade farther from neutral wins: a jump where they cross",
+    "from": "review7-fit"
+  },
+  {
+    "name": "r7-identity-on-warm-steps",
+    "file": "Service.qml",
+    "find": "if (target === Model.OFF_TEMP && reply === \"ok\") root.sunsetRequest",
+    "replace": "if (target >= Model.FRESH_TEMP && reply === \"ok\") root.sunsetRequest",
+    "why": "identity after every 6010-6490K step: the warm-up's start is neutral on screen while hyprsunset reports it",
+    "from": "review7-fit"
+  },
+  {
+    "name": "r7-header-switch-dead",
+    "file": "Panel.qml",
+    "find": "              onToggled: root.flipSwitch()",
+    "replace": "              onToggled: {}",
+    "why": "the panel's main on/off switch does nothing",
+    "from": "review7-fit"
+  },
+  {
+    "name": "r7-off-1h-button-warms",
+    "file": "Panel.qml",
+    "find": "onClicked: if (root.serviceReady) root.service.hold(\"off\", 60)",
+    "replace": "onClicked: if (root.serviceReady) root.service.hold(\"on\", 60)",
+    "why": "the Off 1 h button warms for an hour",
+    "from": "review7-fit"
+  },
+  {
+    "name": "r7-preset-buttons-dead",
+    "file": "Panel.qml",
+    "find": "onChanged: function(value) { if (root.serviceReady) root.service.setPreset(value) }",
+    "replace": "onChanged: function(value) { }",
+    "why": "the preset buttons do nothing",
+    "from": "review7-fit"
+  },
+  {
+    "name": "r7-dim-flag-set-not-written",
+    "file": "Service.qml",
+    "find": "    if (appliedFile.path !== \"\") appliedFile.setText(noteText())\n  }\n  // The last level Locus applied",
+    "replace": "    if (appliedFile.path !== \"\" && !dimmedByUs) appliedFile.setText(noteText())\n  }\n  // The last level Locus applied",
+    "why": "the note says 'dimmed' only once a later temperature change rewrites it: dimming that starts at 23:30 over a settled tint is never noted, so a shell killed after that restarts dimmed (R3-L3)",
+    "from": "review7-fit"
+  },
+  {
+    "name": "R7-FF1-deepred-resends",
+    "file": "Model.js",
+    "find": "  if (sameOnScreen(from, to)) return false\n",
+    "replace": "",
+    "why": "below 1000K every fade step re-sends temperature 1000 (R7-FF1)",
+    "from": "round7"
+  },
+  {
+    "name": "R7-FF2-teardown-uses-script",
+    "file": "Service.qml",
+    "find": "Quickshell.execDetached([\"bash\", \"-c\", shaderOffScript, \"locus-teardown\", shaderScript])",
+    "replace": "Quickshell.execDetached([shaderScript, \"0\"])",
+    "why": "removal takes the deep red off with the plugin folder's script, which `omarchy plugin remove` deletes (R7-FF2)",
+    "from": "round7"
+  },
+  {
+    "name": "R7-FF2-teardown-ignores-base",
+    "file": "Service.qml",
+    "find": "    + 'base=$(cat \"$d/base\" 2>/dev/null); '\n",
+    "replace": "    + 'base=; '\n",
+    "why": "removal clears the user's own shader along with Locus's deep red",
+    "from": "round7"
+  },
+  {
+    "name": "R7-FF4-zone-never-reread",
+    "file": "Service.qml",
+    "find": "    if (slept || offset !== zoneOffset) readZone()\n",
+    "replace": "",
+    "why": "a changed time zone keeps the old city's sunset until the next login (R7-FF4)",
+    "from": "round7"
+  },
+  {
+    "name": "R7-FF4-zone-read-every-look",
+    "file": "Service.qml",
+    "find": "    if (slept || offset !== zoneOffset) readZone()\n",
+    "replace": "    readZone()\n",
+    "why": "a readlink process at every look (cost)",
+    "from": "round7"
+  },
+  {
+    "name": "R5-FF3-nudge-saves-each-step",
+    "file": "Service.qml",
+    "find": "    preview(nudgedTemperature)\n    nudgeSave.restart()\n",
+    "replace": "    var kelvin = nudgedTemperature\n    nudgedTemperature = 0\n    setTemperature(kelvin)\n",
+    "why": "the wheel and arrow keys write locus.json once a notch (R5-FF3)",
+    "from": "round7"
+  },
+  {
+    "name": "R5-FF3-close-loses-nudge",
+    "file": "Panel.qml",
+    "find": "    if (!opened && serviceReady && service.nudgedTemperature) service.saveNudge()\n",
+    "replace": "",
+    "why": "a step waiting to be saved as the panel closes: the preview ends first, the screen blinks back",
+    "from": "round7"
+  },
+  {
+    "name": "R5-FF3-nudge-steps-from-saved",
+    "file": "Service.qml",
+    "find": "  readonly property int stepFromTemperature: nudgedTemperature || activeTemperature\n",
+    "replace": "  readonly property int stepFromTemperature: activeTemperature\n",
+    "why": "fast steps all start from the saved value: three notches move one step",
     "from": "round7"
   }
 ]

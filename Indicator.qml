@@ -77,6 +77,7 @@ BarIndicator {
   onWheelMoved: function(delta) {
     var wheel = Util.wheelSteps(root.wheelAccumulator, delta)
     root.wheelAccumulator = wheel.remainder
-    if (wheel.steps !== 0 && root.serviceReady) root.service.setTemperature(root.service.activeTemperature - wheel.steps * 100)
+    // Shown at once, saved once the steps stop (Service.nudgeTemperature).
+    if (wheel.steps !== 0 && root.serviceReady) root.service.nudgeTemperature(-wheel.steps * 100)
   }
 }

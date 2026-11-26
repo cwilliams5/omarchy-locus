@@ -1141,7 +1141,18 @@ function isVisibleStep(from, to, target) {
   if (from === null || from === undefined) return true
   if (from === to) return false
   if (to === target || to === OFF_TEMP) return true
+  // Below hyprsunset's 1000K only the shader's step shows: a step that moves
+  // neither is nothing to send (R7-FF1: every deep-red fade step re-sent
+  // `temperature 1000`, and hyprsunset re-commits its matrix to every
+  // monitor each time).
+  if (sameOnScreen(from, to)) return false
   return Math.abs(mireds(from) - mireds(to)) >= MIN_SEND_MIREDS
+}
+
+// Whether two temperatures look the same: what hyprsunset is told and the
+// deep-red shader's step. Above 1000K only when they're equal.
+function sameOnScreen(a, b) {
+  return hyprsunsetKelvin(a) === hyprsunsetKelvin(b) && extraWarmStep(a) === extraWarmStep(b)
 }
 
 // A change too big to be a fade's next step, which looks better faded over a
@@ -1473,6 +1484,7 @@ if (typeof module !== "undefined") {
     sunOn: sunOn,
     rampAt: rampAt,
     isVisibleStep: isVisibleStep,
+    sameOnScreen: sameOnScreen,
     isBigJump: isBigJump,
     fadeStepMs: fadeStepMs,
     nextClock: nextClock,

@@ -498,6 +498,9 @@ test("detected location ignores small moves", () => {
   assert.strictEqual(Model.movedFar(home, null), false)
   assert.strictEqual(Model.movedFar(home, { latitude: 42.64, longitude: -70.97 }), false)
   assert.strictEqual(Model.movedFar(home, { latitude: 40.96, longitude: -80.56 }), true)
+  // Along one axis is far too (R7 fit T7).
+  assert.strictEqual(Model.movedFar(home, { latitude: 42.66, longitude: -75 }), true, "east or west only")
+  assert.strictEqual(Model.movedFar(home, { latitude: 45, longitude: -71 }), true, "north or south only")
 })
 
 test("settings without the newer fields keep working", () => {
@@ -800,6 +803,8 @@ test("values Locus can't use are a problem, never silently the defaults (R1-M4)"
   assert.strictEqual(typos.problem, "badValues")
   assert.deepStrictEqual(typos.keys.slice().sort(),
     ["detected", "dim", "latitude", "mode", "onTime", "override", "pauseApps", "pauseFullscreen", "temperature"])
+  // A hold's end that isn't a time is reported, not dropped (R7 fit T7).
+  assert.deepStrictEqual(Model.readHalf('{ "override": { "on": false, "until": "tonight" } }').keys, ["override"])
   // What Locus itself writes is always usable, and so are old names and
   // numbers out of range (clamped), missing keys and unknown ones.
   const parts = Model.splitSettings(populated())
@@ -985,6 +990,17 @@ test("long fades on a short night still never pass the temperature", () => {
   }
 })
 
+test("overlapping fades on a short night move smoothly, never a jump (the one nearer neutral leads)", () => {
+  // Inverted, 6500K jumped to about 3700K at 21:00 and back at 22:00 (R7 fit T2).
+  const s = settings({ mode: "custom", onTime: "21:00", offTime: "22:00", temperature: 2000, fadeIn: 180, fadeOut: 180 })
+  let last = Model.kelvinAt(s, place, at(2026, 11, 5, 20, 59))
+  for (let minute = 0; minute <= 61; minute++) {
+    const kelvin = Model.kelvinAt(s, place, at(2026, 11, 5, 21, minute))
+    assert.ok(Math.abs(1000000 / last - 1000000 / kelvin) <= 5, "21:" + minute + ": " + last + " to " + kelvin)
+    last = kelvin
+  }
+})
+
 // ---- Pausing for apps ---------------------------------------------------------
 
 test("pausing matches the app in front, ignoring case", () => {
@@ -1087,6 +1103,29 @@ test("only a visible change is sent to hyprsunset", () => {
   assert.strictEqual(Model.isVisibleStep(5000, 4950, 3000), true, "2 mireds")
   assert.strictEqual(Model.isVisibleStep(3010, 3000, 3000), true, "the end of a fade always lands")
   assert.strictEqual(Model.isVisibleStep(6490, Model.OFF_TEMP, 3000), true, "so does off")
+})
+
+test("below 1000K only a new shader step is sent, never the same 1000K again (R7-FF1)", () => {
+  assert.strictEqual(Model.sameOnScreen(800, 790), true, "the same 1000K, the same shader step")
+  assert.strictEqual(Model.sameOnScreen(3000, 2990), false, "above 1000K every value differs")
+  assert.strictEqual(Model.isVisibleStep(800, 790, 500), false)
+  assert.strictEqual(Model.isVisibleStep(800, 700, 500), true, "a new shader step")
+  assert.strictEqual(Model.isVisibleStep(510, 500, 500), true, "the end of a fade still lands")
+  const s = settings({ mode: "custom", onTime: "21:00", offTime: "07:00", temperature: 500, fadeIn: 180, fadeOut: 180 })
+  const run = simulate(s, place, at(2026, 11, 5, 20, 50), at(2026, 11, 6, 7, 10))
+  const shown = (k) => Model.hyprsunsetKelvin(k) + "/" + Model.extraWarmStep(k)
+  const ends = [500, Model.OFF_TEMP]
+  for (const x of run.steps)
+    if (x.from !== null && ends.indexOf(x.to) === -1) assert.notStrictEqual(shown(x.from), shown(x.to), "a send that changes nothing: " + x.from + " to " + x.to)
+  // Every shader step still shows, in order, none skipped (the fade's end,
+  // 500K itself, is sent too, still step 10).
+  const warming = run.steps.filter((x) => x.from !== null && x.at <= at(2026, 11, 6, 0, 1)).map((x) => Model.extraWarmStep(x.to)).filter((step) => step > 0)
+  assert.deepStrictEqual(warming.filter((step, i) => step !== warming[i - 1]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "the warm-up's shader steps")
+  assert.ok(warming.length <= 11, warming.length + " deep-red sends in the warm-up")
+  // Below 1000K, a send per shader step each way and the fade's end, not
+  // one every 3 mireds (about 600 a night here before R7-FF1).
+  const deep = run.steps.filter((x) => x.to < 1000).length
+  assert.ok(deep <= 24, deep + " deep-red sends")
 })
 
 test("a big change fades over two seconds instead of snapping", () => {

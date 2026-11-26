@@ -105,6 +105,13 @@ case "\$*" in
 esac
 exit 0
 EOF
+# readlink is the time zone's (R7-FF4): logged, then the real one.
+cat > "$dir/bin/readlink" <<EOF
+#!/bin/sh
+echo "readlink \$*" >> "$dir/calls.txt"
+exec /usr/bin/readlink "\$@"
+EOF
+chmod +x "$dir/bin/readlink"
 cat > "$dir/bin/uwsm-app" <<EOF
 #!/bin/bash
 echo "uwsm-app \$*" >> "$dir/calls.txt"
@@ -160,6 +167,14 @@ ShellRoot {
       if (found) return found
     }
     return null
+  }
+  // A control in the panel by path: "hold.off", or a row's own control,
+  // "row.dim/switch", "row.dimPercent/up".
+  function control(path) {
+    var item = panelLoader.item
+    var parts = path.split("/")
+    for (var i = 0; i < parts.length && item; i++) item = find(item, parts[i])
+    return item
   }
   ShellIpc {
     target: "locus.servicetest"
@@ -225,8 +240,38 @@ ShellRoot {
     function sliderwheel(deltaY: int): string { panelLoader.item.sliderWheel(deltaY); return "ok" }
     // The panel's keys (Left/Right: dx; Up/Down: dy), as its key catcher reports them.
     function key(dx: int, dy: int): string { find(panelLoader.item, "keyCatcher").moveRequested(dx, dy); return "ok" }
-    // A switch row in the panel, as a click on it.
-    function toggle(name: string): string { find(panelLoader.item, name).toggled(); return "ok" }
+    // A switch row in the panel, as a click on its switch (the real control,
+    // so the row's wiring runs too).
+    function toggle(name: string): string { find(find(panelLoader.item, name), "switch").toggled(); return "ok" }
+    // The panel's own buttons and switches, as a click does (R7 fit T1: none
+    // was ever pressed). "hidden" for one a click couldn't reach.
+    function click(path: string): string {
+      var c = control(path)
+      if (!c) return "missing"
+      if (!c.visible) return "hidden"
+      if (c.clicked) c.clicked()
+      else c.toggled()
+      return "ok"
+    }
+    // A choice in one of the panel's button groups (presets, modes).
+    function choose(name: string, value: string): string {
+      var g = control(name)
+      if (!g) return "missing"
+      if (!g.visible) return "hidden"
+      g.changed(value)
+      return "ok"
+    }
+    // The panel's Enter and a typed letter, as its key catcher reports them.
+    function keyEnter(): string { find(panelLoader.item, "keyCatcher").activateRequested(); return "ok" }
+    function keyText(text: string): string { find(panelLoader.item, "keyCatcher").textKey(text, 0); return "ok" }
+    // A left-click on the indicator's icon.
+    function indicatorLeftClick(): string { indicatorLoader.item.pressed(Qt.LeftButton); return "ok" }
+    // The IP lookup's answer, as curl would give it (qs ipc splits on commas,
+    // so the coordinates come as two arguments).
+    function detected(latitude: string, longitude: string): string { svc.handleDetected(JSON.stringify({ latitude: Number(latitude), longitude: Number(longitude) })); return "ok" }
+    // The bar widget's own settings (Omarchy hands them over from shell.json).
+    function widgetSettings(json: string): string { panelLoader.item.settings = JSON.parse(json); return "ok" }
+    function iconSize(): string { var p = panelLoader.item; return p.implicitWidth + "x" + p.implicitHeight + (find(p, "barIcon").visible ? " shown" : " hidden") }
     // A right-click on the indicator's icon.
     function indicatorRightClick(): string { indicatorLoader.item.pressed(Qt.RightButton); return "ok" }
     function event(name: string): string { svc.hyprlandEvent(name); return "ok" }
@@ -349,7 +394,10 @@ check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo
 await() { local want=$2 deadline=$(( SECONDS + $3 )) got; while :; do got=$(eval "$1"); [ "$got" = "$want" ] && break; [ $SECONDS -ge $deadline ] && break; sleep 0.2; done; printf '%s' "$got"; }
 # Like an editor that saves atomically (a temp file renamed over), as chezmoi does.
 put() { printf '%s\n' "$1" > "$settings_dir/.put.tmp" && chmod 600 "$settings_dir/.put.tmp" && mv "$settings_dir/.put.tmp" "$settings_dir/locus.json"; }
-start_sunset() { echo "${1:-6000}" > "$state/sunset"; echo 100 > "$state/gamma"; python3 -I "$repo/tests/fake-hyprsunset.py" "$sock" "$state" >/dev/null 2>&1 & echo $! > "$state/server.pid"; await '[ -S "$sock" ] && echo up' up 5 >/dev/null; }
+# The stale socket a stopped one left goes first, as the real one replaces
+# it: waiting for the file alone returned at once, before this fake listened,
+# and the look after it found hyprsunset down (a flaky check, R7 fit T3).
+start_sunset() { echo "${1:-6000}" > "$state/sunset"; echo 100 > "$state/gamma"; rm -f "$sock"; python3 -I "$repo/tests/fake-hyprsunset.py" "$sock" "$state" >/dev/null 2>&1 & echo $! > "$state/server.pid"; await '[ -S "$sock" ] && echo up' up 5 >/dev/null; sleep 0.1; }
 # Stopped like a killed hyprsunset: the socket file stays behind, refusing.
 stop_sunset() { [ -f "$state/server.pid" ] && kill "$(cat "$state/server.pid")" 2>/dev/null; rm -f "$state/server.pid"; echo 0 > "$state/sunset"; sleep 0.3; }
 hm() { date -d "$1" +%H:%M; }
@@ -804,7 +852,7 @@ check "...Back to schedule picks the fade up again" "$([ "$(sun)" -ne 4000 ] && 
 # still above 6000K: Locus's own, not "turned off elsewhere" (R2-H2).
 ctl fade 60 30 >/dev/null; ctl hours "$(hm now)" "$(hm '+3 hours')" >/dev/null; sleep 4
 early=$(sun)
-check "an hour's warm-up starting: still above 6000K" "$([ "$early" -ge 6000 ] && [ "$early" -lt 6500 ] && echo early || echo "$early")" "early"
+check "an hour's warm-up starting: still above 6000K, and not cleared to identity after each step (R7 fit T5)" "$([ "$early" -ge 6000 ] && [ "$early" -lt 6500 ] && echo early || echo "$early"),$(cat "$state/identity")" "early,0"
 rm -f "$dir/run/locus-last"; restart_qs; qs_look; sleep 1
 check "...a shell restart there (even with no note of the last value): Locus's own, not turned off elsewhere (R2-H2)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")')" "false,false"
 t unload; sleep 1.5
@@ -1259,6 +1307,103 @@ echo 4000 > "$state/sunset"; qs_look; sleep 0.6
 ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4500 > "$state/sunset"; t unload; sleep 1.5
 check "removed during a preview, a newer tint set unseen: the teardown leaves it (it looks first)" "$(sun)" "4500"
 t load; t poke previewMilliseconds 3000; sleep 2; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# Strict review round 7, fit (and earlier fit items it confirmed).
+tq() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call locus.servicetest "$@" 2>/dev/null; }
+clk() { tq click "$1"; }
+flipped() { [ "$1" = true ] && echo false || echo true; }
+ctl on >/dev/null; ctl resume >/dev/null; ctl schedule custom >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null
+ctl bedtime off >/dev/null; ctl dim off >/dev/null; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
+# The panel's own buttons and switches, pressed (R7 fit T1: none ever was).
+t realpanel 1 true; sleep 0.3
+check "the panel's header switch turns Locus off" "$(clk header.switch),$(await 'st .locusOn' false 3),$(await sun 6500 5)" "ok,false,6500"
+check "...and on again" "$(clk header.switch),$(await 'st .locusOn' true 3),$(await sun 2700 5)" "ok,true,2700"
+sleep 2.5
+check "Off 1 h: neutral, held off for an hour" "$(clk hold.off),$(await sun 6500 5),$(statefile '.override.on'),$(statefile '((.override.until / 1000 - now) / 60) | round')" "ok,6500,false,60"
+check "...Back to schedule ends it" "$(clk resumeButton),$(await sun 2700 5),$(statefile .override)" "ok,2700,null"
+sleep 2.5
+check "Warm 1 h: held on for an hour" "$(clk hold.on),$(statefile '.override.on'),$(statefile '((.override.until / 1000 - now) / 60) | round')" "ok,true,60"
+clk resumeButton >/dev/null; sleep 0.5
+check "Movie mode: milder, and said" "$(clk hold.movie),$(await sun 5000 5),$(st '.statusLine | test("^Movie mode until ")')" "ok,5000,true"
+clk resumeButton >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
+check "Off till morning: neutral, held off" "$(clk hold.morning),$(await sun 6500 5),$(statefile '.override.on')" "ok,6500,false"
+clk resumeButton >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
+check "a preset button saves its temperature (Candle, 1900K)" "$(tq choose presets candle),$(await savedtemp 1900 3),$(await sun 1900 5)" "ok,1900,1900"
+ctl set 2700 >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
+check "the mode buttons (Always, then Custom)" "$(tq choose modes always),$(await 'ctl status | jq -r .mode' always 3),$(tq choose modes custom),$(await 'ctl status | jq -r .mode' custom 3)" "ok,always,ok,custom"
+r=$(st .ramp)
+check "the Gradual switch saves Gradual" "$(clk row.ramp/switch),$(await 'st .ramp' "$(flipped "$r")" 3)" "ok,$(flipped "$r")"
+clk row.ramp/switch >/dev/null; sleep 0.3
+f=$(ctl status | jq -r .fadeIn)
+check "the warm-up's + button: 5 minutes longer" "$(clk row.fadeIn/up),$(await 'ctl status | jq -r .fadeIn' $((f + 5)) 3)" "ok,$((f + 5))"
+clk row.fadeIn/down >/dev/null; sleep 0.3
+f=$(ctl status | jq -r .fadeOut)
+check "the clear-down's - button: 5 minutes shorter" "$(clk row.fadeOut/down),$(await 'ctl status | jq -r .fadeOut' $((f - 5)) 3)" "ok,$((f - 5))"
+clk row.fadeOut/up >/dev/null; sleep 0.3
+check "the bedtime switch, then its rows: on, later, cooler, a later weekend" "$(clk row.bedtime/switch),$(await 'ctl status | jq -r .bedtime' true 3)" "ok,true"
+b=$(ctl status | jq -r .bedtimeAt); bt=$(ctl status | jq -r .bedtimeTemperature); w=$(ctl status | jq -r .weekendDelay)
+clk row.bedtimeAt/up >/dev/null; clk row.bedtimeTemperature/up >/dev/null; clk row.weekend/down >/dev/null; sleep 0.5
+check "...each saved its own setting" "$(ctl status | jq -r .bedtimeAt),$(ctl status | jq -r .bedtimeTemperature),$(ctl status | jq -r .weekendDelay)" "$(date -d "$b 15 minutes" +%H:%M),$((bt + 100)),$((w > 0 ? w - 15 : 0))"
+clk row.bedtime/switch >/dev/null; await 'ctl status | jq -r .bedtime' false 3 >/dev/null
+check "the dimming switch, then its rows: on, earlier, dimmer" "$(clk row.dim/switch),$(await 'ctl status | jq -r .dim' true 3)" "ok,true"
+d=$(ctl status | jq -r .dimFrom); dp=$(ctl status | jq -r .dimPercent)
+clk row.dimFrom/down >/dev/null; clk row.dimPercent/down >/dev/null; sleep 0.5
+check "...each saved its own setting" "$(ctl status | jq -r .dimFrom),$(ctl status | jq -r .dimPercent)" "$(date -d "$d 15 minutes ago" +%H:%M),$((dp > 50 ? dp - 5 : 50))"
+clk row.dim/switch >/dev/null; await 'ctl status | jq -r .dim' false 3 >/dev/null; await gam 100 5 >/dev/null
+pf=$(ctl status | jq -r .pauseFullscreen)
+check "the fullscreen pause switch" "$(clk row.pauseFullscreen/switch),$(await 'ctl status | jq -r .pauseFullscreen' "$(flipped "$pf")" 3)" "ok,$(flipped "$pf")"
+clk row.pauseFullscreen/switch >/dev/null; sleep 0.3
+t front gimp; sleep 0.3
+check "the pause button for the app in front: listed, and paused" "$(clk pause.front),$(ctl status | jq -c .pauseApps),$(await sun 6500 5)" 'ok,["gimp"],6500'
+check "...its remove button: unlisted, warm again" "$(clk pause.remove),$(ctl status | jq -c .pauseApps),$(await sun 2700 5)" "ok,[],2700"
+t front -; sleep 2.5
+check "Enter in the panel turns Locus off, and on" "$(tq keyEnter),$(await 'st .locusOn' false 3),$(tq keyEnter),$(await 'st .locusOn' true 3)" "ok,false,ok,true"
+await sun 2700 5 >/dev/null; sleep 2.5
+check "m in the panel steps through the modes" "$(tq keyText m),$(ctl status | jq -r .mode),$(tq keyText m),$(ctl status | jq -r .mode),$(tq keyText m),$(ctl status | jq -r .mode)" "ok,always,ok,sun,ok,custom"
+await sun 2700 5 >/dev/null; sleep 2.5
+# The arrow keys and the icon's wheel: shown at once, saved once they stop,
+# as the slider is (R5-FF3: a held key wrote locus.json 30 times a second).
+t key 1 0; t key 1 0; t key 1 0; unsaved=$(sfile .temperature)
+check "three quick Right presses: shown at once, three steps, not saved yet (R5-FF3)" "$unsaved,$(await sun 2400 3)" "2700,2400"
+check "...saved once they stop" "$(await 'sfile .temperature' 2400 3)" "2400"
+sleep 2.5; before=$(requests); t key -1 0; t realpanel 1 false
+check "a step waiting as the panel closes: saved, and the screen doesn't blink back" "$(await savedtemp 2500 3),$(await sun 2500 3),$(since "$before" | grep -c '^temperature 2400$')" "2500,2500,0"
+ctl set 2700 >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
+# (Offscreen no panel has a window, so both monitors' panels answer.)
+check "the indicator's left-click opens the panel" "$(tq indicatorLeftClick),$(await "st '.openPanels > 0'" true 3)" "ok,true"
+t realpanel 1 false; t realpanel 2 false; sleep 0.3
+check "the hidden icon (the indicators route): one pixel wide, not shown" "$(tq widgetSettings '{"showIcon":false}'),$(tq iconSize)" "ok,1x0 hidden"
+tq widgetSettings '{}' >/dev/null
+check "...and back" "$(tq iconSize | sed 's/.* //')" "shown"
+# Locus off for the rest: Sun mode's rows don't depend on the time of day then.
+ctl off >/dev/null; await sun 6500 5 >/dev/null; ctl schedule sun >/dev/null; t realpanel 1 true; sleep 0.3
+o=$(ctl status | jq -r .sunsetOffset)
+check "Sun mode's start + button: 15 minutes earlier" "$(clk row.offset/up),$(await 'ctl status | jq -r .sunsetOffset' $((o + 15)) 3)" "ok,$((o + 15))"
+clk row.offset/down >/dev/null; sleep 0.3
+ctl autolocation on >/dev/null; sleep 0.3; tq detected 48.86 2.35 >/dev/null; sleep 0.5
+check "a detected place is kept while detection is on" "$(statefile '.detected.latitude')" "48.86"
+check "...the detect button turns detection off and forgets the place" "$(clk location.detect),$(await 'statefile .detected' null 3),$(ctl status | jq -r .autoLocation)" "ok,null,false"
+check "the edit button opens the place field" "$(clk location.edit),$(st .editingLocation)" "ok,true"
+t realpanel 1 false; sleep 0.3
+ctl schedule custom >/dev/null; ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Dimming that starts over a tint that settled long before (23:30 over the
+# night): noted at once, so a shell killed after it doesn't restart dimmed
+# with Locus off (R7 fit T6, R3-L3).
+ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; await gam 80 5 >/dev/null
+check "dimming starts over a settled tint: the note says so at once (R7 fit T6)" "$(await "awk '{ print \$2 }' '$dir/run/locus-last'" 1 1)" "1"
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null
+jq -c '.enabled = false' "$settings_dir/locus-state.json" > "$dir/state.tmp" && chmod 600 "$dir/state.tmp" && mv "$dir/state.tmp" "$settings_dir/locus-state.json"
+relaunch_qs; qs_look
+check "...a shell killed then, started with Locus off: tint and dimming off (R3-L3)" "$(await sun 6500 6),$(await gam 100 5)" "6500,100"
+ctl dim off >/dev/null; ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Removed with its folder deleted at once (`omarchy plugin remove` runs rm -rf
+# right after disabling it): the deep red still comes off, and the shader the
+# user had before is put back (R7-FF2).
+printf '%s' "$dir/mine.frag" > "$state/shader"; ctl set 800 >/dev/null
+await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+mv "$dir/repo/warm-shader.sh" "$dir/warm-shader.away"; t unload; sleep 2
+check "removed with its folder already gone: the deep red off, the user's own shader back (R7-FF2)" "$(cat "$state/shader"),$(sun)" "$dir/mine.frag,6500"
+mv "$dir/warm-shader.away" "$dir/repo/warm-shader.sh"; t load; t poke previewMilliseconds 3000; sleep 2
+ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' "$dir/mine.frag" 6 >/dev/null; : > "$state/shader"; sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 
@@ -1274,6 +1419,15 @@ check "...and again after a long sleep (somewhere new, maybe)" "$(( $(grep -c 'g
 ctl autolocation off >/dev/null; ctl location "@/etc/passwd" >/dev/null; sleep 1
 check "a city typed as @/path goes to curl as text (no file read)" "$(grep -c -- '--data-urlencode name=@/etc/passwd' "$dir/calls.txt")" "1"
 ctl location "" >/dev/null
+
+# The time zone changed (Omarchy's menu, travel): read again after a long
+# sleep, not at every look (R7-FF4). Here the fallback location is the zone's.
+ln -sf /usr/share/zoneinfo/Europe/Berlin "$dir/localtime"; t poke zoneLinkPath "\"$dir/localtime\""
+reset_calls; qs_look; qs_look; sleep 0.5
+check "the time zone isn't read again at every look" "$(grep -c '^readlink' "$dir/calls.txt")" "0"
+t poke lastTickAt "$(( $(date +%s%3N) - 600000 ))"; qs_look
+check "...after a long sleep it is, and the fallback place follows (R7-FF4)" "$(await 'ctl status | jq -r .place' Europe/Berlin 5),$(ctl status | jq -r .location)" "Europe/Berlin,timezone"
+t poke zoneLinkPath '"/etc/localtime"'; t poke lastTickAt "$(( $(date +%s%3N) - 600000 ))"; qs_look; sleep 0.5
 
 # Values Locus can't use in a valid file: a problem, Locus keeps what it had,
 # and nothing is saved over the file (R1-M4).
@@ -1370,13 +1524,14 @@ check "the panel found the service" "$(st .panelReady)" "true"
 # Allowed: hyprsunset requests through hyprctl (the hung-socket fallback and the
 # teardown), starting hyprsunset, the shader script's read and write of
 # screen_shader, Omarchy's Style reading options, the Night Light indicator
-# refresh, notifications, and the location lookups. Nothing else, no other
+# refresh, notifications, the location lookups and the time zone's name.
+# Nothing else, no other
 # hyprctl command (no dispatch, keyword or reload).
 check "nothing else ran" "$(grep -v -E -e '^hyprctl hyprsunset (temperature|identity|gamma)( [0-9]+)?$' -e '^hyprctl getoption decoration:screen_shader -j$' \
   -e '^hyprctl eval hl\.config\(\{ decoration = \{ screen_shader = \[\[[^]]*\]\] \} \}\)$' -e '^hyprctl -j getoption ' -e '^uwsm-app -- hyprsunset$' \
   -e '^omarchy-shell -q nightlight refresh @[0-9]*$' -e '^notify-send ' \
   -e '^curl -fsS --max-time 6 --get --data-urlencode name=.* https://geocoding-api\.open-meteo\.com/v1/search$' \
-  -e '^curl -fsS --max-time 4 https://geo\.omarchy\.org/$' <(cat "$dir/all-calls.txt" "$dir/calls.txt" 2>/dev/null))" ""
+  -e '^curl -fsS --max-time 4 https://geo\.omarchy\.org/$' -e '^readlink -f ' <(cat "$dir/all-calls.txt" "$dir/calls.txt" 2>/dev/null))" ""
 
 [ $fail = 0 ] || { echo "--- shell log (last 40 lines)"; tail -40 "$dir/log.txt"; }
 exit $fail

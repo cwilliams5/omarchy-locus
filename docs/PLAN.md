@@ -21,7 +21,7 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
-- **2026-11-26 (after the overnight run): 2.0.1 on branch `release-2.0.1`,
+- **2026-11-25 (after the overnight run): 2.0.1 on branch `release-2.0.1`,
   local only.** Cody's controls decision built; strict review rounds 3 to 6
   done overnight, every finding fixed or decided (below). Rounds 5 and 6
   found no critical or high issue; round 6 found no medium in fit and one
@@ -31,7 +31,7 @@ in the same commit as the work.
   Each round's new mutants were run; the full set hasn't been run in one go
   on the final code (about 9 hours). Next, with Cody: decide on a round 7,
   the live test (it restarts the shell), release notes he approves, the
-  merge, the Plugin verification request. **Update 2026-11-26:** round 7
+  merge, the Plugin verification request. **Update 2026-11-25:** round 7
   done (no high or medium; safety's lows fixed, fit's lows open, above); the
   live test passed and Cody's installed copy is on 2.0.1 `c65e522`. Next:
   round 7 fit's lows, then Cody decides on a round 8 or the full mutation
@@ -510,7 +510,7 @@ plugin design"), and thoughts on Omarchy's own Night Light.
       since hyprsunset went down). Within rule 2's minute, but the "within
       about 2 s" platform fact didn't hold here; check whether Locus is
       probing every minute while hyprsunset is down (the cost 25ff262 removed).
-- [x] Live test on Cody's machine, 2026-11-26 late morning, `c65e522`
+- [x] Live test on Cody's machine, 2026-11-25 late morning, `c65e522`
       (after round 6): installed by fetch into the installed copy, then
       `omarchy restart shell` (the 2.0.0-to-2.0.1 path). A simulated night
       (Custom hours around now): warm at 4500K, Omarchy's Night Light icon
@@ -833,7 +833,7 @@ a few lines of scenario):
 - [x] `preview-own-level-not-own` (mine): dropped, the change reverted (see
       Controls).
 
-## Strict review, round 3 (2026-11-25/26, on 136187a, overnight)
+## Strict review, round 3 (2026-11-24/25, on 136187a, overnight)
 
 Fresh reviewers, reports `locus-review3-safety.md` and `locus-review3-fit.md`
 (outside the repo, with their harnesses). Safety's own mutants: 5 of 18
@@ -952,7 +952,7 @@ on real inputs: a scan of every latitude and longitude, all year, Start up to
 `off-sets-gamma` (round 1), now equivalent, since R2-L10's "never changed
 full brightness" guard returns first whenever Locus is off.
 
-## Strict review, round 4 (2026-11-26, on 6f00912, overnight)
+## Strict review, round 4 (2026-11-25, on 6f00912, overnight)
 
 Fresh reviewers, reports `locus-review4-safety.md` and `locus-review4-fit.md`.
 Safety's own mutants: 1 of 5 new ones killed.
@@ -1072,7 +1072,7 @@ marketplace's security baseline, run offline, passed):
       where the outside 4000K isn't between the preview and Locus's level:
       now also checked in the day).
 
-## Strict review, round 5 (2026-11-26, on 0eca22a, morning)
+## Strict review, round 5 (2026-11-25, on 0eca22a, morning)
 
 Fresh reviewers, reports `locus-review5-safety.md` and `locus-review5-fit.md`.
 Safety found no high: security, crashes, settings and Sun mode (a 12-zone
@@ -1145,7 +1145,7 @@ Fit (no critical or high; its own mutants: 7 of 17 killed, 8 real gaps):
       `Model.shownTemperature` used only by tests, English command-line
       replies.
 
-## Strict review, round 6 (2026-11-26, on r5-fixes c00bdf4, morning)
+## Strict review, round 6 (2026-11-25, on r5-fixes c00bdf4, morning)
 
 A confirmation round on round 5's new code. Reports `locus-review6-safety.md`
 and `locus-review6-fit.md`.
@@ -1213,7 +1213,7 @@ Fit (no critical, high or medium; its own mutants: 22 of 32 killed):
       R5-FF1 brings the night back once over "turned off elsewhere" when
       updating from 2.0.0 (by design: the old cleanup can't be told apart).
 
-## Strict review, round 7 (2026-11-26, on c65e522, Cody's go)
+## Strict review, round 7 (2026-11-25, on c65e522, Cody's go)
 
 Reports `locus-review7-safety.md` and `locus-review7-fit.md`.
 
@@ -1245,35 +1245,86 @@ hangs, settings abuse, stale runtime files and slow cleanups all held):
 - [x] Round 7's mutants (6 new, 2 re-aimed): 8 of 8 killed.
 
 Fit (no critical, high or medium; its own mutants 12 of 20 meaningful killed).
-Cody: judge, don't develop yet. All open:
-- [ ] R7-FF1 (low, cost): below 1000K every fade step re-sends `temperature
-      1000` (hyprsunset re-commits its matrix on every monitor each time);
-      skip the send when the hyprsunset value is unchanged and only the
-      shader step moves.
-- [ ] R7-FF2 (low, by reading): `omarchy plugin remove` deletes the plugin
-      folder right after disabling it, and the teardown takes the deep red
-      off with `warm-shader.sh` from that folder: the deep red may stay.
-- [ ] R7-FF3 (low): nothing tells Heliotrope (Sundown) users to remove it;
-      both would drive one hyprsunset (a README line).
-- [ ] R7-FF4 (low): the time zone's fallback location is read once per
-      shell start.
-- [ ] R7-FF5 (low, claims): looks a day (about 1,600 default, 2,200 with
-      twilight, 3,500 in deep red; the README's bullet and table disagree);
-      the process count leaves out the evening hyprsunset start and shader
-      runs; a file change reloads every plugin, not "that plugin"; the
-      "not covered" list leaves out the panel's buttons.
-- [ ] Tests: the panel's switch, hold buttons and presets are never pressed;
-      a short night with overlapping fades; identity during the early
-      warm-up; dimming that starts after the tint settled; two Model.js
-      gaps. `start_sunset` waits for the socket file, which `stop_sunset`
-      leaves behind: the "hyprsunset killed at night" check is flaky (it
-      falsely killed two mutants); wait for a connection instead.
+Cody first said judge, don't develop; on 2026-11-25 (evening) he said build
+them all, then run round 8. Built before round 8 (the plan's front-loading
+rule), each with a test that fails without it:
+- [x] R7-FF1 (low, cost): below 1000K every fade step re-sent `temperature
+      1000` (hyprsunset re-commits its matrix on every monitor each time).
+      `Model.isVisibleStep` now skips a step that changes neither what
+      hyprsunset is told nor the shader's step (`Model.sameOnScreen`); the
+      fade's end still lands. A 500K night with 3-hour fades: 578 sends, not
+      about 1,190; the warm-up's deep red is 11 sends, every shader step in
+      order. Node test. (The two-second switch fade was left alone: at most
+      one or two repeats per fade, no test could tell them apart.)
+- [x] R7-FF2 (low): `omarchy plugin remove` deletes the plugin's folder right
+      after disabling it, and the teardown ran `warm-shader.sh` from it. The
+      teardown now takes the deep red off itself (`shaderOffScript`: the
+      script's lock while it's still there, then its step 0 inline: only a
+      shader in Locus's runtime folder, the user's own `base` put back,
+      refused the same way for a path that could end the Lua string).
+      Service check with the script gone before removal.
+- [x] R7-FF3 (low): README lines (Install and Settings) telling Sundown
+      (Heliotrope) users to remove it, with its id from the original commit.
+- [x] R7-FF4 (low): the time zone's name is read again after a long sleep
+      and when the clock's offset changes (`readZone`; a `zoneLinkPath`
+      seam). Service checks: not at every look; after a long sleep, the
+      fallback place follows. The offset trigger is by reading (the test's
+      clock is a fixed `TZ`).
+- [x] R7-FF5 (claims): README bullet and table and CLAUDE.md rule 2 now give
+      one set of numbers from a fresh simulation on the new code (about
+      1,600 a day with the defaults, up to about 2,300 with twilight,
+      bedtime and dimming, about 2,900 with three-hour fades into deep red);
+      the process row names the evening hyprsunset start and the deep-red
+      script runs; CLAUDE.md's reload fact says every plugin's service; the
+      "not covered" list updated; two new platform facts (plugin remove's
+      `rm -rf`; `QS_DISABLE_FILE_WATCHER` leaves FileView watches working).
+      The omarchy-plugin skill's stale "a watch never fires for a new file"
+      corrected (dotfiles bc55234).
+- [x] Tests: the panel's own controls are pressed now (`click`, `choose`,
+      the key catcher's Enter and `m`): header switch, Off 1 h, Warm 1 h,
+      Movie, Off till morning, Back to schedule, presets, modes, every switch
+      row, the steppers of each kind, the location buttons, the pause
+      buttons; the indicator's left-click; the hidden icon's size; the
+      detected place forgotten when detection goes off (R6's untested
+      promises too). A short night's overlapping fades checked minute by
+      minute (node); `movedFar` along one axis and a hold's unreadable end
+      (node); identity during the warm-up's first steps; dimming that starts
+      over a settled tint noted at once, then a kill and a restart with
+      Locus off. `start_sunset` removes the stale socket first, so its wait
+      is for the new fake (the "killed at night" flake); `mutate.js
+      --confirm` re-runs each service-test kill and calls one that doesn't
+      repeat FLAKY.
+- [x] R5-FF3 (low, open since round 5; the review confirmed it): the icon's
+      wheel, the indicator's wheel and the panel's arrow keys now preview at
+      once and save once the steps stop (`Service.nudgeTemperature`, 400 ms,
+      like the slider); the panel's close saves a waiting step first.
+      Checked: three quick presses show three steps, the file unchanged,
+      then saved once; a step waiting at close doesn't blink back.
+- [x] Nits: the guard that couldn't fire in `isOwnReading` and the doubled
+      timed-out test removed; `Status.tooltip`'s redundant checks. Not
+      changed: N2 (the indicator's peek hold on every monitor: cosmetic, on
+      the unofficial route, not testable offscreen), N3 (harmless while the
+      runtime folder exists, which Omarchy always has), `fadeOutMs`'s
+      `dawn < nightEnd` (defensive; its mutant is equivalent).
+- [x] Mutants: the reviewer's 8 survivors added, plus 8 of ours (284 in
+      all); results in round 8 below.
 - [ ] For 2.1 (design, Cody decides): a delayed teardown that a new
       instance can cancel would remove most of the reload-cleanup knot (eight
-      past findings) and the tint blink at every plugin install.
+      past findings) and the tint blink at every plugin install. Also R6-FF4
+      (a version in `status`), for Cody.
+
+## Strict review, round 8 (2026-11-25 evening, after round 7's fit items)
+
+Cody: "do all of step 1, then a round 8 review. we are hoping for a review
+with no highs plus you feel comfortable with where it's at."
+
+- [ ] Reviewers launched on the commit with round 7's fit items; reports
+      `locus-review8-safety.md` and `locus-review8-fit.md`.
 
 ## Log
-- 2026-11-25/26: overnight, strict review rounds 3 to 6; then round 7 on
+- 2026-11-25 evening: round 7's fit lows and the open R5-FF3 built with tests
+  (above), then round 8.
+- 2026-11-24/25: overnight, strict review rounds 3 to 6; then round 7 on
   Cody's go, and the live test (passed, 2.0.1 stays installed at `c65e522`).
   At the handoff (`4605049`): about 150 node tests, 280-odd service checks,
   268 mutants; each round's mutants run, the full set not yet in one go;

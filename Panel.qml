@@ -77,6 +77,7 @@ Panel {
     // A slider change still waiting to be saved is saved now, before the
     // close ends previews (it used to land after, with no panel open).
     if (!opened && sliderSave.running) saveSlider()
+    if (!opened && serviceReady && service.nudgedTemperature) service.saveNudge()
     if (!serviceReady || opened === countedOpen) return
     countedOpen = opened
     service.panelOpened(opened)
@@ -94,7 +95,7 @@ Panel {
   // What the slider and its label show: a change not saved yet, else the
   // saved temperature. (Showing only the saved one made the thumb jump back
   // for the 400 ms after a drag, as PanelSlider resets to its value then.)
-  readonly property int sliderTemp: pendingTemp || temperature
+  readonly property int sliderTemp: pendingTemp || (serviceReady ? service.nudgedTemperature : 0) || temperature
   Timer {
     id: sliderSave
     interval: 400
@@ -159,8 +160,10 @@ Panel {
     return Math.max(minTemp, Math.min(maxTemp, Math.round(kelvin / snapTemp) * snapTemp))
   }
 
+  // The icon's wheel and the arrow keys: shown at once, saved once they stop
+  // (Service.nudgeTemperature).
   function adjust(warmerSteps) {
-    if (serviceReady) service.setTemperature(temperature - warmerSteps * stepTemp)
+    if (serviceReady) service.nudgeTemperature(-warmerSteps * stepTemp)
   }
 
   function flipSwitch() {
@@ -313,6 +316,7 @@ Panel {
           }
           trailingControl: Component {
             ToggleSwitch {
+              objectName: "header.switch"
               checked: root.locusOn
               foreground: root.bar.foreground
               onToggled: root.flipSwitch()
@@ -340,6 +344,7 @@ Panel {
           spacing: Style.space(8)
 
           Button {
+            objectName: "hold.off"
             visible: root.locusOn
             text: strings.t("hold.off")
             tooltipText: strings.t("hold.offTip")
@@ -350,6 +355,7 @@ Panel {
           }
 
           Button {
+            objectName: "hold.on"
             text: strings.t("hold.on")
             tooltipText: strings.t("hold.onTip")
             bordered: true
@@ -359,6 +365,7 @@ Panel {
           }
 
           Button {
+            objectName: "hold.movie"
             text: strings.t("hold.movie")
             tooltipText: strings.t("hold.movieTip").arg(root.serviceReady ? root.service.movieTemp : 5000)
             bordered: true
@@ -369,6 +376,7 @@ Panel {
           }
 
           Button {
+            objectName: "hold.morning"
             visible: root.serviceReady && root.service.canHoldUntilMorning
             text: strings.t("hold.morning")
             tooltipText: strings.t("hold.morningTip")
@@ -599,6 +607,7 @@ Panel {
 
           // One click to a common temperature, mildest first like the slider.
           ButtonGroup {
+            objectName: "presets"
             value: root.serviceReady ? root.service.preset : ""
             focusable: false
             foreground: root.bar.foreground
@@ -625,6 +634,7 @@ Panel {
           }
 
           ButtonGroup {
+            objectName: "modes"
             value: root.mode
             focusable: false
             foreground: root.bar.foreground
@@ -678,6 +688,7 @@ Panel {
           }
 
           StepRow {
+            objectName: "row.offset"
             visible: root.mode === "sun"
             label: strings.t("start")
             valueText: root.offsetText(root.serviceReady ? root.service.sunsetOffset : 0)
@@ -685,6 +696,7 @@ Panel {
           }
 
           SwitchRow {
+            objectName: "row.ramp"
             visible: root.mode !== "always"
             label: strings.t("ramp")
             checked: root.serviceReady && root.service.ramp
@@ -701,6 +713,7 @@ Panel {
 
           // With twilight, the lengths follow the sun and only show tonight's.
           StepRow {
+            objectName: "row.fadeIn"
             visible: root.mode !== "always" && root.serviceReady && root.service.ramp
             readonly property bool dusk: root.serviceReady && root.service.followsTwilight
             adjustable: !dusk
@@ -710,6 +723,7 @@ Panel {
           }
 
           StepRow {
+            objectName: "row.fadeOut"
             visible: root.mode !== "always" && root.serviceReady && root.service.ramp
             readonly property bool dawn: root.serviceReady && root.service.followsTwilight
             adjustable: !dawn
@@ -744,6 +758,7 @@ Panel {
               spacing: Style.space(6)
 
               Button {
+                objectName: "location.detect"
                 iconText: "󰆤"
                 tooltipText: strings.t("location.detect")
                 bordered: true
@@ -755,6 +770,7 @@ Panel {
 
               Button {
                 id: editButton
+                objectName: "location.edit"
                 iconText: "󰏫"
                 tooltipText: strings.t("location.edit")
                 bordered: true
@@ -856,12 +872,14 @@ Panel {
           visible: root.mode !== "always"
 
           SwitchRow {
+            objectName: "row.bedtime"
             label: strings.t("bedtime.level")
             checked: root.serviceReady && root.service.bedtime
             onToggled: if (root.serviceReady) root.service.setBedtime(!root.service.bedtime)
           }
 
           TimeRow {
+            objectName: "row.bedtimeAt"
             visible: root.serviceReady && root.service.bedtime
             label: strings.t("bedtime.at")
             timeKey: "bedtimeAt"
@@ -869,6 +887,7 @@ Panel {
           }
 
           StepRow {
+            objectName: "row.bedtimeTemperature"
             visible: root.serviceReady && root.service.bedtime
             label: strings.t("bedtime.temperature")
             valueText: strings.t("kelvin").arg(root.serviceReady ? root.service.bedtimeTemperature : 2200)
@@ -876,6 +895,7 @@ Panel {
           }
 
           StepRow {
+            objectName: "row.weekend"
             visible: root.serviceReady && root.service.bedtime
             label: strings.t("bedtime.weekend")
             valueText: root.weekendText(root.serviceReady ? root.service.weekendDelay : 0)
@@ -883,6 +903,7 @@ Panel {
           }
 
           SwitchRow {
+            objectName: "row.dim"
             label: strings.t("dim.level")
             checked: root.serviceReady && root.service.dim
             onToggled: if (root.serviceReady) root.service.setDim(!root.service.dim)
@@ -921,6 +942,7 @@ Panel {
           }
 
           SwitchRow {
+            objectName: "row.pauseFullscreen"
             label: strings.t("pause.fullscreen")
             checked: root.serviceReady && root.service.pauseFullscreen
             onToggled: if (root.serviceReady) root.service.setPauseFullscreen(!root.service.pauseFullscreen)
@@ -948,6 +970,7 @@ Panel {
 
             Button {
               id: frontButton
+              objectName: "pause.front"
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               iconText: "󰏤"
@@ -987,6 +1010,7 @@ Panel {
 
               Button {
                 id: removeButton
+                objectName: "pause.remove"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 iconText: "󰅖"
@@ -1040,6 +1064,7 @@ Panel {
 
       Button {
         id: stepDown
+        objectName: "down"
         visible: stepRow.adjustable
         text: "−"
         bordered: true
@@ -1062,6 +1087,7 @@ Panel {
       }
 
       Button {
+        objectName: "up"
         visible: stepRow.adjustable
         text: "+"
         bordered: true
@@ -1110,6 +1136,7 @@ Panel {
 
     ToggleSwitch {
       id: rowSwitch
+      objectName: "switch"
       checked: switchRow.checked
       foreground: root.bar.foreground
       anchors.right: parent.right
@@ -1146,6 +1173,7 @@ Panel {
 
       Button {
         id: earlier
+        objectName: "down"
         text: "−"
         bordered: true
         foreground: root.bar.foreground
@@ -1166,6 +1194,7 @@ Panel {
       }
 
       Button {
+        objectName: "up"
         text: "+"
         bordered: true
         foreground: root.bar.foreground

@@ -56,13 +56,12 @@ through lie on a curve called the Planckian locus.)
   ![Locus's panel in five Omarchy themes: Catppuccin Latte, Tokyo Night, Ristretto, Hackerman and Everforest](media/themes.png)
 
 - **Light on your battery.** Locus talks to hyprsunset directly over its
-  socket, so in normal running it starts no processes, apart from telling
-  Omarchy's own Night Light icon to look again as the tint turns on and off
-  (a short command, about twice a night, plus once each way when an app
-  pauses it), and it looks
-  only when something is due (at least once a minute while hyprsunset runs,
-  so changes made elsewhere are noticed): about 1,500 to 1,900 looks a day at a
-  fraction of a millisecond each. See [Battery](#battery).
+  socket, so in normal running it starts almost no processes (a short
+  command about twice a night, telling Omarchy's own Night Light icon to look
+  again), and it looks only when something is due (at least once a minute
+  while hyprsunset runs, so changes made elsewhere are noticed): about 1,600
+  looks a day with the defaults, at a fraction of a millisecond each. See
+  [Battery](#battery).
 - **Plays well with Omarchy.** Omarchy's own Night Light toggle still works:
   Locus treats it as a hold until its next scheduled change. Locus never
   edits `hyprsunset.conf` or any of Omarchy's files.
@@ -76,9 +75,9 @@ A night light runs all day, so Locus is built to cost almost nothing:
 
 | | Sundown 1.x, which Locus grew from | Locus 2.0 |
 |---|---|---|
-| Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,500 a day |
+| Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,600 a day with the defaults, up to about 2,300 with twilight fades, bedtime and dimming, about 2,900 with three-hour fades into deep red |
 | How | a new `hyprctl` process each time (about 9 ms of processor time) | a message on hyprsunset's own socket (about 0.1 ms) |
-| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint |
+| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each) |
 | Processor time | more than a minute a day | a few seconds a day |
 
 How it stays that small:
@@ -116,6 +115,11 @@ the bar (or `omarchy plugin disable`) turns Locus off entirely, and its tint,
 dimming and deep red come off the screen. Your settings stay; put the icon
 back (`omarchy plugin enable io.github.cwilliams5.locus`) and Locus carries on
 as it was.
+
+**Coming from Sundown** (Heliotrope in the marketplace)? Locus brings its
+settings over the first time it runs. Then remove it
+(`omarchy plugin remove io.github.williamjohndavisiii.heliotrope`): with both
+on, the two night lights fight over the one hyprsunset.
 
 Then, optionally:
 
@@ -501,7 +505,10 @@ entered, and the detected location. Locus keeps both files readable only by
 your account. If you used Sundown, Locus copies its settings
 (`heliotrope.json`) once, the first time it runs, into the private
 `locus-state.json`, and sorts them into the two files from there, so Sundown's
-coordinates never pass through the file you sync.
+coordinates never pass through the file you sync. Then remove Sundown (listed
+as Heliotrope): `omarchy plugin remove io.github.williamjohndavisiii.heliotrope`.
+Both would drive the same hyprsunset, each taking the other's changes for
+changes made elsewhere.
 
 ## Show it with Omarchy's indicators
 
@@ -547,10 +554,12 @@ against scratch files, stand-in commands and a stand-in hyprsunset that speaks
 its socket protocol (`tests/fake-hyprsunset.py`), so nothing reaches your screen
 or settings: nights, fades, pausing, previews, holds, changes made elsewhere,
 `hyprsunset.conf` switches, the deep-red shader, dimming, commands, a hung or
-missing hyprsunset, removal and reload, and broken, emptied, replaced and
-read-only settings files. `node tests/mutate.js --all --jobs 4` puts known bugs
-back one at a time (each fixed bug, and the reviews' own one-line breaks to the
-core) and checks that a test catches each. `omarchy plugin validate .` checks the manifest. [CLAUDE.md](CLAUDE.md) explains how Locus works and the rules it
+missing hyprsunset, removal and reload, the panel's own buttons, switches and
+keys, and broken, emptied, replaced and read-only settings files.
+`node tests/mutate.js --all --jobs 4` puts known bugs back one at a time (each
+fixed bug, and the reviews' own one-line breaks to the core) and checks that a
+test catches each (`--confirm` runs the service test again for each catch, so
+a flaky check can't pass for one). `omarchy plugin validate .` checks the manifest. [CLAUDE.md](CLAUDE.md) explains how Locus works and the rules it
 keeps, and `docs/PLAN.md` its development history.
 
 The warm screenshots are made with `media/tint.sh`, which applies hyprsunset's

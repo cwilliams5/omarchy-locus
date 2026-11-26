@@ -7,6 +7,10 @@
 //   node tests/mutate.js --all      also the service test (tests/service.test.sh, ~9 min each; use --jobs)
 //   node tests/mutate.js <name>...  only these mutants
 //   --jobs N                        run N mutants at once (each in its own copy)
+//   --confirm                       run the service test again for each mutant it
+//                                   killed: a kill that doesn't repeat is FLAKY,
+//                                   not a kill (a racy check once "killed" two
+//                                   mutants that change nothing it reads)
 //
 // It copies only files git knows about (`git add` new test files first),
 // runs the unmutated suite first and stops if that fails (a red baseline
@@ -21,6 +25,7 @@ const { execFileSync, spawn } = require("child_process")
 const repo = path.resolve(__dirname, "..")
 const args = process.argv.slice(2)
 const all = args.includes("--all")
+const confirm = args.includes("--confirm")
 const jobsAt = args.indexOf("--jobs")
 const jobs = jobsAt >= 0 ? Math.max(1, Number(args[jobsAt + 1]) || 1) : 1
 const only = args.filter((arg, i) => !arg.startsWith("--") && !(jobsAt >= 0 && i === jobsAt + 1))
@@ -46,7 +51,7 @@ function run(command, commandArgs, dir) {
     let out = ""
     child.stdout.on("data", (data) => { out += data })
     child.stderr.on("data", (data) => { out += data })
-    // The service test runs about 9 minutes alone, longer beside other runs.
+    // The service test runs about 11 minutes alone, longer beside other runs.
     const timer = setTimeout(() => child.kill("SIGTERM"), 1500000)
     child.on("close", (status) => { clearTimeout(timer); resolve({ status, out }) })
   })
@@ -55,11 +60,13 @@ function run(command, commandArgs, dir) {
 // Runs the suite in dir: { passed, failures: [names of failed checks] }. Stops
 // at the first command that fails: a mutant the node tests catch doesn't wait
 // for the service test.
-async function runSuite(dir) {
-  const commands = [["node", ["tests/model.test.js"]]]
+async function runSuite(dir, serviceOnly) {
+  const commands = serviceOnly ? [] : [["node", ["tests/model.test.js"]]]
   if (all) commands.push(["bash", ["tests/service.test.sh"]])
   const failures = []
+  let stage = ""
   for (const [command, commandArgs] of commands) {
+    stage = command === "bash" ? "service" : "node"
     const result = await run(command, commandArgs, dir)
     for (const line of result.out.split("\n")) {
       const match = line.match(/^(?:FAIL|not ok -) (.*)/)
@@ -71,7 +78,7 @@ async function runSuite(dir) {
     if (result.status !== 0 && failures.length === 0) failures.push(commandArgs.join(" ") + " exited " + result.status)
     if (failures.length > 0) break
   }
-  return { passed: failures.length === 0, failures }
+  return { passed: failures.length === 0, failures, stage }
 }
 
 async function judge(mutant) {
@@ -85,6 +92,11 @@ async function judge(mutant) {
     const result = await runSuite(dir)
     if (result.passed) return { mutant, line: "SURVIVED " + mutant.name + " (" + mutant.why + ")", survived: true }
     if (result.timedOut) return { mutant, line: "TIMEOUT  " + mutant.name + ": undecided, run it again", survived: true }
+    if (confirm && result.stage === "service") {
+      const again = await runSuite(dir, true)
+      if (again.passed || again.timedOut)
+        return { mutant, line: "FLAKY    " + mutant.name + ": the service test failed once (" + result.failures[0] + "), then " + (again.passed ? "passed" : "ran out of time"), survived: true }
+    }
     return { mutant, line: "killed   " + mutant.name + "  <- " + result.failures[0] + (result.failures.length > 1 ? " (+" + (result.failures.length - 1) + ")" : ""), survived: false }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
