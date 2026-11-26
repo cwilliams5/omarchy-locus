@@ -1161,25 +1161,47 @@ function sameOnScreen(a, b) {
 // same call, so they check the service's real decision.
 function nextSend(lastLevel, level, settings, location, nowMs) {
   if (!isVisibleStep(lastLevel, level, restingKelvin(settings, location, nowMs))) return null
-  return isBigJump(lastLevel, level) ? "fade" : "step"
+  // A jump is judged on what hyprsunset is told (below 1000K only the shader
+  // moves, and that can't fade) and against how far the schedule itself moves
+  // between two looks: every deep-red shader step, and every step of a short
+  // fade into very warm values, was faded over two seconds, twenty sends each
+  // (R9-FF1).
+  var from = lastLevel === null || lastLevel === undefined ? null : hyprsunsetKelvin(lastLevel)
+  return isBigJump(from, hyprsunsetKelvin(level), 2 * scheduleStepMireds(settings, location, nowMs)) ? "fade" : "step"
+}
+
+// How many mireds the schedule moves from one fade step's look to the next
+// (0 outside a fade).
+function scheduleStepMireds(settings, location, nowMs) {
+  var rate = fadeRate(settings, location, nowMs)
+  return rate === null ? 0 : rate.rate * fadeStepMs(settings, location, nowMs)
 }
 
 // A change too big to be a fade's next step, which looks better faded over a
 // couple of seconds than snapped to.
-function isBigJump(from, to) {
+function isBigJump(from, to, allowance) {
   if (from === null || from === undefined || to === null || to === undefined) return false
-  return Math.abs(mireds(from) - mireds(to)) > 4 * STEP_MIREDS
+  return Math.abs(mireds(from) - mireds(to)) > Math.max(4 * STEP_MIREDS, allowance || 0)
 }
 
 // How long the fades in progress take to move STEP_MIREDS between them (a
 // warm-up or clear-down, and bedtime's, which can overlap), never under
 // MIN_STEP_MS and never past the shorter fade's length. Null outside a fade.
 function fadeStepMs(settings, location, nowMs) {
+  var fading = fadeRate(settings, location, nowMs)
+  if (fading === null) return null
+  var step = fading.rate > 0 ? Math.min(STEP_MIREDS / fading.rate, fading.longest) : fading.longest
+  return Math.max(MIN_STEP_MS, step)
+}
+
+// The fades in progress: how fast they move together (mireds per
+// millisecond, at most) and the shorter one's length. Null outside a fade.
+function fadeRate(settings, location, nowMs) {
   var ramp = rampAt(settings, location, nowMs)
   var bed = bedtimeAt(settings, location, nowMs)
   var bedFading = bed !== null && bed.lengthMs > 0 && nowMs >= bed.start && nowMs < bed.start + bed.lengthMs
   if (!ramp && !bedFading) return null
-  var rate = 0 // Mireds per millisecond, at most
+  var rate = 0
   var longest = Infinity
   if (ramp) {
     rate += Math.abs(mireds(OFF_TEMP) - mireds(exactTargetKelvin(settings, location, nowMs))) / ramp.lengthMs
@@ -1189,8 +1211,7 @@ function fadeStepMs(settings, location, nowMs) {
     rate += Math.abs(mireds(settings.temperature) - mireds(settings.bedtimeTemperature)) / bed.lengthMs
     longest = Math.min(longest, bed.lengthMs)
   }
-  var step = rate > 0 ? Math.min(STEP_MIREDS / rate, longest) : longest
-  return Math.max(MIN_STEP_MS, step)
+  return { rate: rate, longest: longest }
 }
 
 // The next time `minute` (minutes after local midnight) comes round after nowMs.
@@ -1295,8 +1316,23 @@ function profileSwitchBetween(minutes, fromMs, toMs) {
   return false
 }
 
-function isProfileValue(reading, values) {
-  return Array.isArray(values) && values.indexOf(reading) !== -1
+// The value hyprsunset reports under the profile in effect at nowMs: the last
+// switch time before it today, else the day's last one (from yesterday). Null
+// with no profiles. Only this one counts as hyprsunset's own: matched against
+// every profile, Omarchy's toggle's 4000K passed for the 4000K profile
+// Omarchy's stock file suggests, at any hour (R9-L3).
+function currentProfileValue(profiles, nowMs) {
+  if (!profiles || !Array.isArray(profiles.minutes) || profiles.minutes.length === 0) return null
+  var local = new Date(nowMs)
+  var minute = local.getHours() * 60 + local.getMinutes()
+  var current = -1
+  var latest = -1
+  for (var i = 0; i < profiles.minutes.length; i++) {
+    var at = profiles.minutes[i]
+    if (at <= minute && (current < 0 || at > profiles.minutes[current])) current = i
+    if (latest < 0 || at > profiles.minutes[latest]) latest = i
+  }
+  return profiles.values[current >= 0 ? current : latest]
 }
 
 // Whether the schedule alone (no holds, no pausing) says on, or null when there
@@ -1495,13 +1531,13 @@ if (typeof module !== "undefined") {
     isVisibleStep: isVisibleStep,
     sameOnScreen: sameOnScreen,
     nextSend: nextSend,
+    currentProfileValue: currentProfileValue,
     isBigJump: isBigJump,
     fadeStepMs: fadeStepMs,
     nextClock: nextClock,
     nextDueAt: nextDueAt,
     hyprsunsetProfiles: hyprsunsetProfiles,
     profileSwitchBetween: profileSwitchBetween,
-    isProfileValue: isProfileValue,
     scheduleStart: scheduleStart,
     defaultSettings: defaultSettings,
     parseTime: parseTime,

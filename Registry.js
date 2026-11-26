@@ -21,3 +21,13 @@ var lastApplied = null
 // doesn't send gamma again for nothing; a shell restart reads the
 // $XDG_RUNTIME_DIR/locus-last note instead (R3-L3).
 var dimLeft = null
+
+// Whether a preview was showing when the last instance's teardown ran. A
+// preview's value is far from Locus's level, so the next instance's first look
+// mustn't take a reading "between" the two for its own (R9-L2: an outside tint
+// set during the preview was cleared after a reload).
+var previewAtTeardown = false
+
+// When the last IP lookup that answered came back (ms; 0 for none): a plugin
+// reload doesn't send it again within three hours (R9-FF3).
+var detectedAt = 0

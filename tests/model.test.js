@@ -1084,8 +1084,9 @@ function simulate(s, location, from, to, profileMinutes) {
     checks.push(now)
     const level = Model.kelvinAt(s, location, now)
     // The service's own decision (Model.nextSend), not a copy of it.
-    if (Model.nextSend(last, level, s, location, now) !== null) {
-      steps.push({ at: now, from: last, to: level })
+    const kind = Model.nextSend(last, level, s, location, now)
+    if (kind !== null) {
+      steps.push({ at: now, from: last, to: level, kind })
       last = level
     }
     const due = Model.nextDueAt(s, location, now, profileMinutes || [])
@@ -1129,6 +1130,19 @@ test("below 1000K only a new shader step is sent, never the same 1000K again (R7
   assert.ok(deep <= 24, deep + " deep-red sends")
 })
 
+test("deep-red steps and a short fade's steps are sent straight, never faded over two seconds (R9-FF1)", () => {
+  // Below 1000K only the shader moves: a new shader step is one send.
+  const deep = settings({ mode: "custom", onTime: "21:00", offTime: "07:00", temperature: 800 })
+  assert.strictEqual(Model.nextSend(900, 800, deep, place, at(2026, 11, 5, 23)), "step")
+  // A five-minute warm-up to 500K moves about 30 mireds a step: still steps.
+  const short = settings({ mode: "custom", onTime: "21:00", offTime: "07:00", temperature: 500, fadeIn: 5 })
+  const run = simulate(short, place, at(2026, 11, 5, 20, 59), at(2026, 11, 5, 21, 7))
+  const faded = run.steps.filter((x) => x.from !== null && x.kind === "fade")
+  assert.deepStrictEqual(faded.map((x) => x.from + " to " + x.to), [], "steps faded over two seconds")
+  // A real jump still fades: waking up in the middle of a fade.
+  assert.strictEqual(Model.nextSend(Model.OFF_TEMP, 2000, short, place, at(2026, 11, 5, 21, 3)), "fade")
+})
+
 test("the service's send decision: a fade's last step always lands, a tiny middle step waits (Model.nextSend)", () => {
   const s = settings({ mode: "custom", onTime: "21:00", offTime: "07:00", temperature: 3000 })
   const night = at(2026, 11, 5, 23)
@@ -1137,6 +1151,25 @@ test("the service's send decision: a fade's last step always lands, a tiny middl
   assert.strictEqual(Model.nextSend(3100, 3000, s, place, night), "step")
   assert.strictEqual(Model.nextSend(Model.OFF_TEMP, 3000, s, place, night), "fade", "a jump fades over two seconds")
   assert.strictEqual(Model.nextSend(null, 3000, s, place, night), "step", "the first value")
+})
+
+test("the documented ranges and paces are what the code uses", () => {
+  // Pinned as numbers: asserting them against the constants themselves
+  // checked nothing (round 9).
+  const n = (patch) => Model.normalizeSettings(patch)
+  assert.deepStrictEqual([n({ temperature: 1 }).temperature, n({ temperature: 99999 }).temperature], [500, 5500])
+  assert.deepStrictEqual([n({ fadeIn: 999 }).fadeIn, n({ fadeOut: -5 }).fadeOut], [180, 0])
+  assert.deepStrictEqual([n({ sunsetOffset: -999 }).sunsetOffset, n({ sunsetOffset: 999 }).sunsetOffset], [-120, 180])
+  assert.deepStrictEqual([n({ dimPercent: 1 }).dimPercent, n({ weekendDelay: 999 }).weekendDelay], [50, 180])
+  assert.deepStrictEqual([Model.CHECK_MS, Model.MIN_STEP_MS, Model.MAX_HOLD_MINUTES], [60000, 5000, 720])
+})
+
+test("an identity profile reads as 6000K even if it names a temperature; the geocoder's first result is the one", () => {
+  const p = Model.hyprsunsetProfiles("profile {\n  time = 07:00\n  identity = true\n  temperature = 4000\n}\n")
+  assert.deepStrictEqual(p.values, [Model.FRESH_TEMP])
+  const found = Model.geocodeResult(JSON.stringify({ results: [{ name: "Paris", country: "France", latitude: 48.85, longitude: 2.35 },
+    { name: "Paris", country: "United States", latitude: 33.66, longitude: -95.56 }] }))
+  assert.strictEqual(found.name, "Paris, France")
 })
 
 test("a big change fades over two seconds instead of snapping", () => {
@@ -1292,8 +1325,12 @@ test("profiles with a temperature read back as that temperature", () => {
   assert.deepStrictEqual(Model.hyprsunsetProfiles(commented), { minutes: [1200], values: [4000] })
   assert.deepStrictEqual(Model.hyprsunsetProfiles(""), { minutes: [], values: [] })
   assert.deepStrictEqual(Model.hyprsunsetProfiles(null), { minutes: [], values: [] })
-  assert.strictEqual(Model.isProfileValue(4000, [6000, 4000]), true)
-  assert.strictEqual(Model.isProfileValue(3990, [6000, 4000]), false)
+  // Only the profile in effect counts as hyprsunset's own (R9-L3).
+  const profiles = { minutes: [7 * 60, 20 * 60], values: [Model.FRESH_TEMP, 4000] }
+  assert.strictEqual(Model.currentProfileValue(profiles, at(2026, 11, 5, 14)), Model.FRESH_TEMP, "the 07:00 one at 14:00")
+  assert.strictEqual(Model.currentProfileValue(profiles, at(2026, 11, 5, 21)), 4000, "the 20:00 one at 21:00")
+  assert.strictEqual(Model.currentProfileValue(profiles, at(2026, 11, 5, 5)), 4000, "before 07:00: yesterday's 20:00 one")
+  assert.strictEqual(Model.currentProfileValue({ minutes: [], values: [] }, at(2026, 11, 5, 5)), null)
 })
 
 test("a switch time between two looks is hyprsunset's, not a hand", () => {

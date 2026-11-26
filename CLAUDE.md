@@ -121,7 +121,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      Locus's level, or a fresh instance dropped "turned off elsewhere" at
      its second look (R3-H1);
    - a preview (over an outside tint it ends back at it, `previewOutside`,
-     taken from a look made as the preview starts, R7-F2; a change made
+     taken from a look made as the preview starts, R7-F2, also when no tint
+     set elsewhere was known yet: one made since the last look, R9-L1;
+     Locus's own controls while it's on take over instead; a change made
      during it is kept, since its end is a look too: `endPreview` then
      `finishPreview`, R3-M2): the command line's `preview`, and the slider
      and presets while Locus is off. While one shows, the note carries a
@@ -136,11 +138,23 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      included (it keeps the tint last seen to give back, R8-F1);
    - the hold's end when the screen comes back to Locus's own level: what's
      on screen is then Locus's (`applyTarget = ownTarget`), or after a
-     give-back the next look took it for a new hand (R8-F2).
+     give-back the next look took it for a new hand (R8-F2);
+   - "turned off elsewhere" (neutral, held) through hyprsunset's own 6000K
+     (its identity profile, Omarchy's at 07:00, or a restart), and while
+     hyprsunset is down (`heldOffDown`: not started again, no looks, the
+     plan's flip still ends the hold): nothing changed on screen, so nothing
+     is sent (R9-M1: every winter morning the night came back);
+   - a reload's first look after a preview: "between" the last value and the
+     level counts only for a fade cut short, not a preview's far value
+     (`Registry.previewAtTeardown`), and a teardown that finds someone
+     else's tint clears the note on disk, its preview flag included (R9-L2);
+   - only the `hyprsunset.conf` profile in effect counts as hyprsunset's
+     own (`Model.currentProfileValue`; R9-L3: Omarchy's toggle's 4000K passed
+     for the 4000K profile Omarchy's stock file suggests, at any hour).
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
-   without looking. Strict review rounds 1 to 8 found twenty-two ways this
+   without looking. Strict review rounds 1 to 9 found twenty-six ways this
    used to break (R1-M2, M3, L2, L3, L19; R2-H2, M3, L1, L2, L4; R3-H1, M1,
-   M2; R4-F1, F3, F5; R5-F2; R6-F2; R7-F1, F2; R8-F1, F2).
+   M2; R4-F1, F3, F5; R5-F2; R6-F2; R7-F1, F2; R8-F1, F2; R9-M1, L1, L2, L3).
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
@@ -223,7 +237,8 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
     also says whether Locus's dimming is on screen (`Registry.dimLeft` for
     a reload), and the next first look sends whatever is wanted, once (R3-L3).
 12. **Run the privacy scan before the repo goes public, and before every push
-    once it is** (`~/.claude/skills/go-public/scripts/privacy-scan.sh .`),
+    once it is** (the maintainer's own tooling:
+    `~/.claude/skills/go-public/scripts/privacy-scan.sh .`),
     as the last step, after every file (this one included) is final.
 13. **Never save over a settings file Locus couldn't fully read** (the
     omarchy-plugin skill's settings rules, applied 2026-11-24 for 2.0.1).
@@ -240,7 +255,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
     turn on a Locus the user had switched off). Keys Locus doesn't know are
     kept (`Model.unknownKeys`, written back by `splitSettings`). Before every
     save both files are read again (`refreshFromDisk`), so a change the
-    watcher missed (a replaced symlink) is never saved over. A failed save
+    watcher missed (a replaced symlink) is never saved over (one exception:
+    the teardown's last-moment write of a step still waiting, which can't
+    look or re-read from there). A failed save
     rolls memory back to the file and says so until a save works. An empty
     read while running (deleted and recreated, or an editor saving in place)
     waits half a second and looks again before filling the file from memory:
@@ -415,14 +432,23 @@ Quickshell 0.3.2.
   `omarchy-shell -q nightlight refresh` makes it look again.
 - `hyprctl hyprsunset temperature [K]`, `identity`, `gamma`. Even 6500K tints
   slightly, so "off" also sends `identity`. **`identity` doesn't change what
-  `temperature` reports** (0.4.0 keeps the last value set), so Locus can't
-  see one: a bare `identity` from elsewhere goes unseen (README, Known
-  limits), and a reload's cleanup must have finished before the new
+  `temperature` reports** (0.4.0 keeps the last value set). 0.4.0 does answer
+  `identity get` (`true`/`false`), but Locus asks only `temperature`, one
+  request a look, so a bare `identity` from elsewhere goes unseen (README,
+  Known limits; round 9 found the request), and a reload's cleanup must have finished before the new
   instance sends (its marker says "done" after its `identity`; the first
   look waits for it, up to 5 s: R5-F3). The fake hyprsunset keeps an
   `identity` file the same way.
 - An identity profile in `hyprsunset.conf` (Omarchy ships one at 07:00), or a
   profile without a temperature, reads back as 6000K afterwards.
+- **hyprsunset 0.4.0 doesn't ignore SIGPIPE** (it answers with a plain
+  `write()` and handles only SIGTERM and SIGINT): a client that gives up on a
+  request (Locus's 2 s socket limit, a `timeout`-killed `hyprctl`) can kill a
+  hyprsunset that was stalled when it finally answers, which clears any
+  tint. Upstream's to fix (`MSG_NOSIGNAL`); noted by round 9, not seen live.
+- **hyprsunset serves one client at a time** and waits for the client to
+  close: a connection Locus left open would block every other client. The
+  fake notes any left open over 3 s, and the test fails on it.
 - hyprsunset waits for its next profile in one-minute naps on a clock that
   stops during sleep, so a switch time passed while asleep lands up to a
   minute late. Locus looks at +2 s and +62 s and keeps a two-minute grace.
@@ -497,13 +523,13 @@ Quickshell 0.3.2.
 
 ## Working on it
 
-- Tests: `tests/run` before every commit (about 11 minutes, nothing on
+- Tests: `tests/run` before every commit (about 13 minutes, nothing on
   screen, nothing written outside temp folders):
   - `node tests/model.test.js`, in New York, Los Angeles and UTC (the
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 335 checks, 11 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 360 checks, 13 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),

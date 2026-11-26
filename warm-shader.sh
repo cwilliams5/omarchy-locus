@@ -42,6 +42,12 @@ if [[ $current == "$dir/"* ]]; then
   base=$(cat "$dir/base" 2>/dev/null)
 else
   base=$current
+  # hyprctl sends a request containing one of these to something other than
+  # Hyprland (main.cpp's routing), so the eval that would put this shader
+  # back couldn't: never wrap it (round 9).
+  case $base in *"/hyprsunset"* | *"/hyprpaper"* | *"/--batch"* | *"/instances"*)
+    echo "refusing a shader path hyprctl would send elsewhere" >&2; exit 1 ;;
+  esac
   printf '%s' "$base" >"$dir/base"
 fi
 

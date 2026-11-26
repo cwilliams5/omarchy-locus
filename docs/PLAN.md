@@ -21,6 +21,9 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-11-26: round 9 done** (no critical or high; one medium, R9-M1,
+  so not a stopping point); every finding fixed or decided on `r9-fixes`
+  (round 9, below). Next: round 10.
 - **2026-11-25 (late evening): round 8 done, no critical, high or medium
   finding in either review.** Round 7's fit lows and R5-FF3 built
   (`0b8276c`), then round 8's lows and nits fixed on `r8-fixes`, each with a
@@ -1342,10 +1345,11 @@ checked):
       shader" guard (a user's shader set over the deep red stays at
       removal); a reload retrying a failed step; `[[EMPTY]]` from a shader
       never set (the stand-in Hyprland now answers it); the note's preview
-      flag not trusted after a reload; the flag dropped once a hand is seen
-      (and `forgetApplied` now rewrites the note during a preview even when
-      both values were already 0); a release while Locus's level is barely
-      warm (6000-6490K).
+      flag not trusted after a reload; the flag dropped once a hand is seen;
+      a release while Locus's level is barely warm (6000-6490K). (A guard
+      added here for `forgetApplied` with both values 0 during a preview was
+      taken out in round 9: that state can't happen, a hand isn't seen
+      between a preview's look and its send.)
 - [x] N1: quick saves read Locus's own save still landing as a change made
       on disk (a false log line and a watcher re-attach each); now skipped
       when the file holds the pending or last saved text. Tested.
@@ -1412,6 +1416,98 @@ survivors equivalent):
       shipped), `r8f-save-unchanged` (equivalent: Quickshell's `setText`
       skips identical text) and `r8f-detected-write` (cost only, an
       identical answer changes nothing).
+
+## Strict review, round 9 (2026-11-26, on b8d361b)
+
+Cody's standing goal (2026-11-26): rounds until one has no critical or high
+issue and Claude is comfortable stopping there. Reports
+`locus-review9-safety.md` and `locus-review9-fit.md`. Fixes on branch
+`r9-fixes` (a worktree).
+
+Safety (no critical or high; one medium, four lows, each reproduced by the
+reviewer and confirmed by reading):
+- [x] R9-M1 (medium): with Locus on, any 6000K reading was taken for "a
+      restarted hyprsunset" and ended "Turned off elsewhere": Omarchy's
+      stock 07:00 identity profile put the night back over the user's "off"
+      every winter morning where sunrise is after 07:00; a restart did the
+      same. Now a held "off" (neutral) survives hyprsunset's own 6000K, and
+      while hyprsunset is down Locus doesn't start it again or keep looking
+      (`heldOffDown`); the plan's flip still ends the hold then (a first
+      version kept it past the morning, which would have kept the next night
+      from starting). Tested: the identity profile, a restart between looks,
+      hyprsunset gone (not started again), started by someone else, and the
+      flips with it down.
+- [x] R9-L1 (low): a preview looked first only over a hold already known: one
+      started after an unseen change ended at neutral. Every preview now
+      starts with a look (Locus's own controls while it's on take over, as
+      decided). Tested (command line, the icon's wheel; a preset with Locus
+      on takes over).
+- [x] R9-L2 (low): a reload or graceful restart after an unseen change during
+      a preview took it for Locus's own ("between" the preview and neutral)
+      and cleared it. The reload's first look doesn't use "between" after a
+      preview (`Registry.previewAtTeardown`), and the teardown, finding
+      someone else's tint, clears the note on disk. Tested both. Also: a
+      preview started over a held tint now writes the note's preview flag
+      once its look answers (it had none: R7-F1's crash case, and round 8's
+      reload mutant, couldn't apply there).
+- [x] R9-L3 (low): a `hyprsunset.conf` value was matched against every
+      profile: Omarchy's toggle's 4000K passed for the 4000K evening profile
+      Omarchy's stock file suggests, at any hour. Only the profile in effect
+      counts now (`Model.currentProfileValue`). Tested at a start, within a
+      switch's grace and at a restart's first look. At night, under that very
+      profile, the two can't be told apart: README Known limits.
+- [x] R9-L4 (low): a second city lookup while the first ran said "failed"
+      and dropped the answer (the stopped run's empty output). Ignored now.
+      Tested with a slow stand-in geocoder.
+- [x] N1: a wheel step waiting at a reload is saved by the teardown (a
+      stepper's was already; now tested too). N2: the teardown's look accepts
+      a send still in flight (tested with a late answer). N3 (hyprsunset
+      doesn't ignore SIGPIPE) and hyprctl's request routing: platform facts.
+- [x] Claims: "a bare identity can't be seen" was false (0.4.0 answers
+      `identity get`; Locus doesn't ask, one request a look): README and
+      CLAUDE.md say so now. The fake hyprsunset answers `identity get` and
+      fails the test on a connection left open (the real one serves one
+      client at a time).
+- [x] Round 8's mutation run: 20 of 24 killed. `R8-preview-note-trusted-on-reload`
+      (the flag gap above, fixed); `R8-F3-no-run-after-reload-mid-run` (the
+      stand-in's reload now lands during the run); `R8-fit-N7` (its check set
+      the same step, so the script never ran: fixed); `R8-stale-preview-flag`
+      dropped with its guard (that state can't happen).
+
+Fit (no critical, high or medium; six lows):
+- [x] R9-FF1 (low, cost; my R7-FF1 claim was false): below 1000K each shader
+      step was a "big jump" (55 to 140 mireds), so it went through the
+      two-second switch fade, 20 sends of `temperature 1000` each; a short
+      fade into very warm values did the same at every step. `nextSend`
+      now judges a jump on what hyprsunset is told and against how far the
+      schedule itself moves per step. The reviewer's own day simulation:
+      2,879 looks and 578 sends with three-hour fades into deep red (3,259
+      and 958 before). Node tests (the simulation now records each send's
+      kind).
+- [x] R9-FF2 (low): a user's shader whose path hyprctl routes elsewhere
+      (`/hyprsunset`, `/hyprpaper`, `/--batch`, `/instances`: read in
+      hyprctl's `main.cpp`; `/plugin` and `/output` only change its argument
+      check) is never wrapped, so no eval of it is needed. Tested.
+- [x] R9-FF3 (low): each plugin reload sent the IP lookup again; not within
+      three hours of one that answered now (`Registry.detectedAt`). The
+      README says what runs at each start and reload. Tested.
+- [x] R9-FF4 (doc): the configerrors limit covers every deep-red step's eval.
+- [x] R9-FF5 (low): Locus told Omarchy's Night Light to look again after
+      changes it didn't make; now only after its own. Tested.
+- [ ] R9-FF6 (low, not changed): the runtime notes are per user, hyprsunset
+      per Hyprland session: two Omarchy sessions at once for one user would
+      cross-talk. Rare (nested sessions); keying the paths by the session
+      would strand a deep red left by an older version.
+- [x] Nits: the service uses `Model.shownTemperature` (the node-tested one)
+      instead of its own copy; a refused stepper save takes the step back
+      (tested); CLAUDE.md names the teardown's save as the one without a
+      re-read, and the privacy scan as the maintainer's tooling. Not
+      changed: two guards that can't fire alone (equivalent mutants),
+      duplicated helpers in Panel and Indicator, bindings re-evaluated each
+      check, English command-line replies.
+- [x] Tests: the documented ranges and paces pinned as numbers; an identity
+      profile naming a temperature; the geocoder's first result; the slider
+      showing a waiting step. The reviewer's survivors among those now killed.
 
 ## Log
 - 2026-11-25 evening: round 7's fit lows and the open R5-FF3 built with tests

@@ -8,7 +8,9 @@ the test and the stand-in hyprctl read and change the same values. Every
 request is appended to `requests.txt`. While a file named `hang` exists it
 accepts requests and never answers, like a hung hyprsunset; while `close`
 exists it reads a request and closes the connection without answering, like
-a hyprsunset exiting mid-request.
+a hyprsunset exiting mid-request. A client that doesn't close its connection
+within 3 s of the answer is noted in `leftopen.txt` (the real one serves one
+client at a time, so it would block every other).
 
 Usage: python3 -I fake-hyprsunset.py SOCKET STATE_DIR
 """
@@ -42,6 +44,9 @@ def answer(parts):
         write("sunset", str(max(1000, min(20000, int(parts[1])))))
         write("identity", "0")
         return "ok"
+    if parts == ["identity", "get"]:
+        # hyprsunset 0.4.0 answers this one (Locus doesn't ask).
+        return "true" if read("identity", "0") == "1" else "false"
     if parts[:1] == ["identity"]:
         # As hyprsunset 0.4.0: the matrix is reset, but `temperature` keeps
         # reporting the last value set. The `identity` file says which.
@@ -69,9 +74,21 @@ def handle(conn):
             return
         if os.path.exists(os.path.join(state, "close")):
             return
-        conn.sendall(answer(data.split()).encode())
-        # Left open, as hyprsunset does: the client closes it.
-        time.sleep(1)
+        reply = answer(data.split())
+        # While `slowreply` exists, the change is made at once and the answer
+        # comes 1.8 s later: a send still in flight.
+        if os.path.exists(os.path.join(state, "slowreply")):
+            time.sleep(1.8)
+        conn.sendall(reply.encode())
+        # Left open, as hyprsunset does: the client closes it. The real one
+        # serves one client at a time, so a connection left open would block
+        # every other: noted in `leftopen.txt` for the test to fail on.
+        conn.settimeout(3)
+        try:
+            conn.recv(16)
+        except socket.timeout:
+            with log_lock, open(os.path.join(state, "leftopen.txt"), "a") as log:
+                log.write(data + "\n")
     except OSError:
         pass
     finally:

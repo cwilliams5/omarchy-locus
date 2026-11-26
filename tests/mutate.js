@@ -51,7 +51,7 @@ function run(command, commandArgs, dir) {
     let out = ""
     child.stdout.on("data", (data) => { out += data })
     child.stderr.on("data", (data) => { out += data })
-    // The service test runs about 11 minutes alone, longer beside other runs.
+    // The service test runs about 13 minutes alone, longer beside other runs.
     const timer = setTimeout(() => child.kill("SIGTERM"), 1500000)
     child.on("close", (status) => { clearTimeout(timer); resolve({ status, out }) })
   })

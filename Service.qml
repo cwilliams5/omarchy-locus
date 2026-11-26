@@ -26,13 +26,24 @@ Item {
   Component.onCompleted: Registry.service = root
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
-    // A stepper's change still waiting: written now (it's in memory already),
-    // or a reload within its 400 ms lost it. Best effort, and no look or
+    // A stepper's change or a wheel step still waiting: written now, or a
+    // reload within its 400 ms lost it (R9-N1). Best effort, and no look or
     // re-read from here.
-    if (deferredPatch) {
+    var unsaved = deferredPatch !== null
+    if (nudgedTemperature) {
+      var nudgePatch = Model.temperaturePatch(settings, location, nudgedTemperature, Date.now())
+      var withNudge = {}
+      for (var key in settings) withNudge[key] = settings[key]
+      for (var changed in nudgePatch) withNudge[changed] = nudgePatch[changed]
+      settings = Model.normalizeSettings(withNudge)
+      nudgedTemperature = 0
+      unsaved = true
+    }
+    if (unsaved) {
       deferredPatch = null
       saveHalves(false, false)
     }
+    Registry.previewAtTeardown = previewing
     // Dimming lives in hyprsunset's gamma, which nothing else resets: removing
     // or disabling Locus at night mustn't leave the screen dim. Keyed off what
     // Locus did (dimmedByUs), not the last known value, which a failed change
@@ -62,7 +73,11 @@ Item {
     // tell the new instance that the neutral screen it finds is this cleanup,
     // not a hand, so it puts the tint back.
     var shown = Registry.lastApplied ? String(Model.hyprsunsetKelvin(Registry.lastApplied)) : ""
-    var look = 't=$(timeout 1 hyprctl hyprsunset temperature) && [ -n "$1" ] && [ "$t" = "$1" ] || exit 0; '
+    // A send of Locus's own whose reply isn't in yet (the switch fade, a
+    // hyprctl fallback) is on screen too (R9-N2).
+    var sending = applyBusy && !applyOutside && applyTarget > 0 ? String(Model.hyprsunsetKelvin(applyTarget)) : ""
+    var look = 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
+      + '{ [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; } || exit 0; '
     if (previewing && previewOutside !== null && !externalHold) {
       // Not Locus's tint any more: the next instance mustn't take it (or
       // anything between it and the preview's value) for its own (R3-M1);
@@ -70,17 +85,23 @@ Item {
       // (R6-F2: it still held the preview's value).
       Registry.lastApplied = 0
       Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" && { [ -z "$3" ] || printf "0 0\\n" > "$3"; }',
-        "sh", shown, String(previewOutside), appliedFile.path])
+        "sh", shown, String(previewOutside), appliedFile.path, sending])
     } else if (!externalHold && applyTarget > 0 && applyTarget !== Model.OFF_TEMP) {
       var stamp = Date.now()
       Registry.clearedAt = stamp
       // Omarchy's Night Light icon only reads hyprsunset when told: tell it,
       // once the tint it would read as on is gone (R4-FF3: it stayed lit).
       var refresh = Registry.lastApplied < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh" : ""
-      Quickshell.execDetached(["sh", "-c", look + '[ -z "$3" ] || printf "%s\\n" "$2" > "$3"; '
+      // Someone else's tint on screen (the look answered another number):
+      // left, and the note on disk then claims nothing, its preview flag
+      // included, for the next shell (R9-L2).
+      var clearLook = 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
+        + 'if ! { { [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; }; }; then '
+        + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$5" ] || printf "0 0\\n" > "$5" ;; esac; exit 0; fi; '
+      Quickshell.execDetached(["sh", "-c", clearLook + '[ -z "$3" ] || printf "%s\\n" "$2" > "$3"; '
         + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity; '
         + '[ -z "$3" ] || { read -r m _ < "$3"; [ "$m" = "$2" ] && printf "%s done\\n" "$2" > "$3"; }' + refresh,
-        "sh", shown, String(stamp), clearedMarkerPath])
+        "sh", shown, String(stamp), clearedMarkerPath, sending, appliedFile.path])
     }
   }
 
@@ -242,6 +263,7 @@ Item {
   // real on/off flip (Model.planFlipAt), 0 for never. Worked out on each check.
   property real elsewhereUntil: 0
   onExternalHoldChanged: {
+    if (!externalHold) heldOffDown = false
     elsewhereUntil = externalHold ? Model.planFlipAt(settings, location, Date.now()) : 0
     // The screen is someone else's now: the note of what Locus last set no
     // longer describes it (a restart would take that tint for Locus's, R3-M1).
@@ -272,6 +294,9 @@ Item {
   // The last send failed (no "ok"): the look after it shows the old value,
   // which is no hand, so it's sent again.
   property bool applyFailed: false
+  // Turned off elsewhere (neutral, held) when hyprsunset went down: still so
+  // when it comes back at 6000K (R9-M1).
+  property bool heldOffDown: false
   // The previous look found hyprsunset not answering: a profile's value now is
   // hyprsunset's own start (0.4.0 applies the current profile before it opens
   // its socket), not a hand.
@@ -436,8 +461,11 @@ Item {
   // The temperature the slider shows and steps from: Movie mode's own while it
   // lasts, the bedtime one once bedtime has come, else the saved one
   // (Model.shownTemperature).
-  readonly property int activeTemperature: movie ? settings.override.temperature
-    : bedtimeNow ? settings.bedtimeTemperature : settings.temperature
+  readonly property int activeTemperature: {
+    // Worked out again at each check (bedtimeNow changes with the clock).
+    var checked = bedtimeNow
+    return Model.shownTemperature(settings, location, Date.now())
+  }
   // The preset that temperature matches, or "".
   readonly property string preset: Model.presetName(activeTemperature)
   readonly property bool bedtime: settings.bedtime
@@ -465,11 +493,18 @@ Item {
   // plan turns on (then hyprsunset still reads 6500K). Two short commands a
   // night, none while nothing changes.
   readonly property bool omarchyReadsOn: actualTemp !== null && actualTemp < Model.FRESH_TEMP
-  onOmarchyReadsOnChanged: nightLightRefresh.restart()
+  // Only for Locus's own changes: one it sent, or any while it's in charge
+  // (Locus off, it ran one for every press of Omarchy's toggle, which
+  // already refreshes its own, R9-FF5).
+  onOmarchyReadsOnChanged: if (sentChange || inCharge()) nightLightRefresh.restart()
+  // True while apply() sets the value it's sending.
+  property bool sentChange: false
   Timer {
     id: nightLightRefresh
     interval: 2500
-    onTriggered: if (root.actualTemp !== null) Quickshell.execDetached(["omarchy-shell", "-q", "nightlight", "refresh"])
+    // Not for a change made elsewhere (Omarchy's toggle refreshes its own;
+    // Locus off, it ran one for every press, R9-FF5).
+    onTriggered: if (root.actualTemp !== null && !root.externalHold) Quickshell.execDetached(["omarchy-shell", "-q", "nightlight", "refresh"])
   }
   onPanelOpenChanged: tick()
 
@@ -527,7 +562,9 @@ Item {
     deferredSave.stop()
     var patch = deferredPatch
     deferredPatch = null
-    if (patch) updateSettings(patch)
+    // Refused (the file broke meanwhile): the step goes too, back to what was
+    // last read, not kept unsaved and shown (R9 fit N5).
+    if (patch && !updateSettings(patch)) combineLoaded()
   }
   Timer {
     id: deferredSave
@@ -675,7 +712,9 @@ Item {
   // was there. Showing what the schedule shows anyway (the slider's saved
   // value at night) needs no preview. Anything else always ends: at night at
   // rest it once didn't, and a previewed 2000K stayed until morning.
-  function preview(kelvin) {
+  // takeOver: Locus's own slider or presets while it's on (setTemperature):
+  // no tint set elsewhere is given back at the end.
+  function preview(kelvin, takeOver) {
     if (!settingsLoaded) return
     var clamped = Model.clampTemp(kelvin)
     fadeTimer.stop()
@@ -688,12 +727,14 @@ Item {
     if (clamped === currentLevel() && !externalHold && previewOutside === null) {
       previewing = false
       previewTimer.stop()
-    } else if (externalHold) {
-      // Over a tint set elsewhere: look first, so what's given back at the
-      // end is what's on screen now, not what a look up to a minute ago saw
-      // (R7-F2: a tint turned off since came back). A preview renewed after
-      // such a change gives back that newer one (R5-F2). Another change
-      // during the preview is watched for (externalHold again then).
+    } else if (externalHold || (!previewing && takeOver !== true)) {
+      // Look first, so what's given back at the end is what's on screen now:
+      // over a tint set elsewhere, not what a look up to a minute ago saw
+      // (R7-F2: a tint turned off since came back); and at any preview's
+      // start, a change made since the last look (R9-L1: it ended at
+      // neutral). A preview renewed after such a change gives back that
+      // newer one (R5-F2). Another change during it is watched for.
+      var heldBefore = externalHold
       previewing = true
       previewEnding = false
       previewTimer.restart()
@@ -709,11 +750,21 @@ Item {
         // one to give back. Read as neutral, the preview's end cleared it,
         // Locus off too (R8-F1).
         if (seen === null && text === "" && !root.sunsetDown) seen = root.actualTemp
-        // Still a tint set elsewhere: give that back. Neutral while Locus
-        // wants neutral (or hyprsunset down): there's nothing to give back.
+        // Below 1000K hyprsunset reads 1000 for Locus's own deep red.
+        if (seen !== null && root.applyTarget > 0 && seen === Model.hyprsunsetKelvin(root.applyTarget)) seen = root.applyTarget
+        // Not Locus's: a tint held as set elsewhere, or one this look is the
+        // first to see (not what Locus last knew on screen; both neutral is
+        // no change).
+        var foreign = heldBefore || (seen !== null && seen !== root.actualTemp
+          && !(seen >= Model.FRESH_TEMP && root.actualTemp !== null && root.actualTemp >= Model.FRESH_TEMP))
+        // Give that back at the end. Neutral while Locus wants neutral (or
+        // hyprsunset down): there's nothing to give back.
         var neutral = seen === null || (seen >= Model.FRESH_TEMP && root.currentLevel() >= Model.FRESH_TEMP)
-        root.previewOutside = neutral ? null : seen
+        root.previewOutside = foreign && !neutral ? seen : null
         root.externalHold = false
+        // The note's preview flag at once: written as the preview began, it
+        // left the flag out while the hold was still on (R7-F1's crash case).
+        if (appliedFile.path !== "") appliedFile.setText(root.noteText())
         root.apply(root.previewPending, "preview")
       })
       return
@@ -747,7 +798,7 @@ Item {
       externalHold = false
       previewOutside = null
     }
-    preview(clamped)
+    preview(clamped, locusOn)
   }
 
   // A step of the temperature from the wheel (the bar icon's, the
@@ -796,6 +847,9 @@ Item {
   function setLocation(text) {
     var request = Model.locationRequest(text)
     if (!request) return "invalid"
+    // A lookup still running is stopped; its empty answer isn't this one's
+    // failure (R9-L4: it said "failed" and dropped the new answer).
+    if (geocodeProcess.running) geocodeStopped = true
     if (request.kind !== "city") {
       geocodeProcess.running = false
       lookupState = ""
@@ -816,8 +870,15 @@ Item {
     return "searching"
   }
 
+  property bool geocodeStopped: false
   // Empty means the request failed (offline, or an error from the service).
   function handleGeocode(text) {
+    // A stopped lookup ends with nothing (curl killed): that's not this one's
+    // answer. Any real answer clears the mark too.
+    if (geocodeStopped) {
+      geocodeStopped = false
+      if (String(text).trim() === "") return
+    }
     if (lookupState !== "searching") return
     if (String(text).trim() === "") {
       lookupState = "failed"
@@ -843,15 +904,23 @@ Item {
   function setAutoLocation(enabled) {
     if (enabled) {
       updateSettings({ autoLocation: true })
-      detectLocation()
+      detectLocation(true)
     } else {
       updateSettings({ autoLocation: false, detected: null })
     }
   }
 
-  function detectLocation() {
+  // `force`: after a long sleep, or detection just turned on. Otherwise not
+  // within three hours of the last lookup that answered: every plugin reload
+  // (any plugin installed, updated or touched) starts a new instance, and
+  // each sent the IP lookup again (R9-FF3).
+  function detectLocation(force) {
     // Typed coordinates always win, so a lookup would be thrown away.
     if (!settingsLoaded || !settings.autoLocation || settings.latitude !== null || detectProcess.running) return
+    if (force !== true && Registry.detectedAt && Math.abs(Date.now() - Registry.detectedAt) < 10800000) {
+      detectSucceeded = true
+      return
+    }
     detectProcess.running = true
   }
 
@@ -859,6 +928,7 @@ Item {
   function handleDetected(text) {
     var place = Model.weatherLocation(text)
     detectSucceeded = place !== null
+    if (place !== null) Registry.detectedAt = Date.now()
     if (settings.autoLocation && Model.movedFar(settings.detected, place))
       updateSettings({ detected: place }, true)
   }
@@ -1183,7 +1253,7 @@ Item {
     // sleep).
     var offset = new Date(now).getTimezoneOffset()
     var slept = lastTickAt && now - lastTickAt > 300000
-    if (slept) detectLocation()
+    if (slept) detectLocation(true)
     if (slept || offset !== zoneOffset) readZone()
     zoneOffset = offset
     lastTickAt = now
@@ -1212,7 +1282,10 @@ Item {
     // Look first; step() decides what to send once hyprsunset has answered. A
     // look already under way, or the one that follows a send, does the same.
     // While hyprsunset is down and not needed, the socket watch below wakes us.
-    var idleDown = sunsetDown && currentLevel() === Model.OFF_TEMP && !previewing && !applyBusy
+    // Turned off elsewhere and hyprsunset down: neutral is what was chosen, so
+    // no looks either (R9-M1), until the plan's flip ends that hold.
+    if (externalHold && heldOffDown && lastPlanOn !== null && lastPlanOn !== plan.on) externalHold = false
+    var idleDown = sunsetDown && (currentLevel() === Model.OFF_TEMP || (externalHold && heldOffDown)) && !previewing && !applyBusy
     if (!probeBusy && !applyBusy && !idleDown) startProbe()
     else if (idleDown && sunsetSocketMissing) sunsetWatch.reload()
     syncShader()
@@ -1282,9 +1355,13 @@ Item {
     // What Locus last set; 0 once the screen was handed to a tint set
     // elsewhere (forgetApplied), which is then no longer Locus's.
     var last = Registry.lastApplied !== null ? Registry.lastApplied : lastAppliedNote
+    // Between the two only for a fade cut short: a preview's value is far
+    // from the level, and a tint set elsewhere during it fell in between
+    // (R9-L2).
+    var fromPreview = Registry.lastApplied !== null && Registry.previewAtTeardown
     if (last && (Model.nearKelvin(reading, Model.hyprsunsetKelvin(last), 8)
-        || Model.betweenKelvin(reading, Model.hyprsunsetKelvin(last), shown))) return true
-    return want && Model.isProfileValue(reading, profiles.values)
+        || (!fromPreview && Model.betweenKelvin(reading, Model.hyprsunsetKelvin(last), shown)))) return true
+    return want && reading === Model.currentProfileValue(profiles, Date.now())
   }
 
   // What to send, now that hyprsunset's reading is known.
@@ -1394,7 +1471,9 @@ Item {
     applyOutside = kind === "outside"
     applySettled = false
     applyAttempts = 0
+    sentChange = true
     if (actualTemp !== null || kelvin < Model.FRESH_TEMP) actualTemp = kelvin
+    sentChange = false
     runApply()
   }
 
@@ -1432,9 +1511,7 @@ Item {
   // file's older value). Written at once, not after the usual 2 s.
   function forgetApplied() {
     appliedNote.stop()
-    // Written even when both were 0 already if a preview shows: its "p" flag
-    // must go once the screen is someone else's (R8 review).
-    if (Registry.lastApplied === 0 && lastAppliedNote === 0 && !previewing) return
+    if (Registry.lastApplied === 0 && lastAppliedNote === 0) return
     Registry.lastApplied = 0
     lastAppliedNote = 0
     if (appliedFile.path !== "") appliedFile.setText(noteText())
@@ -1539,6 +1616,12 @@ Item {
     timedOutLooks = 0
 
     if (reported === null) {
+      // The plan's own flip ends an outside hold here too (step(), which
+      // does that, doesn't run while hyprsunset is down): a hold kept past
+      // it would keep the next night from starting hyprsunset.
+      if (externalHold && lastPlanOn !== null && lastPlanOn !== plan.on) externalHold = false
+      // Turned off elsewhere, then hyprsunset gone: still off (R9-M1).
+      if (externalHold && actualTemp !== null && actualTemp >= Model.FRESH_TEMP) heldOffDown = true
       actualTemp = null
       // Not running (the socket said so, or hyprctl couldn't connect): it
       // starts again at full brightness.
@@ -1552,7 +1635,8 @@ Item {
         previewOutside = null
         previewing = false
       }
-      if (currentLevel() !== Model.OFF_TEMP || previewing) {
+      // (Not while turned off elsewhere: neutral is what was chosen, R9-M1.)
+      if ((currentLevel() !== Model.OFF_TEMP && !(externalHold && heldOffDown)) || previewing) {
         // Not running, and needed. Starting it only when needed keeps days free
         // of it. Every 10 s and a look a second while it starts; if it still
         // isn't up after 30 tries, every 5 minutes at the usual pace (rule 2),
@@ -1590,12 +1674,16 @@ Item {
     // Not before anything was applied: at a start applyTarget is 0, and its
     // 1000 made Locus's own deep red read as "set elsewhere to 0K" (R4-F2).
     if (applyTarget > 0 && reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget
+    // Whether the screen was turned off elsewhere (neutral, held), before this
+    // reading: hyprsunset going down since keeps it so (heldOffDown).
+    var wasHeldOff = externalHold && (actualTemp !== null ? actualTemp >= Model.FRESH_TEMP : heldOffDown)
     actualTemp = reported
+    heldOffDown = false
     var booted = lastLookDown
     lastLookDown = false
     // A just-started hyprsunset: 6000K, or the current profile's value when it
     // had one to apply before opening its socket (R2-M1).
-    if (reported === Model.FRESH_TEMP || (booted && Model.isProfileValue(reported, profiles.values))) {
+    if (reported === Model.FRESH_TEMP || (booted && reported === Model.currentProfileValue(profiles, now))) {
       // hyprsunset just restarted, or an identity profile in hyprsunset.conf
       // (Omarchy's 07:00 one) cleared it: either way, put the schedule back.
       // Both leave gamma at full brightness. Not while Locus is off: then
@@ -1607,6 +1695,15 @@ Item {
         // or its identity profile ran): no hold left to show (R6-FF3:
         // "Turned off elsewhere" stayed all day with Locus off).
         externalHold = false
+        freshSeenAt = 0
+        step()
+        return
+      }
+      // Turned off elsewhere, and neutral still: a restarted hyprsunset, or its
+      // identity profile (Omarchy's 07:00 one), changed nothing on screen, so
+      // that "off" holds and nothing is sent (R9-M1: Locus put its night
+      // back over it every winter morning).
+      if (wasHeldOff && reported === Model.FRESH_TEMP && !previewing) {
         freshSeenAt = 0
         step()
         return
@@ -1640,7 +1737,7 @@ Item {
     // A reading hyprsunset's own profile would give: its clock, not a hand.
     // Only within a profile switch's grace (hours without a look once counted
     // any reading as one), and only while Locus is in charge.
-    var profileMove = (profileSwitched || now < profileGraceUntil) && Model.isProfileValue(reported, profiles.values)
+    var profileMove = (profileSwitched || now < profileGraceUntil) && reported === Model.currentProfileValue(profiles, now)
     // Both neutral (6000K and up, as Omarchy's toggle reads it): nothing differs.
     var bothOff = reported >= Model.FRESH_TEMP && (applyTarget === 0 || applyTarget >= Model.FRESH_TEMP)
     if (!applySettled && reported === applyTarget) {

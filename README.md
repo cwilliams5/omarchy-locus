@@ -77,7 +77,7 @@ A night light runs all day, so Locus is built to cost almost nothing:
 |---|---|---|
 | Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,600 a day with the defaults, up to about 2,300 with twilight fades, bedtime and dimming, about 2,900 with three-hour fades into deep red |
 | How | a new `hyprctl` process each time (about 9 ms of processor time) | a message on hyprsunset's own socket (about 0.1 ms) |
-| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change |
+| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change; and at each start, which includes every plugin reload (Omarchy reloads all plugins when any is installed, updated or changed), a handful: the settings folder check, the time zone, the shader check |
 | Processor time | more than a minute a day | a few seconds a day |
 
 How it stays that small:
@@ -211,8 +211,15 @@ tint survived a suspend and resume.
   again: about two seconds for a plugin, as long as the shell takes to start
   for a restart.
 - **A bare `hyprctl hyprsunset identity` isn't seen:** hyprsunset 0.4.0 keeps
-  reporting the last temperature after it, so Locus can't tell, and its next
-  change undoes it. Set a temperature (6500 for neutral) instead.
+  reporting the last temperature after it, and Locus reads only the
+  temperature (one request a look; asking `identity get` too would double
+  them), so its next change undoes it. Set a temperature (6500 for neutral)
+  instead.
+- **A tint set elsewhere at exactly the value of the `hyprsunset.conf`
+  profile in effect** (Omarchy's toggle's 4000K under a 4000K evening
+  profile) looks like that profile after a shell restart, so Locus takes the
+  screen back. Only the profile in effect counts, at other hours it's left
+  alone.
 - **While Locus is on, it overrides your own `hyprsunset.conf` profiles:** a
   profile's switch is put back to Locus's schedule within seconds. Switch
   Locus off to schedule with `hyprsunset.conf` instead; off, Locus leaves it
@@ -220,11 +227,12 @@ tint survived a suspend and resume.
 - **The time zone is only a rough location:** sunset can be off by a while if
   you live far from your time zone's main city. Type your city into the panel
   instead.
-- **Below 1000K, a Hyprland config reload empties `hyprctl configerrors`:**
-  the reload drops the deep-red shader, and putting it back is a `hyprctl
-  eval`, which clears Hyprland's list of config errors. To check a config
-  change for errors at night, look before the deep red comes back, or set a
-  temperature of 1000K or more first. Above 1000K nothing is re-applied.
+- **Below 1000K, Locus's shader changes empty `hyprctl configerrors`:**
+  each is a `hyprctl eval`, which clears Hyprland's list of config errors:
+  every step of the deep red (about 20 a night with the default fades) and
+  putting it back after each config reload (which drops it). To check a
+  config change for errors at night, look right after the reload, or set a
+  temperature of 1000K or more first. Above 1000K Locus never evals.
 
 ---
 
@@ -428,7 +436,8 @@ Always mode, until you enter a location.
 Location detection is off by default. It asks `geo.omarchy.org` for the city
 of your IP address, as Omarchy's weather widget does, when the shell starts,
 every three hours (every five minutes until a lookup works), and after a long
-sleep. The last answer is kept so it works
+sleep; a plugin reload within three hours of a lookup that answered doesn't
+ask again. The last answer is kept so it works
 offline, and is deleted when you turn this off. A VPN will make it report the
 VPN's location.
 
