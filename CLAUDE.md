@@ -434,7 +434,9 @@ Quickshell 0.3.2.
   when hyprsunset closed a connection before answering (exiting
   mid-request), doing so segfaulted Quickshell 0.3.2, and with it the whole
   Omarchy shell, even with Locus off (reproduced offscreen). The
-  reaction runs a moment later (`Qt.callLater`, `sunsetSocketFailed`).
+  reaction runs a moment later (`socketFailedSoon`, a zero-length timer of
+  the instance's own, then `sunsetSocketFailed`; not `Qt.callLater`, whose
+  call left pending at a reload ran on the destroyed instance).
 - **hyprsunset 0.4.0 applies the current `hyprsunset.conf` profile before it
   opens its socket** (`main.cpp` `loadCurrentProfile`, then `init()`): a
   fresh hyprsunset reports the profile's value, not 6000K, whenever a
@@ -567,10 +569,14 @@ Quickshell 0.3.2.
   `enabled` true. Measured 2026-11-26 on Omarchy 4.5's own shell (a scratch
   copy with its windows taken out, a probe plugin): reload, graceful quit,
   `setPluginEnabled false`, `omarchy plugin remove`, re-enable. Qt's
-  `aboutToQuit` doesn't fire at a graceful quit. Three cases still look like
+  `aboutToQuit` doesn't fire at a graceful quit. Some cases still look like
   a reload and leave the tint: a plugin folder deleted by hand without
-  disabling it, a disable within ~150 ms of an unrelated plugin reload, and
-  the shell quit and never started again (as a crash always has). An Omarchy
+  disabling it; `omarchy plugin remove` of a Locus kept running from
+  `plugins[]` with its widget off the bar (the script disables a bar-widget
+  plugin only when its widget is on the bar, `listPlugins`' `enabled`, so it
+  deletes the folder without disabling); a disable within ~150 ms of an
+  unrelated plugin reload; and the shell quit and never started again (as a
+  crash always has). An Omarchy
   that stops handing the view over: Locus logs it once, and its teardown
   leaves the screen. Re-check after Omarchy updates.
 - `omarchy plugin update` fetches `origin HEAD` and only fast-forwards: a
@@ -599,7 +605,13 @@ Quickshell 0.3.2.
     hyprsunset can hang, close a connection without answering, and start at
     a profile's value; the stand-in `hyprctl` answers `[[EMPTY]]` for a
     screen shader never set, as Hyprland does, and can drop a shader with a
-    reload right after an `eval`. Test seams: `frontForTests` (the app in front, a
+    reload right after an `eval`. Two limits of the fakes: the fake
+    hyprsunset answers each connection on its own thread (the real one
+    serves one at a time), and its `slowreply` slows only its socket, not
+    the stand-in `hyprctl`, so the removal's own look is answered at once
+    even in the slow-answer tests: they prove the teardown's decisions, not
+    what a hyprsunset that slow would do to it (its 1 s look would give up
+    and leave the tint). Test seams: `frontForTests` (the app in front, a
     class name: no Wayland toplevels offscreen), `previewMilliseconds`, the
     rows' `wheel()` and the slider's `sliderWheel()`, object names on the
     key catcher, the bar icon, the twilight row and the slider (the bar

@@ -588,7 +588,7 @@ t front gimp; sleep 0.6; qs_look; t front foot; sleep 0.6; qs_look; sleep 2.5
 check "...a paused app coming and going doesn't end it (R1-M3)" "$(sun),$(st .externalHold)" "6500,true"
 ctl resume >/dev/null
 check "...Back to schedule warms it again" "$(await sun 2700 4),$(st '.statusLine | test("elsewhere")')" "2700,false"
-echo 6500 > "$state/sunset"; qs_look; sleep 0.5; t unload; sleep 0.5; before=$(requests); t load
+echo 6500 > "$state/sunset"; qs_look; await 'st .externalHold' true 4 >/dev/null; sleep 0.3; t unload; sleep 0.5; before=$(requests); t load
 check "turned off elsewhere, then a reload: still left alone (R1-M2)" "$(await "st '.statusLine | test(\"^Turned off elsewhere\")'" true 6),$(sun),$(since "$before" | grep -c '^temperature [0-9]')" "true,6500,0"
 t poke previewMilliseconds 3000; ctl resume >/dev/null; await sun 2700 4 >/dev/null; sleep 2.5
 echo 4000 > "$state/sunset"; qs_look; sleep 0.5; t remove; sleep 1
@@ -1949,6 +1949,55 @@ check "a typo in locus.json, then a reload at night: the night the instance befo
 put "$(cat "$dir/good.json")"; t poke previewMilliseconds 3000
 check "...the file fixed: the night comes back, not taken for turned off elsewhere" "$(await sun 2700 8),$(st .externalHold),$(await gam 80 6)" "2700,false,80"
 ctl dim off >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
+# Strict review round 13, safety.
+# Removed before its first look (a re-enable or a reload just before, the
+# first look slowed): the instance clears from the note it was handed
+# (R13-L1). The old instance's cleanup stood down for it.
+echo 1.0 > "$state/slowreply"; t flap; t remove; rm -f "$state/slowreply"; sleep 2.5
+check "disabled, enabled and disabled again before the new instance looked: cleared (R13-L1)" "$(sun),$(cat "$state/identity")" "6500,1"
+t load; t poke previewMilliseconds 3000; await sun 2700 8 >/dev/null; sleep 2.5
+echo 1.0 > "$state/slowreply"; t unload; t load; t remove; rm -f "$state/slowreply"; sleep 2.5
+check "a reload, then removed before the new instance looked: cleared (R13-L1)" "$(sun),$(cat "$state/identity")" "6500,1"
+t load; t poke previewMilliseconds 3000; await sun 2700 8 >/dev/null; sleep 2.5
+# Removed with a send queued behind a slow look, never written: the screen
+# still shows the value before it, Locus's, and it comes off (R13-L3).
+echo 1.0 > "$state/slowreply"; t look; sleep 0.1; ctl set 2500 >/dev/null; sleep 0.1
+t remove; rm -f "$state/slowreply"; sleep 3
+check "removed with a send queued behind a slow look: cleared, the note neutral and Locus's (R13-L3)" "$(sun),$(cat "$state/identity"),$(cat "$note")" "6500,1,6500 m 0"
+t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 8 >/dev/null; sleep 2.5
+# A send that failed (hyprsunset stalled past both limits), then a change
+# made elsewhere: re-sent only over the old value, so that change stays (R13-L4).
+touch "$state/hang"; ctl set 2500 >/dev/null; await "tq val applyFailed" true 16 >/dev/null
+echo 4000 > "$state/sunset"; rm -f "$state/hang"; sleep 5
+check "a failed send, then 4000K set elsewhere: left alone, held (R13-L4)" "$(sun),$(st .externalHold)" "4000,true"
+ctl set 2700 >/dev/null; await sun 2700 8 >/dev/null; sleep 2.5
+# Round 12's claim and leftover take-off in the shapes its tests skipped
+# (the reviewer's scenarios): a flap dimmed and in deep red keeps all
+# three; a typo and a reload in deep red takes the deep red off and puts it
+# back once fixed; over a tint set elsewhere since the note, or with a note
+# saying it's someone else's, it leaves the screen.
+ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; await gam 80 6 >/dev/null
+ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+t flap; sleep 3; qs_look; sleep 1
+check "a flap dimmed and in deep red: tint, dimming and deep red all stay (R12-M3)" "$(sun),$(gam),$(grep -c '/locus/warm-' "$state/shader" 2>/dev/null)" "1000,80,1"
+cp "$settings_dir/locus.json" "$dir/good.json"; { cat "$dir/good.json"; echo ","; } > "$settings_dir/locus.json"
+t unload; t load; sleep 3
+check "a typo and a reload in deep red: tint, dimming and deep red come off (R12-M2)" "$(await sun 6500 6),$(await gam 100 4),$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 0 6)" "6500,100,0"
+put "$(cat "$dir/good.json")"; t poke previewMilliseconds 3000
+check "...fixed: the night and its deep red come back" "$(await sun 1000 8),$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8),$(st .externalHold)" "1000,1,false"
+ctl dim off >/dev/null; await gam 100 5 >/dev/null; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 0 6 >/dev/null; sleep 2.5
+echo 4000 > "$state/sunset"
+cp "$settings_dir/locus.json" "$dir/good.json"; { cat "$dir/good.json"; echo ","; } > "$settings_dir/locus.json"
+t unload; t load; sleep 3
+check "a typo and a reload over a tint set elsewhere since the note: left alone (R12-M2)" "$(sun)" "4000"
+put "$(cat "$dir/good.json")"; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
+ctl resume >/dev/null; await sun 2700 8 >/dev/null; sleep 2.5
+echo 4000 > "$state/sunset"; qs_look; await 'st .externalHold' true 4 >/dev/null
+cp "$settings_dir/locus.json" "$dir/good.json"; { cat "$dir/good.json"; echo ","; } > "$settings_dir/locus.json"
+t unload; t load; sleep 3
+check "a typo and a reload with a note saying the tint is someone else's: left alone (R12-M2)" "$(sun)" "4000"
+put "$(cat "$dir/good.json")"; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
+ctl resume >/dev/null; await sun 2700 8 >/dev/null; sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.
 ctl dim off >/dev/null; ctl fade 2 30 >/dev/null; ctl off >/dev/null; ctl schedule sun >/dev/null; await sun 6500 5 >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 

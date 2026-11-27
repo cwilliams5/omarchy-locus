@@ -79,6 +79,11 @@ Item {
     // turning the tint off, which kept breaking.
     var leaving = registryGiven && (!pluginRegistry || !pluginRegistry.enabled)
     if (!leaving) return
+    // Before its first look an instance knows the screen only from the note
+    // it was handed (disabled again right after a re-enable or a reload): it
+    // clears from that, as it would from what it had seen.
+    var record = lastPlanOn === null ? bootRecord : null
+    var recordMine = !!record && record.mine
     // Dimming lives in hyprsunset's gamma, which nothing else resets: removing
     // or disabling Locus at night mustn't leave the screen dim. Keyed off what
     // Locus did (dimmedByUs), not the last known value, which a failed change
@@ -90,7 +95,7 @@ Item {
     // at once: Omarchy reads shell.json empty while an editor saves it in
     // place). That instance takes the screen over from the note instead of
     // finding this cleanup on it.
-    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA)) {
+    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA) || (recordMine && record.dim)) {
       Quickshell.execDetached(["sh", "-c", claimed + 'timeout 3 hyprctl hyprsunset gamma 100', "sh", claimPath, instanceId])
     }
     // Nor deep red: the shader would stay until the next config reload. Also
@@ -101,7 +106,8 @@ Item {
     // shader on finishes before this looks. What it puts back is the shader
     // that was there before Locus's (the script's `base`), refused the same
     // way when its path could end the Lua string.
-    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))
+    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)
+        || (recordMine && record.shown > 0 && record.shown < 1000))
       Quickshell.execDetached(["bash", "-c", shaderOffScript, "locus-teardown", shaderScript, claimPath, instanceId])
     // Nor warm, if the tint is ours (one set by Omarchy's toggle is left alone,
     // and a preview shown over one gives it back). Ours includes the barely
@@ -110,33 +116,42 @@ Item {
     // elsewhere since its last look is left alone; a preview's tint is given
     // back only over the preview). The note then says what's on screen and
     // whose, for a Locus turned back on later in the session.
-    var shown = !externalHold && screenShown > 0 ? String(Model.hyprsunsetKelvin(screenShown)) : ""
+    var shown = record ? (recordMine && record.shown > 0 ? String(Model.hyprsunsetKelvin(record.shown)) : "")
+      : !externalHold && screenShown > 0 ? String(Model.hyprsunsetKelvin(screenShown)) : ""
+    // And what a look or an answer last confirmed: a send queued behind
+    // another never went out, and the screen still shows this.
+    var confirmed = record ? (recordMine && record.was > 0 ? String(Model.hyprsunsetKelvin(record.was)) : "")
+      : !externalHold && screenConfirmed > 0 ? String(Model.hyprsunsetKelvin(screenConfirmed)) : ""
     // A send of Locus's own whose reply isn't in yet (the switch fade, a
     // hyprctl fallback) is on screen too: the one being sent, not the next one
     // queued behind it.
     var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : ""
     var look = 'sleep 0.5; [ -z "$5" ] || [ "$(cat "$5" 2>/dev/null)" = "$6" ] || exit 0; '
       + 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
-      + 'if ! { { [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; }; }; then '
+      + 'if ! { { [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; } || { [ -n "$7" ] && [ "$t" = "$7" ]; }; }; then '
       + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$3" ] || printf "%s t 0\\n" "$t" > "$3" ;; esac; exit 0; fi; '
-    if (previewing && previewOutside !== null && !externalHold) {
+    var giveBack = record ? (recordMine && record.preview && record.outside > 0 ? record.outside : 0)
+      : previewing && previewOutside !== null && !externalHold ? previewOutside : 0
+    var ownTint = record ? recordMine && record.shown > 0 && record.shown !== Model.OFF_TEMP
+      : !externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)
+        || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))
+    if (giveBack > 0) {
       Registry.note = null
       // A neutral tint given back is identity too, not 6500K's faint tint.
       Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" '
         + '&& { [ "$2" -lt 6000 ] || timeout 3 hyprctl hyprsunset identity; } && { [ -z "$3" ] || printf "%s t 0\\n" "$2" > "$3"; }',
-        "sh", shown, String(previewOutside), notePath, sending, claimPath, instanceId])
-    } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)
-               || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))) {
+        "sh", shown, String(giveBack), notePath, sending, claimPath, instanceId, confirmed])
+    } else if (ownTint) {
       // (A fade step still on its way counts: a switch fade's queued 6500
       // would leave its last step on screen.)
       Registry.note = null
       // Omarchy's Night Light icon only reads hyprsunset when told: tell it,
       // once the tint it would read as on is gone.
-      var refresh = screenShown < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh" : ""
+      var refresh = (record ? record.shown : screenShown) < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh" : ""
       Quickshell.execDetached(["sh", "-c", look
         + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity '
         + '&& { [ -z "$3" ] || printf "6500 m 0\\n" > "$3"; }' + refresh,
-        "sh", shown, "", notePath, sending, claimPath, instanceId])
+        "sh", shown, "", notePath, sending, claimPath, instanceId, confirmed])
     }
   }
 
@@ -1672,6 +1687,8 @@ Item {
     // Whether the screen was turned off elsewhere (neutral, held), before this
     // reading: screenShown keeps the last value through hyprsunset going down.
     var wasHeldOff = externalHold && screenShown >= Model.FRESH_TEMP
+    // What the screen showed before this look, for a failed send's re-send.
+    var confirmedBefore = screenConfirmed
     actualTemp = reported
     screenConfirmed = reported
     var booted = lastLookDown
@@ -1749,7 +1766,8 @@ Item {
     var bothOff = reported >= Model.FRESH_TEMP && (applyTarget === 0 || applyTarget >= Model.FRESH_TEMP)
     if (!applySettled && reported === applyTarget) {
       applySettled = true
-    } else if (!applySettled && applyAttempts < 30 && (profileMove || applyFailed)) {
+    } else if (!applySettled && applyAttempts < 30 && (profileMove || (applyFailed && confirmedBefore > 0
+               && Model.hyprsunsetKelvin(reported) === Model.hyprsunsetKelvin(confirmedBefore)))) {
       // A booting hyprsunset applied a profile over the send, or the send
       // itself failed (the reading is the old value, no hand): send again.
       applyAttempts++

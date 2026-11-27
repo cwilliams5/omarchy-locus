@@ -214,7 +214,11 @@ tint survived a suspend and resume.
   Locus that starts next, which takes it over. So a shell that's quit and not
   started again (or that crashes) leaves the tint on, and so does deleting
   Locus's folder by hand instead of `omarchy plugin remove` (which turns it
-  off first). Starting the shell, or the commands under Uninstall, clear it.
+  off first, as long as its widget is on the bar: if you keep Locus running
+  without it, from `plugins[]`, run `omarchy plugin disable
+  io.github.cwilliams5.locus` before removing it). Starting the shell again
+  hands the screen back to Locus; once it's removed, the commands under
+  Uninstall clear what's left.
 - **A bare `hyprctl hyprsunset identity` isn't seen:** hyprsunset 0.4.0 keeps
   reporting the last temperature after it, and Locus reads only the
   temperature (one request a look; asking `identity get` too would double

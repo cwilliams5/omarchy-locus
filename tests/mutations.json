@@ -545,7 +545,7 @@
   {
     "name": "teardown-leaves-shader",
     "file": "Service.qml",
-    "find": "    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))\n      Quickshell.execDetached([\"bash\", \"-c\", shaderOffScript, \"locus-teardown\", shaderScript, claimPath, instanceId])\n",
+    "find": "    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)\n        || (recordMine && record.shown > 0 && record.shown < 1000))\n      Quickshell.execDetached([\"bash\", \"-c\", shaderOffScript, \"locus-teardown\", shaderScript, claimPath, instanceId])\n",
     "replace": "",
     "why": "removal leaves deep red on screen (rule 6, review1 S-teardown-shader-gone)",
     "from": "round1"
@@ -585,8 +585,8 @@
   {
     "name": "settle-loop-fights-hands",
     "file": "Service.qml",
-    "find": "    } else if (!applySettled && applyAttempts < 30 && (profileMove || applyFailed)) {",
-    "replace": "    } else if (!applySettled && applyAttempts < 30) {",
+    "find": "    } else if (!applySettled && applyAttempts < 30 && (profileMove || (applyFailed && confirmedBefore > 0\n",
+    "replace": "    } else if (!applySettled && applyAttempts < 30 && (true || (applyFailed && confirmedBefore > 0\n",
     "why": "2.0.0's settle loop: any reading right after a send is sent over (R1-L2)",
     "from": "round1"
   },
@@ -633,16 +633,16 @@
   {
     "name": "teardown-leaves-tint",
     "file": "Service.qml",
-    "find": "    } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
-    "replace": "    } else if (false && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
+    "find": "      : !externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
+    "replace": "      : false && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
     "why": "removal leaves the tint on screen",
     "from": "round1"
   },
   {
     "name": "teardown-leaves-dim",
     "file": "Service.qml",
-    "find": "    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA)) {\n      Quickshell",
-    "replace": "    if (false) {\n      Quickshell",
+    "find": "    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA) || (recordMine && record.dim)) {\n",
+    "replace": "    if (false) {\n",
     "why": "removal leaves the screen dim",
     "from": "round1"
   },
@@ -913,8 +913,8 @@
   {
     "name": "R2-teardown-ignores-shader-in-flight",
     "file": "Service.qml",
-    "find": "if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))",
-    "replace": "if (shaderStep > 0)",
+    "find": "    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)\n",
+    "replace": "    if (shaderStep > 0\n",
     "why": "removal while the shader script is putting deep red on leaves it on",
     "from": "review2-safety"
   },
@@ -1233,16 +1233,16 @@
   {
     "name": "teardown-keeps-preview-over-outside",
     "file": "Service.qml",
-    "find": "    if (previewing && previewOutside !== null && !externalHold) {",
-    "replace": "    if (false) {",
+    "find": "      : previewing && previewOutside !== null && !externalHold ? previewOutside : 0\n",
+    "replace": "      : 0\n",
     "why": "removal leaves a preview's value over an outside tint (R2-L3)",
     "from": "round2"
   },
   {
     "name": "teardown-skips-6000s",
     "file": "Service.qml",
-    "find": "    } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
-    "replace": "    } else if (!externalHold && ((applyTarget > 0 && applyTarget < Model.FRESH_TEMP)\n",
+    "find": "      : !externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)\n",
+    "replace": "      : !externalHold && ((applyTarget > 0 && applyTarget < Model.FRESH_TEMP)\n",
     "why": "removal leaves a 6000-6490K tint (R2-L3)",
     "from": "round2"
   },
@@ -2385,8 +2385,8 @@
   {
     "name": "R10-F3-unanswered-gamma-left",
     "file": "Service.qml",
-    "find": "    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA)) {\n",
-    "replace": "    if (dimmedByUs) {\n",
+    "find": "    if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA) || (recordMine && record.dim)) {\n",
+    "replace": "    if (dimmedByUs || (recordMine && record.dim)) {\n",
     "why": "removed while the first dimming change is unanswered: the screen stays dim (R10-F3)",
     "from": "round10"
   },
@@ -2401,8 +2401,8 @@
   {
     "name": "R10-F3-queued-off-skips-clear",
     "file": "Service.qml",
-    "find": "               || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))) {\n",
-    "replace": "               || false)) {\n",
+    "find": "        || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))\n",
+    "replace": "        || false)\n",
     "why": "a switch fade's queued 6500 skips the clear, its step left on screen (R10-F3)",
     "from": "round10"
   },
@@ -2497,7 +2497,7 @@
   {
     "name": "redesign-removal-blind",
     "file": "Service.qml",
-    "find": "      + 'if ! { { [ -n \"$1\" ] && [ \"$t\" = \"$1\" ]; } || { [ -n \"$4\" ] && [ \"$t\" = \"$4\" ]; }; }; then '",
+    "find": "      + 'if ! { { [ -n \"$1\" ] && [ \"$t\" = \"$1\" ]; } || { [ -n \"$4\" ] && [ \"$t\" = \"$4\" ]; } || { [ -n \"$7\" ] && [ \"$t\" = \"$7\" ]; }; }; then '",
     "replace": "      + 'if false; then '",
     "why": "removal clears without looking: a change made since the last look is wiped (R4-F3, R4-F5)",
     "from": "redesign"
@@ -2537,7 +2537,7 @@
   {
     "name": "redesign-removal-no-refresh",
     "file": "Service.qml",
-    "find": "      var refresh = screenShown < Model.FRESH_TEMP ? \"; omarchy-shell -q nightlight refresh\" : \"\"\n",
+    "find": "      var refresh = (record ? record.shown : screenShown) < Model.FRESH_TEMP ? \"; omarchy-shell -q nightlight refresh\" : \"\"\n",
     "replace": "      var refresh = \"\"\n",
     "why": "removal at night leaves Omarchy's Night Light icon lit (R4-FF3)",
     "from": "redesign"
@@ -2981,5 +2981,93 @@
     "replace": "    placeCursor(rows, cursorRow)\n",
     "why": "the cursor's row gone with a mode change: it jumps to the header, not the slider",
     "from": "round12"
+  },
+  {
+    "name": "r13-l1-no-record",
+    "file": "Service.qml",
+    "find": "    var record = lastPlanOn === null ? bootRecord : null\n",
+    "replace": "    var record = null\n",
+    "why": "removed before its first look, an instance clears nothing (R13-L1)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-l3-no-confirmed",
+    "file": "Service.qml",
+    "find": " || { [ -n \"$7\" ] && [ \"$t\" = \"$7\" ]; }",
+    "replace": "",
+    "why": "removed with a send queued and never written: Locus's own tint left (R13-L3)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-l4-resend-any",
+    "file": "Service.qml",
+    "find": "(profileMove || (applyFailed && confirmedBefore > 0\n               && Model.hyprsunsetKelvin(reported) === Model.hyprsunsetKelvin(confirmedBefore)))) {",
+    "replace": "(profileMove || applyFailed)) {",
+    "why": "a failed send is re-sent over a change made elsewhere since (R13-L4)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-l5-theirs-was",
+    "file": "Model.js",
+    "find": "  if (!record.mine && was > 0 && nearKelvin(reading, was, 8)) return { own: true, giveBack: last }\n",
+    "replace": "",
+    "why": "a give-back cut off before it went out leaves the preview as set elsewhere (R13-L5)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-l8-long-gap",
+    "file": "Model.js",
+    "find": "  if (toMs - fromMs > DAY_MS) return list.length > 0\n",
+    "replace": "  if (toMs - fromMs > DAY_MS) return false\n",
+    "why": "a profile switch across a long sleep is taken for a hand (R13-L8)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-fl-near-wide",
+    "file": "Model.js",
+    "find": "  var near = nearKelvin(reading, shown, 8)\n",
+    "replace": "  var near = nearKelvin(reading, shown, 20)\n",
+    "why": "the first look's tolerance widened: Omarchy's 4000K taken over at a reload (R13-L6)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-shader-teardown-no-claim",
+    "file": "Service.qml",
+    "find": "    + '[ -z \"$2\" ] || [ \"$(cat \"$2\" 2>/dev/null)\" = \"$3\" ] || exit 0; flock -w 5 9 2>/dev/null; '\n",
+    "replace": "    + 'flock -w 5 9 2>/dev/null; '\n",
+    "why": "a flap in deep red: the old cleanup takes the deep red off under the new instance (the reviewer's survivor)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-gamma-teardown-no-claim",
+    "file": "Service.qml",
+    "find": "  readonly property string claimed: 'sleep 0.5; [ -z \"$1\" ] || [ \"$(cat \"$1\" 2>/dev/null)\" = \"$2\" ] || exit 0; '\n",
+    "replace": "  readonly property string claimed: 'sleep 0.5; '\n",
+    "why": "a flap dimmed: the old cleanup takes the dimming off under the new instance (the reviewer's survivor)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-leftover-no-shader",
+    "file": "Service.qml",
+    "find": "      if (record.shown > 0 && record.shown < 1000 && !shaderProcess.running) {\n",
+    "replace": "      if (false) {\n",
+    "why": "a typo and a reload in deep red: the deep red stays (the reviewer's survivor)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-leftover-no-look",
+    "file": "Service.qml",
+    "find": "          && !(was > 0 && Model.nearKelvin(reading, was, 8))) return\n",
+    "replace": "          && false) return\n",
+    "why": "the leftover take-off clears a tint set elsewhere since the note (the reviewer's survivor)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-leftover-theirs-too",
+    "file": "Service.qml",
+    "find": "    if (leftoverChecked || settingsLoaded || !record || !record.mine) return\n",
+    "replace": "    if (leftoverChecked || settingsLoaded || !record) return\n",
+    "why": "the leftover take-off clears under a note saying someone else's (the reviewer's survivor)",
+    "from": "round13"
   }
 ]

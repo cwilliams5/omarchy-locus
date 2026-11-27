@@ -1952,6 +1952,63 @@ while the safety fixes landed):
       first now. The reviewer's three surviving mutants are in the list
       (`r12-*`) with tests that kill them.
 
+## Strict review, round 13 (2026-11-27, on 7d6fa12: round 12's fixes)
+
+Reports `locus-review13-safety.md` and `locus-review13-fit.md`.
+
+Safety (no critical, high or medium; "the area is settled once L1 and L3
+are fixed"; round 12's fixes hold on their paths, none flips a failure; the
+graceful-quit lifecycle re-checked with a probe after 0 to 10 reloads; a
+25,000-case Model fuzz clean):
+- [x] R13-L1: an instance removed before its first look cleared nothing (it
+      had seen nothing yet), and after a quick re-enable its claim had also
+      stood the previous instance's clear down. Before its first look the
+      teardown now clears from the note it was handed (tint, the value
+      before a send, dimming, deep red, a preview's outside tint). Tested:
+      a flap then a removal, and a reload then a removal, each with the
+      first look slowed.
+- [x] R13-L2: `omarchy plugin remove` disables a bar-widget plugin only when
+      its widget is on the bar; a Locus kept running from `plugins[]`
+      without it has its folder deleted, which reloads, so the tint stays.
+      Documented (README's limit and Uninstall advice, CLAUDE.md's
+      platform facts) rather than guessed at from a missing folder: an
+      unusual hand-made setup.
+- [x] R13-L3: removed with a send queued behind another and never written,
+      the teardown's look didn't accept the value still on screen: Locus's
+      own tint stayed and was noted as someone else's. It accepts the last
+      confirmed value too. Tested (a slow look, a send queued, removed).
+- [x] R13-L4: a failed send was re-sent over whatever the next look read,
+      though the reason was that the look shows the old value: a change
+      made elsewhere after a long stall was overwritten. Re-sent only over
+      the old value now. Tested (a stall past both limits, then 4000K set:
+      kept, held).
+- [x] R13-L5: a give-back to a tint set elsewhere, cut off before it went
+      out, left the preview's tint as set elsewhere: a "theirs" note whose
+      value-before matches the reading is the preview, and the tint comes
+      back. Node tested.
+- [x] R13-L6: the first look's 8-mired tolerance pinned by node cases either
+      side of it.
+- [x] R13-L7 (nit, not changed): a settings file read empty at the instant
+      of a start is taken for a new one and filled with the defaults; only
+      an editor's in-place save landing at that very moment (chezmoi
+      renames), and rule 13 only promises the wait while running.
+- [x] R13-L8 (nit): a profile switch across more than a day of sleep was
+      taken for a hand; with profiles, a gap over a day now counts as one.
+- [x] Claims: "turns it off first" (not for a Locus without its widget on
+      the bar), the cleanup rule (L1), the teardown's acceptance (L3), the
+      failed send's re-send (L4); CLAUDE.md's `Qt.callLater` for the socket
+      reaction (a timer now).
+- [x] Tests that gave false confidence: the fakes' two limits written down
+      (the fake hyprsunset isn't single-client, and its slow answers don't
+      slow the stand-in `hyprctl`, so the removal's own look is never slow
+      in the tests); round 12's claim and take-off in the shapes it hadn't
+      tested (a flap dimmed and in deep red, a typo reload in deep red, over
+      a tint set elsewhere since the note, with a "theirs" note: the
+      reviewer's four scenarios, now in the suite); the R1-M2 reload check
+      awaits the hold instead of sleeping (it failed under load).
+- [x] Mutants: eleven for the fixes and the reviewer's survivors (`r13-*`),
+      eleven re-aimed after the teardown's restructuring.
+
 ## Log
 - 2026-11-25/26: round 7's fit lows and R5-FF3, then strict review rounds 8
   to 11 (8, 10, 11 no critical or high; 9 one medium; 10 one fit medium),

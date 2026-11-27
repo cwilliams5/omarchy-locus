@@ -1367,7 +1367,8 @@ test("a switch time between two looks is hyprsunset's, not a hand", () => {
   assert.strictEqual(Model.profileSwitchBetween([420], seven + 120000, seven + 180000), false)
   assert.strictEqual(Model.profileSwitchBetween([0], at(2026, 11, 5, 23, 59, 30), at(2026, 11, 6, 0, 0) + 10000), true, "across midnight")
   assert.strictEqual(Model.profileSwitchBetween([420], 0, seven), false, "no earlier look")
-  assert.strictEqual(Model.profileSwitchBetween([420], seven - 3 * 86400000, seven), false, "a gap too long to say")
+  assert.strictEqual(Model.profileSwitchBetween([420], seven - 3 * 86400000, seven), true, "more than a day asleep: every switch has passed (R13-L8)")
+  assert.strictEqual(Model.profileSwitchBetween([], seven - 3 * 86400000, seven), false, "...with no profiles, none")
   assert.strictEqual(Model.profileSwitchBetween([], seven - 30000, seven + 5000), false)
 })
 
@@ -2075,7 +2076,8 @@ test("the first look after a reload or restart: whose the screen is, from the no
   assert.strictEqual(own(2700, note(2700, true), 2700, true), true)
   assert.strictEqual(own(3400, note(3400, true), 3300, true), true, "mid-fade: what it last put there")
   assert.strictEqual(own(5000, note(4500, true, { was: 5000 }), 2700, true), true, "a send not answered when the shell went: the screen still at the value before it")
-  assert.strictEqual(own(5000, note(4500, false, { was: 5000 }), 2700, true), false, "...only for Locus's own")
+  // On a note of a tint set elsewhere, a value before means a give-back to it still in flight: see R13-L5 below.
+  assert.deepStrictEqual(Model.firstLook(5000, note(4500, false, { was: 5000 }), 2700, true, null), { own: true, giveBack: 4500 })
   assert.strictEqual(own(6200, note(6200, true), 6150, true), true, "its barely warm warm-up start, above 6000K (R2-H2)")
   assert.strictEqual(own(1000, note(800, true), 800, true), true, "deep red reads 1000 (R4-F2)")
   // Set elsewhere, and still showing: left alone.
@@ -2090,6 +2092,14 @@ test("the first look after a reload or restart: whose the screen is, from the no
   // Neutral while Locus wants neutral: nothing differs (6000K is 13 mireds from 6500K, not "near").
   assert.strictEqual(own(6500, note(6500, false), 6500, false), true)
   assert.strictEqual(own(6000, note(6000, false), 6500, false), true, "an off held through the morning identity profile, reloaded in the day")
+  // The tolerance is 8 mireds: 4000K against a level of 3950K (3 mireds) is
+  // Locus's, against 3800K (13 mireds) still set elsewhere (R13-L6).
+  assert.strictEqual(own(4000, note(4000, false), 3950, true), true)
+  assert.strictEqual(own(4000, note(4000, false), 3800, true), false)
+  // A give-back to a tint set elsewhere cut off before it went out: the
+  // preview still on screen is Locus's, and the tint comes back (R13-L5).
+  assert.deepStrictEqual(Model.firstLook(2000, Model.parseNote("4000 t 0 w2000"), 6500, false, null), { own: true, giveBack: 4000 })
+  assert.deepStrictEqual(Model.firstLook(2000, Model.parseNote("4000 t 0 w2000"), 2700, true, null), { own: true, giveBack: 4000 })
   // Locus's own deep red, judged as hyprsunset reports it (1000), with nothing else to go on.
   assert.strictEqual(own(1000, note(4000, false), 800, true), true)
   // hyprsunset reset since (restart, or its identity profile: exactly 6000K).

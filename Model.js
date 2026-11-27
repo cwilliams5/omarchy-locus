@@ -1310,8 +1310,10 @@ function hyprsunsetProfiles(text) {
 // hyprsunset can carry out a switch up to a minute late, so one scheduled just
 // before the earlier look still counts.
 function profileSwitchBetween(minutes, fromMs, toMs) {
-  if (!(fromMs > 0) || !(toMs >= fromMs) || toMs - fromMs > DAY_MS) return false
+  if (!(fromMs > 0) || !(toMs >= fromMs)) return false
   var list = Array.isArray(minutes) ? minutes : []
+  // More than a day between them (a long sleep): every switch time has passed.
+  if (toMs - fromMs > DAY_MS) return list.length > 0
   for (var i = 0; i < list.length; i++)
     if (nextClock(fromMs - MINUTE_MS - 1, list[i]) <= toMs) return true
   return false
@@ -1583,6 +1585,10 @@ function firstLook(reading, record, level, want, profileValue) {
   var was = record.was > 0 ? hyprsunsetKelvin(record.was) : 0
   if (record.mine && ((last > 0 && nearKelvin(reading, last, 8)) || (was > 0 && nearKelvin(reading, was, 8))))
     return { own: true, giveBack: 0 }
+  // A tint set elsewhere being given back after a preview, the send not out
+  // yet: the screen still shows the preview (was), Locus's: it ends, and
+  // that tint comes back.
+  if (!record.mine && was > 0 && nearKelvin(reading, was, 8)) return { own: true, giveBack: last }
   // Still what the note says was set elsewhere: that, even at a profile's
   // value (Omarchy's toggle's 4000K under a 4000K evening profile).
   if (!record.mine && last > 0 && nearKelvin(reading, last, 8)) return { own: false, giveBack: 0 }
