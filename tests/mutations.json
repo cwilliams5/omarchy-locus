@@ -2845,5 +2845,93 @@
     "replace": "  var was = record.was > 0 ? hyprsunsetKelvin(record.was) : (reading - last) * (reading - shown) <= 0 ? reading : 0\n",
     "why": "a value merely between the note and Locus's level (set while no Locus ran) is taken for a fade cut short",
     "from": "redesign"
+  },
+  {
+    "name": "r12-m1-note-queued",
+    "file": "Service.qml",
+    "find": "    var shown = applyBusy && sendingTarget > 0 ? sendingTarget : screenShown\n",
+    "replace": "    var shown = screenShown\n",
+    "why": "the note names a send queued behind the one in flight: a reload during a slow switch fade loses the night (R12-M1)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-m1-preview-was",
+    "file": "Model.js",
+    "find": "    if ((last > 0 && nearKelvin(reading, last, 8)) || (before > 0 && nearKelvin(reading, before, 8)))\n",
+    "replace": "    if (last > 0 && nearKelvin(reading, last, 8))\n",
+    "why": "a slider drag queued behind slow answers, then a reload: the preview never ends (R12-M1)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-m2-no-leftover",
+    "file": "Service.qml",
+    "find": "      if (!settingsLoaded) takeOffLeftover()\n",
+    "replace": "",
+    "why": "a settings typo, then a reload at night: the night stays on all day (R12-M2)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-m2-note-not-neutral",
+    "file": "Service.qml",
+    "find": "      root.bootRecord = { shown: Model.OFF_TEMP, mine: true, dim: false, preview: false, outside: 0, was: 0 }\n",
+    "replace": "",
+    "why": "the file fixed after a leftover came off: the night held as turned off elsewhere (R12-M2)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-m3-no-claim",
+    "file": "Service.qml",
+    "find": "    if (claimPath !== \"\") claimFile.setText(instanceId + \"\\n\")\n",
+    "replace": "",
+    "why": "disabled and enabled at once: the old cleanup clears the new instance's night (R12-M3)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-l1-join-cooler",
+    "file": "Service.qml",
+    "find": "        && Model.hyprsunsetKelvin(Model.targetKelvin(settings, location, Date.now())) <= actualTemp\n",
+    "replace": "\n",
+    "why": "a night cooler than a tint set elsewhere adopts the tint all night (R12-L1)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-l2-profile-over-theirs",
+    "file": "Model.js",
+    "find": "  if (!record.mine && last > 0 && nearKelvin(reading, last, 8)) return { own: false, giveBack: 0 }\n",
+    "replace": "",
+    "why": "a tint set elsewhere at a profile's value is taken over at a reload (R12-L2)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-paste-chars",
+    "file": "LocationField.qml",
+    "find": "    if (whole === \"\" || byteLength(whole) > pasteMaxBytes) return\n",
+    "replace": "    if (whole === \"\" || whole.length > pasteMaxBytes) return\n",
+    "why": "a long clipboard of non-Latin text is pasted cut (R12 nit)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-paste-long-pasted",
+    "file": "LocationField.qml",
+    "find": "    if (whole === \"\" || byteLength(whole) > pasteMaxBytes) return\n",
+    "replace": "    if (whole === \"\") return\n",
+    "why": "a clipboard over the limit is pasted (the reviewer's survivor)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-apply-keeps-join",
+    "file": "Service.qml",
+    "find": "    // Anything Locus sends ends a warm-up's joining of a tint it took over.\n    joinAt = 0\n",
+    "replace": "",
+    "why": "a send no longer ends a warm-up's joining (the reviewer's survivor)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-confirmed-only-from-sends",
+    "file": "Service.qml",
+    "find": "    actualTemp = reported\n    screenConfirmed = reported\n",
+    "replace": "    actualTemp = reported\n",
+    "why": "what a look saw is not the note's value before a send (the reviewer's survivor)",
+    "from": "round12"
   }
 ]

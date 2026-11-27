@@ -220,9 +220,8 @@ tint survived a suspend and resume.
   instead.
 - **A tint set elsewhere at exactly the value of the `hyprsunset.conf`
   profile in effect** (Omarchy's toggle's 4000K under a 4000K evening
-  profile) looks like that profile after a shell restart, so Locus takes the
-  screen back. Only the profile in effect counts, at other hours it's left
-  alone.
+  profile), set within two minutes of that profile's switch time, looks like
+  the switch, so Locus takes the screen back. At other times it's left alone.
 - **While Locus is on, it overrides your own `hyprsunset.conf` profiles:** a
   profile's switch is put back to Locus's schedule within seconds. Switch
   Locus off to schedule with `hyprsunset.conf` instead; off, Locus leaves it

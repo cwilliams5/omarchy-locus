@@ -82,11 +82,21 @@ FocusScope {
     paster.running = true
   }
 
+  // UTF-8 bytes, as wl-paste was capped: a character count let a long
+  // clipboard of non-Latin text through, cut.
+  function byteLength(text) {
+    try {
+      return encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, "x").length
+    } catch (error) {
+      return pasteMaxBytes + 1  // a broken character (a lone surrogate): refused
+    }
+  }
+
   function pasted(value) {
-    var one = String(value).replace(/[\r\n\t]+/g, " ")
+    var whole = String(value)
     // Too long for a place (a whole document copied): nothing is pasted.
-    if (one === "" || one.length > pasteMaxBytes) return
-    type(one.trim())
+    if (whole === "" || byteLength(whole) > pasteMaxBytes) return
+    type(whole.replace(/[\r\n\t]+/g, " ").trim())
   }
 
   onActiveFocusChanged: if (!activeFocus) cancelPaste()

@@ -2105,6 +2105,8 @@ test("the first look after a reload or restart: whose the screen is, from the no
   assert.strictEqual(own(4000, note(6500, true), 2700, true), false, "removed in the day, 4000K set elsewhere, added back at night")
   assert.strictEqual(own(4000, note(2700, true), 6500, false), false)
   assert.strictEqual(own(4000, note(2700, true), 2700, true, 3500), false, "only the profile in effect (R9-L3)")
+  assert.strictEqual(own(4000, note(4000, false), 2700, true, 4000), false,
+    "a tint set elsewhere at the profile's value, still showing: still theirs (R12-L2)")
   // No note: a fresh login, or the update from 2.0.0 whose teardown cleared the night (R5-FF1).
   assert.strictEqual(own(6500, null, 2700, true), true)
   assert.strictEqual(own(6000, null, 2700, true), true)
@@ -2121,6 +2123,8 @@ test("the first look after a reload or restart: whose the screen is, from the no
   assert.deepStrictEqual(Model.firstLook(4000, pv(2000), 6500, false, null), { own: false, giveBack: 0 })
   // The preview's send hadn't landed (a crash right as it began): the tint it was over is still there, and left.
   assert.deepStrictEqual(Model.firstLook(4000, pv(2500, 4000), 2700, true, null), { own: false, giveBack: 0 })
+  // A slider drag's preview steps queued behind a slow answer: the screen at the step before the one in flight (R12-M1).
+  assert.deepStrictEqual(Model.firstLook(2400, note(2100, true, { preview: true, was: 2400 }), 2700, true, null), { own: true, giveBack: 0 })
   // Back at Locus's own level, or neutral while it wants neutral: Locus's.
   assert.strictEqual(own(2700, pv(2000), 2700, true), true)
   assert.strictEqual(own(6500, pv(2000), 6500, false), true)

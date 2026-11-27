@@ -110,9 +110,16 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      shell quit (`omarchy restart shell`), leave the screen exactly as it is;
      only Locus being disabled or removed clears it. The teardown tells them
      apart by Omarchy's registry view (`pluginRegistry`; see the platform
-     facts); without one it can't, and leaves the screen. The running
+     facts); without one it can't, and leaves the screen. A clearing
+     teardown waits half a second and clears only if no newer instance has
+     claimed the screen (each writes its id to
+     `$XDG_RUNTIME_DIR/locus-claim-<instance>` as it starts): disabled and
+     enabled again at once, the new one takes the screen over instead of
+     finding the old one's cleanup on it. The running
      instance keeps a note of the screen (`Model.noteText`: what's on it,
-     whose, Locus's dimming, a preview and the tint it was shown over) in
+     whose, Locus's dimming, a preview and the tint it was shown over, and
+     while a send is out, the send in flight and the value before it, the
+     two the screen can show) in
      `Registry.note` and `$XDG_RUNTIME_DIR/locus-note-<Hyprland instance>`,
      written at once, from its first look on. The next instance's first look
      judges the screen against that note in one pure function,
@@ -160,9 +167,11 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      Omarchy's toggle's 4000K passed for the 4000K profile Omarchy's stock
      file suggests);
    - a warm-up starting under a warmer tint set elsewhere (Omarchy's toggle
-     at 4000K in the day) takes that tint over where it is, and the warm-up
-     joins it once it gets that warm (`joinAt`): clearing it to warm up again
-     from neutral left the screen cooler than chosen for half an hour.
+     at 4000K in the day), when the night is at least that warm, takes that
+     tint over where it is, and the warm-up joins it once it gets that warm
+     (`joinAt`; anything Locus sends ends it): clearing it to warm up again
+     from neutral left the screen cooler than chosen for half an hour. A
+     night cooler than the tint takes the screen back at the flip, as before.
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
    without looking. The strict-review rounds' findings behind each line are in
    `docs/PLAN.md`.
@@ -271,7 +280,9 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
     notification is sent once it has lasted half a second. Running, Locus
     keeps the settings it last read; at start-up, with nothing good read
     yet, it does nothing at all until the file is fixed (the defaults would
-    turn on a Locus the user had switched off). Keys Locus doesn't know are
+    turn on a Locus the user had switched off), except that Locus's own
+    leftover from the instance before (a reload or restart leaves the night
+    on screen) comes off, looking first, as with Locus off (`takeOffLeftover`). Keys Locus doesn't know are
     kept (`Model.unknownKeys`, written back by `splitSettings`). Before every
     save both files are read again (`refreshFromDisk`), so a change the
     watcher missed (a replaced symlink) is never saved over (one exception:

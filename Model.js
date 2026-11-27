@@ -1567,7 +1567,9 @@ function firstLook(reading, record, level, want, profileValue) {
     // ends now; over a tint set elsewhere, that comes back. Gone with a reset:
     // a blank screen. Anything else was set elsewhere during it and is left.
     if (reset) return { own: true, giveBack: 0 }
-    if (last > 0 && nearKelvin(reading, last, 8)) return { own: true, giveBack: record.outside }
+    var before = record.was > 0 ? hyprsunsetKelvin(record.was) : 0
+    if ((last > 0 && nearKelvin(reading, last, 8)) || (before > 0 && nearKelvin(reading, before, 8)))
+      return { own: true, giveBack: record.outside }
     return { own: (!want && neutral) || near || profile, giveBack: 0 }
   }
   // A reset keeps an "off" set elsewhere; a tint set elsewhere is gone with it.
@@ -1581,6 +1583,9 @@ function firstLook(reading, record, level, want, profileValue) {
   var was = record.was > 0 ? hyprsunsetKelvin(record.was) : 0
   if (record.mine && ((last > 0 && nearKelvin(reading, last, 8)) || (was > 0 && nearKelvin(reading, was, 8))))
     return { own: true, giveBack: 0 }
+  // Still what the note says was set elsewhere: that, even at a profile's
+  // value (Omarchy's toggle's 4000K under a 4000K evening profile).
+  if (!record.mine && last > 0 && nearKelvin(reading, last, 8)) return { own: false, giveBack: 0 }
   return { own: profile, giveBack: 0 }
 }
 

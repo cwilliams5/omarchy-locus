@@ -1827,6 +1827,62 @@ with reviews. Include them all if worth doing." All judged worth doing:
       each comment still saying why in words. They stay in this plan,
       commit messages and test names.
 
+## Strict review, round 12 (2026-11-26/27, on 4097a56: the redesign)
+
+The first round on the redesign and the open items. Reports
+`locus-review12-safety.md` and `locus-review12-fit.md`.
+
+Safety (no critical or high; three mediums, two lows, a nit; all verified by
+the reviewer by running, L2 in node; each re-read in the source here):
+- [x] R12-M1: the note named a send queued behind the one in flight (the
+      redesign's "written as each send goes out" held only with no queue):
+      with hyprsunset answering more slowly than the switch fade's 100 ms
+      steps, a reload or crash during it held the in-between value as set
+      elsewhere (switching on: the night lost; off: a tint left with Locus
+      off; a slider drag: a preview that never ended). The note now names
+      the send in flight, and a preview's note also accepts the value before
+      it. Tested with the fake's answers slowed to 0.3 s and 1.8 s (the
+      fake's `slowreply` now takes a delay): a reload switching on, a crash
+      switching off, a drag's previews and a reload; and the note during a
+      send over a change just seen elsewhere. The hand-written note in the
+      old "killed mid switch-fade" test stays as a unit of the rule; these
+      produce the state for real.
+- [x] R12-M2: a typo in `locus.json` at night, then a reload or restart:
+      the new instance waits for the file (rule 13), but the night the one
+      before left stayed on all day. Now Locus's own leftover comes off,
+      looking first, as with Locus off (`takeOffLeftover`), and the note
+      then says neutral is Locus's, so the night comes back once the file is
+      fixed. Tested (dimmed at night: off, then back).
+- [x] R12-M3: disabled and enabled again at once (Omarchy reading
+      `shell.json` empty while an editor saves it in place): the new
+      instance found the old one's detached cleanup and held "Turned off
+      elsewhere" till morning. Each instance writes a claim as it starts; a
+      clearing teardown waits half a second and does nothing once a newer
+      instance has claimed the screen (its gamma, shader and tint commands
+      alike; the shader script's lock is opened at once, as `plugin remove`
+      deletes the file). Tested (`t flap`: nothing cleared, the night on).
+- [x] R12-L1: the warm-up's joining adopted a tint set elsewhere for the
+      whole night when the night was cooler than it (Locus at 4500K against
+      the toggle's 4000K). It joins only when the night reaches the tint.
+      Tested (a 5000K night: no joining), and a send while joining ends it
+      (the reviewer's surviving mutant).
+- [x] R12-L2: at the first look, a profile's value overrode a note saying
+      that same value was set elsewhere. A reading still as a "theirs" note
+      says stays theirs. Node tested. The README's limit narrowed to a tint
+      set within two minutes of the profile's switch.
+- [x] Nit: the paste refused by characters, not bytes: a long non-Latin
+      clipboard was pasted cut. Counted in UTF-8 bytes now, and `pasted()`
+      is tested through the real field (the reviewer's surviving mutant).
+- [x] False claims corrected: the note's in-flight send, "no instance ever
+      has to recognize another's cleanup" (true again with the claim), rule
+      13's "does nothing" (now: except Locus's own leftover), the joining's
+      condition.
+- [x] Tests that gave false confidence: "two checks at once: one look"
+      raced the look the setting before it started (logged after the count
+      began) and failed under load, turning survivors into kills; it settles
+      first now. The reviewer's three surviving mutants are in the list
+      (`r12-*`) with tests that kill them.
+
 ## Log
 - 2026-11-25/26: round 7's fit lows and R5-FF3, then strict review rounds 8
   to 11 (8, 10, 11 no critical or high; 9 one medium; 10 one fit medium),

@@ -79,9 +79,16 @@ def handle(conn):
             return
         reply = answer(data.split())
         # While `slowreply` exists, the change is made at once and the answer
-        # comes 1.8 s later: a send still in flight.
-        if os.path.exists(os.path.join(state, "slowreply")):
-            time.sleep(1.8)
+        # comes later (1.8 s, or the seconds the file holds): a send still in
+        # flight, and the sends queued behind it.
+        slow = os.path.join(state, "slowreply")
+        if os.path.exists(slow):
+            try:
+                with open(slow) as f:
+                    delay = float(f.read().strip() or "1.8")
+            except (OSError, ValueError):
+                delay = 1.8
+            time.sleep(delay)
         conn.sendall(reply.encode())
         # Left open, as hyprsunset does: the client closes it. The real one
         # serves one client at a time, so a connection left open would block

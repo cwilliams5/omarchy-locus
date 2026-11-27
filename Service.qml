@@ -25,6 +25,9 @@ Item {
 
   Component.onCompleted: {
     Registry.service = root
+    // This instance is the newest: a teardown of one before it, clearing for a
+    // Locus going away, leaves the screen to this one instead.
+    if (claimPath !== "") claimFile.setText(instanceId + "\n")
     // What the instance before left on screen, and whose (a reload: Registry,
     // at once; a shell restart: the file). Used once, by the first look.
     bootRecord = Model.parseNote(Registry.note !== null ? Registry.note : (notePath !== "" ? readNow(notePath) : ""))
@@ -85,8 +88,13 @@ Item {
     // or a profile switch leaves unknown.
     // Every hyprctl here under `timeout`: it waits forever on a hung hyprsunset.
     // (Also one sent but not answered yet.)
+    // Each of them first waits half a second, and does nothing if a newer
+    // instance has claimed the screen meanwhile (disabled and enabled again
+    // at once: Omarchy reads shell.json empty while an editor saves it in
+    // place). That instance takes the screen over from the note instead of
+    // finding this cleanup on it.
     if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA)) {
-      Quickshell.execDetached(["timeout", "3", "hyprctl", "hyprsunset", "gamma", String(Model.FULL_GAMMA)])
+      Quickshell.execDetached(["sh", "-c", claimed + 'timeout 3 hyprctl hyprsunset gamma 100', "sh", claimPath, instanceId])
     }
     // Nor deep red: the shader would stay until the next config reload. Also
     // when a run that puts it on is still under way. Taken off right here,
@@ -97,7 +105,7 @@ Item {
     // that was there before Locus's (the script's `base`), refused the same
     // way when its path could end the Lua string.
     if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))
-      Quickshell.execDetached(["bash", "-c", shaderOffScript, "locus-teardown", shaderScript])
+      Quickshell.execDetached(["bash", "-c", shaderOffScript, "locus-teardown", shaderScript, claimPath, instanceId])
     // Nor warm, if the tint is ours (one set by Omarchy's toggle is left alone,
     // and a preview shown over one gives it back). Ours includes the barely
     // warm 6000-6490K of a fade's ends. Both look first, as every send does:
@@ -110,13 +118,14 @@ Item {
     // hyprctl fallback) is on screen too: the one being sent, not the next one
     // queued behind it.
     var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : ""
-    var look = 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
+    var look = 'sleep 0.5; [ -z "$5" ] || [ "$(cat "$5" 2>/dev/null)" = "$6" ] || exit 0; '
+      + 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
       + 'if ! { { [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; }; }; then '
       + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$3" ] || printf "%s t 0\\n" "$t" > "$3" ;; esac; exit 0; fi; '
     if (previewing && previewOutside !== null && !externalHold) {
       Registry.note = null
       Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" && { [ -z "$3" ] || printf "%s t 0\\n" "$2" > "$3"; }',
-        "sh", shown, String(previewOutside), notePath, sending])
+        "sh", shown, String(previewOutside), notePath, sending, claimPath, instanceId])
     } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)
                || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))) {
       // (A fade step still on its way counts: a switch fade's queued 6500
@@ -128,7 +137,7 @@ Item {
       Quickshell.execDetached(["sh", "-c", look
         + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity '
         + '&& { [ -z "$3" ] || printf "6500 m 0\\n" > "$3"; }' + refresh,
-        "sh", shown, "", notePath, sending])
+        "sh", shown, "", notePath, sending, claimPath, instanceId])
     }
   }
 
@@ -141,6 +150,19 @@ Item {
     var instance = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || ""
     return runtime === "" ? "" : runtime + "/locus-note" + (instance !== "" ? "-" + instance : "")
   }
+  // Which instance started last: each writes its id here as it starts (see
+  // Component.onDestruction).
+  readonly property string instanceId: Date.now() + "-" + Math.floor(Math.random() * 1000000000)
+  readonly property string claimPath: notePath === "" ? "" : notePath.replace("/locus-note", "/locus-claim")
+  // The teardown's wait and check, as the start of a shell command given the
+  // claim's path and this instance's id as $1 and $2.
+  readonly property string claimed: 'sleep 0.5; [ -z "$1" ] || [ "$(cat "$1" 2>/dev/null)" = "$2" ] || exit 0; '
+  FileView {
+    id: claimFile
+    path: root.claimPath
+    blockWrites: true
+    printErrors: false
+  }
   // The note the instance before left (Model.parseNote), for the first look.
   property var bootRecord: null
   // What Locus last knew on screen (hyprsunset's reading, or what it set;
@@ -152,13 +174,19 @@ Item {
   property int screenConfirmed: 0
   onScreenConfirmedChanged: writeNote()
   onApplySettledChanged: writeNote()
+  onApplyBusyChanged: writeNote()
+  onSendingTargetChanged: writeNote()
   property string noteWritten: ""
 
   // Kept current from the first look on (before it, the instance before's
   // note still stands: a second reload then reads it again).
   function writeNote() {
     if (lastPlanOn === null) return
-    var text = Model.noteText({ shown: screenShown, mine: !externalHold, dim: dimmedByUs,
+    // While a send is out, the screen shows it or what was there before
+    // (hyprsunset applies a change as it gets it): the send in flight, not
+    // one queued behind it, which isn't on screen yet.
+    var shown = applyBusy && sendingTarget > 0 ? sendingTarget : screenShown
+    var text = Model.noteText({ shown: shown, mine: !externalHold, dim: dimmedByUs,
       preview: previewing && !externalHold, outside: previewOutside || 0, was: applySettled ? 0 : screenConfirmed })
     Registry.note = text
     if (notePath === "" || text === noteWritten) return
@@ -443,7 +471,10 @@ Item {
   readonly property string shaderScript: String(Qt.resolvedUrl("warm-shader.sh")).replace(/^file:\/\//, "")
   // The teardown's take-off of the deep red (warm-shader.sh 0's steps, inline:
   // see Component.onDestruction). Only when the shader on screen is Locus's.
-  readonly property string shaderOffScript: '{ exec 9<"$1" && flock -w 5 9; } 2>/dev/null; '
+  // The script's own lock is opened at once (`omarchy plugin remove` deletes
+  // the file right after), taken after the teardown's half-second wait.
+  readonly property string shaderOffScript: 'exec 9<"$1" 2>/dev/null; sleep 0.5; '
+    + '[ -z "$2" ] || [ "$(cat "$2" 2>/dev/null)" = "$3" ] || exit 0; flock -w 5 9 2>/dev/null; '
     + '[ -n "$XDG_RUNTIME_DIR" ] || exit 0; d="$XDG_RUNTIME_DIR/locus"; '
     + 'cur=$(timeout 3 hyprctl getoption decoration:screen_shader -j | jq -r \'.str // ""\') || exit 0; '
     + 'case $cur in "$d"/*) ;; *) exit 0 ;; esac; '
@@ -1409,8 +1440,11 @@ Item {
       // at 4000K in the day) takes that tint over where it is, and the
       // warm-up joins it once it gets that warm: clearing it to warm up again
       // from neutral left the screen cooler than chosen for half an hour.
+      // Only when the night itself is at least that warm: one cooler than
+      // the tint never reaches it, and the tint stayed all night as Locus's.
       var join = externalHold && planOn && want && !previewing && actualTemp !== null
         && actualTemp < Model.FRESH_TEMP && Model.hyprsunsetKelvin(level) > actualTemp
+        && Model.hyprsunsetKelvin(Model.targetKelvin(settings, location, Date.now())) <= actualTemp
       lastPlanOn = planOn
       lastWant = want
       externalHold = false
@@ -1897,7 +1931,50 @@ Item {
       problemNotice.stop()
     } else {
       problemNotice.restart()
+      if (!settingsLoaded) takeOffLeftover()
     }
+  }
+
+  // At start-up with no good settings read (a typo in a hand edit), Locus
+  // does nothing until the file is fixed; but a reload or restart leaves the
+  // night the instance before had on screen, so Locus's own tint, dimming
+  // and deep red come off, as with Locus off. Looking first: only while the
+  // screen still shows what the note says Locus put there.
+  property bool leftoverChecked: false
+  function takeOffLeftover() {
+    var record = bootRecord
+    if (leftoverChecked || settingsLoaded || !record || !record.mine) return
+    var tinted = record.shown > 0 && record.shown !== Model.OFF_TEMP
+    if (!tinted && !record.dim) return
+    leftoverChecked = true
+    sunsetRequest(["temperature"], function(reply) {
+      var text = String(reply).trim()
+      if (root.settingsLoaded || !/^[0-9]+$/.test(text)) return
+      var reading = Number(text)
+      var was = record.was > 0 ? Model.hyprsunsetKelvin(record.was) : 0
+      if (!Model.nearKelvin(reading, Model.hyprsunsetKelvin(record.shown > 0 ? record.shown : Model.OFF_TEMP), 8)
+          && !(was > 0 && Model.nearKelvin(reading, was, 8))) return
+      if (record.dim) root.sunsetRequest(["gamma", String(Model.FULL_GAMMA)], function() {})
+      if (tinted) root.sunsetRequest(["temperature", String(Model.OFF_TEMP)], function(sent) {
+        if (sent === "ok") root.sunsetRequest(["identity"], function() {})
+      })
+      if (record.shown > 0 && record.shown < 1000 && !shaderProcess.running) {
+        root.shaderRunStep = 0
+        shaderProcess.command = ["bash", root.shaderScript, "0"]
+        shaderProcess.running = true
+      }
+      // What's on screen now is Locus's neutral: so the first look, once the
+      // file is fixed, puts the night back rather than holding it as off.
+      root.bootRecord = { shown: Model.OFF_TEMP, mine: true, dim: false, preview: false, outside: 0, was: 0 }
+      root.screenShown = Model.OFF_TEMP
+      root.screenConfirmed = Model.OFF_TEMP
+      var neutralNote = Model.noteText(root.bootRecord)
+      Registry.note = neutralNote
+      if (root.notePath !== "") {
+        root.noteWritten = neutralNote
+        noteFile.setText(neutralNote)
+      }
+    })
   }
 
   Timer {
