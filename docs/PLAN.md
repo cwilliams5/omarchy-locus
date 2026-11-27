@@ -21,11 +21,18 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-11-26: Cody's decision after round 11:** everything goes into
+  2.0.1, one release and one marketplace verification ("why release twice
+  and await validation twice?"): the cancellable-teardown redesign (round
+  11's last paragraphs; show him the design in a few lines first, then fresh
+  review rounds on it, per the strict-review skill), R10-FF5 (the native
+  text field replaced with Omarchy's non-native input), the finding IDs taken
+  out of code comments, and the smaller open items he agrees to (R8-FF4,
+  R8-FF5, R9-FF6, a version in `status`, the timing-sensitive warm-up check:
+  confirm which). Then the live test, release notes, release, verification.
 - **2026-11-26: round 11 done:** no critical, high or medium in either
-  review; its lows fixed on `r11-fixes` (round 11, below). The stopping
-  point for the review rounds (Claude's call under Cody's rule): see round
-  11's last paragraph. Next with Cody: the live test of the final code,
-  R10-FF5, release notes, the release.
+  review; its lows fixed (round 11, below). The stopping point for the
+  patch-and-review rounds: see round 11's last paragraphs.
 - **2026-11-26: round 10 done** (no critical or high; one fit medium, and
   round 9's own down-state machinery behind four safety lows, so not the
   stopping point); fixed on `r10-fixes` (round 10, below). Next: round 11.
@@ -1675,6 +1682,13 @@ says belong in the plan and commit messages only: a cleanup before the
 release, since the marketplace reviewer reads every file.
 
 ## Log
+- 2026-11-25/26: round 7's fit lows and R5-FF3, then strict review rounds 8
+  to 11 (8, 10, 11 no critical or high; 9 one medium; 10 one fit medium),
+  each fixed with tests; final mutation batch closed. Stopped patching the
+  reload/restart knot after three rounds in it; Cody chose to do its
+  redesign (and the other open items) before releasing 2.0.1. At the
+  handoff (`f517a69`): 374 service checks, 161 node tests, 352 mutants;
+  nothing pushed; installed copy on `c65e522`.
 - 2026-11-25 evening: round 7's fit lows and the open R5-FF3 built with tests
   (above), then round 8.
 - 2026-11-24/25: overnight, strict review rounds 3 to 6; then round 7 on
