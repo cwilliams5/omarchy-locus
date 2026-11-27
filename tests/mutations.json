@@ -2927,14 +2927,6 @@
     "from": "round12"
   },
   {
-    "name": "r12-f3-no-repair-after-press",
-    "file": "Panel.qml",
-    "find": "      if (button && button.visible && button.enabled) button.clicked()\n      repairCursor()\n",
-    "replace": "      if (button && button.visible && button.enabled) button.clicked()\n",
-    "why": "Back to schedule pressed with the cursor: the highlight gone, Enter does nothing (R12 fit F3)",
-    "from": "round12"
-  },
-  {
     "name": "r12-buttons-no-clamp",
     "file": "Panel.qml",
     "find": "      cursorCol = Math.max(0, Math.min(row.items.length - 1, at + dx))\n",

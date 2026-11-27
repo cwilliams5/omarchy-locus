@@ -1944,6 +1944,9 @@ while the safety fixes landed):
       with another write: equivalent).
 - [x] Eleven mutants re-aimed after round 12's own edits made them stale
       (the claim's commands, the note's in-flight value, the preview rule).
+- [x] Round 12's own service batch (25, at `e76f843`): 24 killed; the one
+      survivor, `r12-f3-no-repair-after-press`, equivalent (the hold ending
+      repairs the cursor through the holding change anyway), dropped.
 
 - [x] The redesign's own mutation batch (35 service mutants, `--jobs 2`, at
       `4097a56`): 33 killed, each by a check that reads it; two survivors,
