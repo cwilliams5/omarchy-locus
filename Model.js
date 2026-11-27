@@ -881,8 +881,8 @@ function desiredState(settings, location, nowMs) {
 }
 
 // Whether two temperatures are within `mireds` of each other (the eye's
-// scale), and whether one lies between two others: how the first look after a
-// start tells Locus's own tint, mid-fade or a step behind, from another's.
+// scale): how the first look after a start tells the screen the note
+// describes, or Locus's own level, from a tint set elsewhere.
 function nearKelvin(a, b, mireds) {
   return Math.abs(1000000 / a - 1000000 / b) <= mireds
 }

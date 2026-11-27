@@ -3069,5 +3069,21 @@
     "replace": "    if (leftoverChecked || settingsLoaded || !record) return\n",
     "why": "the leftover take-off clears under a note saying someone else's (the reviewer's survivor)",
     "from": "round13"
+  },
+  {
+    "name": "r13-held-enter-repeats",
+    "file": "Panel.qml",
+    "find": "        if (now - root.lastActivate < 400) return\n",
+    "replace": "",
+    "why": "a held Enter flips Locus on and off with every repeat (R13 fit L3)",
+    "from": "round13"
+  },
+  {
+    "name": "r13-repair-while-editing",
+    "file": "Panel.qml",
+    "find": "    if (!cursorActive || editingLocation || shownControl(",
+    "replace": "    if (!cursorActive || shownControl(",
+    "why": "opening the place field with the cursor moves it to the slider (its row hides while editing)",
+    "from": "round13"
   }
 ]

@@ -57,6 +57,8 @@ Panel {
   property string cursorRow: "temperatureSlider"
   property int cursorCol: 0
   property string cursorTarget: "temperatureSlider"
+  // When Enter or Space last acted (see onActivateRequested).
+  property real lastActivate: 0
 
   function cursorAt(name) { return cursorActive && cursorTarget === name }
 
@@ -135,7 +137,8 @@ Panel {
   // pressed; Locus switched off elsewhere hides Off 1 h): the cursor moves to
   // its row's first control shown, or to the slider if the row has gone too.
   function repairCursor() {
-    if (!cursorActive || shownControl(cursorTarget === "header" ? "hero" : cursorTarget)) return
+    // (Not while the place field is open: its row hides until it closes.)
+    if (!cursorActive || editingLocation || shownControl(cursorTarget === "header" ? "hero" : cursorTarget)) return
     var rows = cursorRows()
     placeCursor(rows, cursorRowIndex(rows, cursorRow) >= 0 ? cursorRow : "temperatureSlider")
   }
@@ -472,6 +475,12 @@ Panel {
         else if (dx !== 0) root.cursorSideways(dx)
       }
       onActivateRequested: {
+        // Held down, Enter and Space repeat (Omarchy's 250 ms, then 40 a
+        // second): one press, one action, or Locus flipped on and off,
+        // saving each time.
+        var now = Date.now()
+        if (now - root.lastActivate < 400) return
+        root.lastActivate = now
         if (root.cursorActive) root.cursorPress()
         else root.flipSwitch()
       }

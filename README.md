@@ -140,7 +140,9 @@ Quickshell shell, `jq` and `curl`, which Omarchy ships. Only for development:
 `~/.local/state/omarchy/settings/locus.json` and `locus-state.json` (readable
 only by you), a one-line note of what's on screen and whether it's Locus's in
 `$XDG_RUNTIME_DIR/locus-note-<session>` (so after a shell restart it takes
-over its own tint and leaves another's; gone at logout), and, once the
+over its own tint and leaves another's) and the id of the Locus running last
+in `locus-claim-<session>` (so one being turned off doesn't clear the screen
+under one just turned on; both gone at logout), and, once the
 deep-red shader has been used, its
 shader files in `$XDG_RUNTIME_DIR/locus`, which Hyprland's `screen_shader`
 setting points to until Locus takes it off. It starts `hyprsunset` when the

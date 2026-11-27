@@ -1935,8 +1935,9 @@ while the safety fixes landed):
 - [x] Eleven mutants re-aimed after round 12's own edits made them stale
       (the claim's commands, the note's in-flight value, the preview rule).
 
-- [x] The redesign's own mutation batch (35 service mutants, `--jobs 2`):
-      one survivor, `redesign-removal-foreign-note` (the removal's look
+- [x] The redesign's own mutation batch (35 service mutants, `--jobs 2`, at
+      `4097a56`): 33 killed, each by a check that reads it; two survivors,
+      both equivalent. The first, `redesign-removal-foreign-note` (the removal's look
       finding someone else's tint stops noting it as theirs), dropped as
       equivalent in practice: a tint close enough to the note to be taken
       for Locus's is also within 8 mireds of Locus's level, which the first
@@ -2008,6 +2009,31 @@ graceful-quit lifecycle re-checked with a probe after 0 to 10 reloads; a
       awaits the hold instead of sleeping (it failed under load).
 - [x] Mutants: eleven for the fixes and the reviewer's survivors (`r13-*`),
       eleven re-aimed after the teardown's restructuring.
+
+Fit (no critical, high or medium; "the reload/restart knot is settled";
+node 164, service 428, `omarchy plugin validate .` and the marketplace's own
+security baseline run offline: all pass; the documented look counts
+reproduce):
+- [x] R13-FL1 = R13-L3 and R13-FL2 = R13-L5 (fixed above).
+- [x] R13-FL3: with the cursor hidden, a held Enter or Space toggled Locus
+      at every key repeat, saving each time. One action per press (400 ms).
+      Tested (two Enters at once: one toggle).
+- [x] R13-FL4 = R13-L7 (noted, not changed).
+- [x] R13-FL5 (not changed, predates the redesign): every save writes all
+      the settings, so a later change of a default never reaches existing
+      users. A design choice; a release that changes a default must say so.
+- [x] R13-FL6: the README's "What it changes" now names the claim file.
+- [x] Claims: the claim's three checks are now all tested (the flap dimmed
+      and in deep red); R12-M2's look first is tested (a tint set elsewhere
+      since the note); "the note names the send in flight" reworded (the
+      send requested, on its way or waiting behind a look); the stale
+      `nearKelvin` comment.
+- [x] Tests: the flap check counted only the fake's socket log, which a
+      teardown's clear (through the stand-in `hyprctl`) never reaches; it
+      counts the `hyprctl` clears too. The cursor on a time row (Right steps
+      it) and on the location row (Right, Enter opens the field), the
+      reviewer's two UI survivors. The tolerance survivor is killed by
+      R13-L6's cases.
 
 ## Log
 - 2026-11-25/26: round 7's fit lows and R5-FF3, then strict review rounds 8

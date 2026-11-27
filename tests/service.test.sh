@@ -1530,7 +1530,7 @@ t front gimp; sleep 0.3
 check "the pause button for the app in front: listed, and paused" "$(clk pause.front),$(ctl status | jq -c .pauseApps),$(await sun 6500 5)" 'ok,["gimp"],6500'
 check "...its remove button: unlisted, warm again" "$(clk pause.remove),$(ctl status | jq -c .pauseApps),$(await sun 2700 5)" "ok,[],2700"
 t front -; sleep 2.5
-check "Enter in the panel turns Locus off, and on" "$(tq keyEnter),$(await 'st .locusOn' false 3),$(tq keyEnter),$(await 'st .locusOn' true 3)" "ok,false,ok,true"
+check "Enter in the panel turns Locus off, and on" "$(tq keyEnter),$(await 'st .locusOn' false 3),$(sleep 0.5; tq keyEnter),$(await 'st .locusOn' true 3)" "ok,false,ok,true"
 await sun 2700 5 >/dev/null; sleep 2.5
 check "m in the panel steps through the modes" "$(tq keyText m),$(ctl status | jq -r .mode),$(tq keyText m),$(ctl status | jq -r .mode),$(tq keyText m),$(ctl status | jq -r .mode)" "ok,always,ok,sun,ok,custom"
 await sun 2700 5 >/dev/null; sleep 2.5
@@ -1616,12 +1616,20 @@ check "...up to Start: Right steps it; the row painted" "$(st .cursorTarget),$(a
 t key -1 0; sleep 0.6
 ctl schedule custom >/dev/null; sleep 0.3
 check "...its row gone with a mode change: back on the slider at once, painted there" "$(st .cursorTarget),$(tq highlights)" "temperatureSlider,temperatureSlider.cursor"
+for _ in $(seq 1 12); do [ "$(st .cursorTarget)" = row.onTime ] && break; t key 0 1; sleep 0.1; done
+on=$(sfile .onTime); t key 1 0; sleep 0.8
+check "...in Custom mode, down to its On row: Right steps the time" "$(st .cursorTarget),$([ "$(sfile .onTime)" != "$on" ] && echo stepped)" "row.onTime,stepped"
+t key -1 0; sleep 0.8
 ctl schedule sun >/dev/null; sleep 0.3
+for _ in $(seq 1 16); do [ "$(st .cursorTarget)" = location.detect ] && break; t key 0 1; sleep 0.1; done
+t key 1 0; sleep 0.1; t keyEnter; sleep 0.4
+check "...down to the location row, Right, Enter: the place field opens" "$(st .cursorTarget),$(st .editingLocation)" "location.edit,true"
+tq fieldKey escape >/dev/null; sleep 0.3
 for _ in $(seq 1 12); do [ "$(st .cursorTarget)" = header ] && break; t key 0 -1; sleep 0.1; done
 t key 0 -1; sleep 0.2
 check "...at the top, the header's switch, and it stays there" "$(st .cursorTarget),$(tq highlights)" "header,header.switch"
-t keyEnter; sleep 0.5
-check "...Enter there turns Locus on" "$(ctl status | jq -r .enabled)" "true"
+t keyEnter; t keyEnter; sleep 0.5
+check "...Enter there turns Locus on, once for a held key's repeats (R13 fit L3)" "$(ctl status | jq -r .enabled)" "true"
 # A button the press hides (Back to schedule): the cursor moves to its row's
 # first button shown, not left on nothing (R12 fit F3).
 ctl hold on 60 >/dev/null; sleep 0.5
@@ -1936,8 +1944,8 @@ check "...once the sends have settled: the note no longer has a value before" "$
 # Disabled and enabled again at once (Omarchy reading shell.json empty while
 # an editor saves it in place): the old instance's cleanup waits, sees the
 # new one has claimed the screen, and leaves it; the night goes on (R12-M3).
-before=$(requests); t flap; sleep 2.5; qs_look; sleep 1
-check "disabled and enabled again at once at night: the night goes on, nothing cleared (R12-M3)" "$(sun),$(st .externalHold),$(since "$before" | grep -c -E '^temperature 6500|^identity')" "2700,false,0"
+before=$(requests); reset_calls; t flap; sleep 2.5; qs_look; sleep 1
+check "disabled and enabled again at once at night: the night goes on, nothing cleared (R12-M3)" "$(sun),$(st .externalHold),$(since "$before" | grep -c -E '^temperature 6500|^identity'),$(grep -c -E '^hyprctl hyprsunset (temperature 6500|identity|gamma 100)' "$dir/calls.txt")" "2700,false,0,0"
 sleep 2.5
 # A typo in locus.json at night, then a reload: with nothing good read the
 # new instance waits until it's fixed, but the night the one before left on

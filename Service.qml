@@ -197,8 +197,9 @@ Item {
   function writeNote() {
     if (lastPlanOn === null) return
     // While a send is out, the screen shows it or what was there before
-    // (hyprsunset applies a change as it gets it): the send in flight, not
-    // one queued behind it, which isn't on screen yet.
+    // (hyprsunset applies a change as it gets it): the send requested (on its
+    // way, or waiting behind a look), not one queued behind it; the value
+    // before it goes in `was`.
     var shown = applyBusy && sendingTarget > 0 ? sendingTarget : screenShown
     var text = Model.noteText({ shown: shown, mine: !externalHold, dim: dimmedByUs,
       preview: previewing && !externalHold, outside: previewOutside || 0, was: applySettled ? 0 : screenConfirmed })
