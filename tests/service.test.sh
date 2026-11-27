@@ -927,10 +927,13 @@ ctl resume >/dev/null; await sun 2700 5 >/dev/null
 # Mid-fade, something else sets the temperature: the next fade step doesn't
 # overwrite it (rule 1, and the README's promise about Omarchy's toggle).
 # Fade steps come at most every 5 s (Model.MIN_STEP_MS), so each window is 6 s.
-ctl fade 5 30 >/dev/null; ctl hours "$(hm now)" "$(hm '+3 hours')" >/dev/null; sleep 3
+ctl fade 5 30 >/dev/null; ctl hours "$(hm now)" "$(hm '+3 hours')" >/dev/null
+# From the night's 2700K up to the warm-up's start takes the two-second switch
+# fade: read the start once that's over (read during it, the warm-up needed
+# far longer than the window to step below it), and await the next step
+# rather than reading once (both failed under load).
+await "[ \$(sun) -ge 4500 ] && echo up" up 6 >/dev/null; sleep 2.5
 first=$(sun)
-# Awaited, not read once after 6 s: under load the next step came late (it
-# failed once beside four other runs).
 check "a five-minute warm-up is under way" "$(await "[ \$(sun) -lt $first ] && [ \$(sun) -gt 2700 ] && echo fading" fading 15)" "fading"
 echo 4000 > "$state/sunset"; qs_look; sleep 6
 check "...an outside change during it is left alone by the next steps (rule 1)" "$(sun),$(st .externalHold)" "4000,true"

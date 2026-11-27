@@ -541,7 +541,7 @@ Item {
   readonly property bool canHoldUntilMorning: scheduled
 
   // (A moment later, for the reason onLocationChanged gives.)
-  onPausedNowChanged: Qt.callLater(root.tick)
+  onPausedNowChanged: tickSoon.restart()
 
   // Omarchy's own Night Light indicator reads hyprsunset only at start and
   // after its own toggle, so while Locus drives the screen it showed the
@@ -1217,8 +1217,15 @@ Item {
   function sunsetRequest(args, done) {
     sunsetRequests++
     sunsetQueue.push({ args: args, done: done, viaHyprctl: false })
-    // Later, so a request made from a reply's callback starts on a fresh connection.
-    if (!sunsetCurrent) Qt.callLater(sunsetNext)
+    // Later, so a request made from a reply's callback starts on a fresh
+    // connection (on a timer of this instance's own: a call left pending at
+    // a reload would run on the destroyed instance).
+    if (!sunsetCurrent) sunsetSoon.restart()
+  }
+  Timer {
+    id: sunsetSoon
+    interval: 0
+    onTriggered: root.sunsetNext()
   }
 
   function sunsetNext() {
@@ -1253,7 +1260,7 @@ Item {
     sunsetCurrent = null
     if (sunsetSocket.connected) sunsetSocket.connected = false
     if (current) current.done(String(reply).trim())
-    if (!sunsetCurrent) Qt.callLater(sunsetNext)
+    if (!sunsetCurrent) sunsetSoon.restart()
   }
 
   // No socket, an error, or no answer in time: the same request through hyprctl.
@@ -1956,9 +1963,16 @@ Item {
 
   // A moment later, not inside the change: a settings change makes a new
   // location, and a check run right there could change the settings again
-  // (a hold ending), re-entering this binding (Qt's "binding loop").
-  onLocationChanged: Qt.callLater(root.tick)
-  onLocationCheckedChanged: Qt.callLater(root.tick)
+  // (a hold ending), re-entering this binding (Qt's "binding loop"). A timer
+  // of this instance's own, not Qt.callLater: a call left pending at a
+  // reload ran on the destroyed instance.
+  onLocationChanged: tickSoon.restart()
+  onLocationCheckedChanged: tickSoon.restart()
+  Timer {
+    id: tickSoon
+    interval: 0
+    onTriggered: root.tick()
+  }
 
   // Both files are owner-only before anything is saved to them (the state file
   // holds coordinates). Saves replace a file but keep its permissions, and this
@@ -2099,7 +2113,19 @@ Item {
     onError: function(error) {
       var failed = root.sunsetCurrent
       if (!failed || failed.viaHyprctl) return
-      Qt.callLater(function() { root.sunsetSocketFailed(failed, error) })
+      root.socketFailure = { request: failed, error: error }
+      socketFailedSoon.restart()
+    }
+  }
+  // The failed request and its error, for the reaction just after.
+  property var socketFailure: null
+  Timer {
+    id: socketFailedSoon
+    interval: 0
+    onTriggered: {
+      var failure = root.socketFailure
+      root.socketFailure = null
+      if (failure) root.sunsetSocketFailed(failure.request, failure.error)
     }
   }
 

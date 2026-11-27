@@ -1153,8 +1153,8 @@
   {
     "name": "crash-on-peer-close",
     "file": "Service.qml",
-    "find": "      Qt.callLater(function() { root.sunsetSocketFailed(failed, error) })",
-    "replace": "      root.sunsetSocketFailed(failed, error)",
+    "find": "      root.socketFailure = { request: failed, error: error }\n      socketFailedSoon.restart()\n",
+    "replace": "      root.sunsetSocketFailed(failed, error)\n",
     "why": "the socket closed inside its own error signal: the shell segfaults (R2-H1)",
     "from": "round2"
   },
