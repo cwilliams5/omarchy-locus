@@ -78,10 +78,7 @@ Item {
     // at every reload made each new instance tell that cleanup from a hand
     // turning the tint off, which kept breaking.
     var leaving = registryGiven && (!pluginRegistry || !pluginRegistry.enabled)
-    if (!leaving) {
-      writeNote()
-      return
-    }
+    if (!leaving) return
     // Dimming lives in hyprsunset's gamma, which nothing else resets: removing
     // or disabling Locus at night mustn't leave the screen dim. Keyed off what
     // Locus did (dimmedByUs), not the last known value, which a failed change
@@ -124,7 +121,9 @@ Item {
       + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$3" ] || printf "%s t 0\\n" "$t" > "$3" ;; esac; exit 0; fi; '
     if (previewing && previewOutside !== null && !externalHold) {
       Registry.note = null
-      Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" && { [ -z "$3" ] || printf "%s t 0\\n" "$2" > "$3"; }',
+      // A neutral tint given back is identity too, not 6500K's faint tint.
+      Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" '
+        + '&& { [ "$2" -lt 6000 ] || timeout 3 hyprctl hyprsunset identity; } && { [ -z "$3" ] || printf "%s t 0\\n" "$2" > "$3"; }',
         "sh", shown, String(previewOutside), notePath, sending, claimPath, instanceId])
     } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)
                || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))) {
@@ -148,7 +147,7 @@ Item {
   readonly property string notePath: {
     var runtime = Quickshell.env("XDG_RUNTIME_DIR") || ""
     var instance = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || ""
-    return runtime === "" ? "" : runtime + "/locus-note" + (instance !== "" ? "-" + instance : "")
+    return runtime === "" ? "" : runtime + "/locus-note" + (/^[A-Za-z0-9_]+$/.test(instance) ? "-" + instance : "")
   }
   // Which instance started last: each writes its id here as it starts (see
   // Component.onDestruction).
@@ -188,6 +187,8 @@ Item {
     var shown = applyBusy && sendingTarget > 0 ? sendingTarget : screenShown
     var text = Model.noteText({ shown: shown, mine: !externalHold, dim: dimmedByUs,
       preview: previewing && !externalHold, outside: previewOutside || 0, was: applySettled ? 0 : screenConfirmed })
+    // (Registry too: a reload reads the file as well, written at once, but
+    // without a runtime folder Registry is all there is.)
     Registry.note = text
     if (notePath === "" || text === noteWritten) return
     noteWritten = text

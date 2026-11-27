@@ -126,6 +126,8 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      `Model.firstLook`, node tested rule by rule: the screen as the note says,
      a fade between that and Locus's level, Locus's level itself, or neutral
      while Locus wants neutral is taken over; anything else was set elsewhere.
+     (One door is left: Locus enabled again in the half second while a
+     clearing teardown runs, after its check, finds that cleanup.)
      No note at all (a fresh login, the update from 2.0.0, whose teardown
      cleared the screen) makes a neutral screen blank. 2.0.1's development
      had each reload clear the screen and the next instance tell that
@@ -527,7 +529,12 @@ Quickshell 0.3.2.
   middle-click, through `wl-paste` under `timeout` (2 s, at most 256 bytes,
   timeout's process group killed at the end), the pattern the reviewer
   accepted for Legato. A node test fails on any native text input in the
-  plugin.
+  plugin. What it gives up against a native field, fine for a city or a pair
+  of coordinates: it edits only at the end (typing, Backspace, Ctrl+Backspace
+  for a word, select-all to type over), with no caret to move, no copy, cut
+  or undo, and no dead keys, compose or input method (a `FocusScope` gets no
+  composed text: an accented name typed with a dead key loses its accent;
+  pasting it works).
 - **Never declare a QML property named `enabled`** (or another `Item`
   property) on a component: it hides the built-in one, and Omarchy's bar
   (`Util.itemContainsPoint`) reads `item.enabled` up the parent chain to
@@ -535,8 +542,8 @@ Quickshell 0.3.2.
 - Touching a plugin file in the installed copy makes the shell reload its
   plugins in place ("Local plugin changed, reloading"): `reloadPlugins`
   unloads every plugin's service, so any plugin's file changing (Locus's or
-  another's, or an install) runs Locus's `Component.onDestruction` (gamma
-  back to 100%), then a new one starts.
+  another's, or an install) runs Locus's `Component.onDestruction` (which,
+  at a reload, leaves the screen as it is), then a new one starts.
 - **`omarchy plugin remove` deletes the plugin's folder right after
   disabling it** (`omarchy-plugin-remove`: `setPluginEnabled false`, then
   `rm -rf`), while the teardown's detached commands may still be starting:
@@ -573,13 +580,13 @@ Quickshell 0.3.2.
 
 ## Working on it
 
-- Tests: `tests/run` before every commit (about 13 minutes, nothing on
+- Tests: `tests/run` before every commit (about 25 minutes, nothing on
   screen, nothing written outside temp folders):
   - `node tests/model.test.js`, in New York, Los Angeles and UTC (the
     fixtures are New York's clock; the sun test runs other zones itself, in
     child processes, through `tests/zones-check.js`). A failing test doesn't
     stop the rest.
-  - `tests/service.test.sh` (about 370 checks, 13 minutes): the real `Service.qml` and
+  - `tests/service.test.sh` (about 430 checks, 25 minutes): the real `Service.qml` and
     `Panel.qml` in a throwaway Quickshell on Qt's offscreen platform, HOME,
     XDG folders and `XDG_RUNTIME_DIR` in a temp folder, a made-up
     `HYPRLAND_INSTANCE_SIGNATURE` (so no Hyprland socket exists to reach),
@@ -612,12 +619,14 @@ Quickshell 0.3.2.
     shell by display). It runs on New York's clock (`TZ`), and checks both
     daylight-saving changes inside the shell's own engine (QV4 builds local
     times differently from node).
-  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (about 15 to
-    19 hours for all 350-odd
-    for all of them; a run that hits the 25-minute limit is TIMEOUT,
-    undecided; `--confirm` runs the service test again for each mutant it
-    killed and calls a kill that doesn't repeat FLAKY: a racy check once
-    "killed" two mutants it never read)
+  - **Mutation check:** `node tests/mutate.js --all --jobs 4` (each mutant
+    a full service run, about 25 minutes, so about 40 hours for all 370-odd:
+    run batches, as each round's own; a run that hits the 45-minute limit is
+    TIMEOUT, undecided; `--confirm` runs the service test again for each
+    mutant it killed and confirms the kill only when one of the same checks
+    fails again, else FLAKY: timing checks failing under load once
+    "confirmed" kills of mutants no test reached; every failing check is
+    named)
     plants each entry of `tests/mutations.json` (the fixes, and the reviews'
     own one-line breaks to the core: `from` says which) on a scratch copy and
     expects a test to fail; plain `node tests/mutate.js` runs only the node
@@ -627,8 +636,9 @@ Quickshell 0.3.2.
     after the `hyprctl` watchdog gives up (the `timeout` normally ends it
     first), an empty-file recheck cancelled by a broken read, Qt's own
     `WheelHandler`/`MouseArea` delivering wheel events (the rows' `wheel()`
-    and the slider's `sliderWheel()` are tested), Up/Down scrolling (the
-    stub panel never needs to scroll), the panel and indicator's service
+    and the slider's `sliderWheel()` are tested), the keyboard cursor
+    scrolling a control into view (`revealCursor`; the stub panel never needs
+    to scroll), the panel and indicator's service
     lookup backing off, a backward clock jump ending a switch fade, and
     Locus's own two-second switch fade overwriting a change made during it
     (by design), the socket watch's fallback `reload()` while hyprsunset

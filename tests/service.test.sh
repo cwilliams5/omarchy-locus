@@ -353,7 +353,25 @@ ShellRoot {
       if (which === "enter") f.accepted()
       else if (which === "escape") f.escaped()
       else if (which === "backspace") f.erase(false)
+      else if (which === "wordback") f.erase(true)
       return "ok"
+    }
+    // What paints the keyboard cursor's highlight: each control whose
+    // hasCursor is set (a row's highlight by its row's name), and each group
+    // with a cursorIndex, as name:index.
+    function highlights(): string {
+      var found = []
+      function walk(item) {
+        if (!item) return
+        if (item.visible !== false) {
+          if (item.hasCursor === true) found.push(item.objectName || (item.parent ? item.parent.objectName : "?"))
+          if (item.cursorIndex !== undefined && item.cursorIndex >= 0) found.push(item.objectName + ":" + item.cursorIndex)
+        }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(panelLoader.item)
+      return found.sort().join(" ")
     }
     // A text in the panel as shown ("hidden" when it isn't).
     function shownText(name: string): string { var t = find(panelLoader.item, name); return t && t.visible ? t.text : "hidden" }
@@ -1560,6 +1578,11 @@ check "...a paste over 256 bytes (258 of Japanese): refused, nothing added (R12 
 tq fieldPasted "x" >/dev/null
 check "...a short one: added" "$(tq fieldState)" "LocationField|52.52, 13.40x|false"
 tq fieldKey backspace >/dev/null
+tq fieldPasted "$(printf 'a%.0s' $(seq 1 110))" >/dev/null
+check "...one longer than the field holds (120): refused whole, not cut (R12 fit F4)" "$(tq fieldState)" "LocationField|52.52, 13.40|false"
+tq fieldKey wordback >/dev/null
+check "...Ctrl+Backspace takes the last word, as a native field does (R12 fit F5)" "$(tq fieldState)" "LocationField|52.52, |false"
+tq fieldType "13.40" >/dev/null
 tq fieldKey enter >/dev/null; sleep 0.5
 check "...Enter saves the coordinates and closes it" "$(st .editingLocation),$(statefile .latitude),$(tq fieldState)" "false,52.52,none"
 clk location.edit >/dev/null; sleep 0.3
@@ -1572,30 +1595,47 @@ ctl location "" >/dev/null; sleep 0.5
 t realpanel 1 false; sleep 0.2; t realpanel 1 true; sleep 0.3
 check "the panel opens with the keyboard cursor hidden" "$(st .cursorActive)" "false"
 t key 0 1; sleep 0.2
-check "...Down shows it on the temperature slider" "$(st .cursorActive),$(st .cursorTarget)" "true,temperatureSlider"
+check "...Down shows it on the temperature slider, painted there alone" "$(st .cursorActive),$(st .cursorTarget),$(tq highlights)" "true,temperatureSlider,temperatureSlider.cursor"
 t key 0 1; sleep 0.2
-check "...Down again: the presets, at the one in use" "$(st .cursorTarget),$(st .presetsCursor)" "presets,$(st .cursorCol)"
+check "...Down again: the presets, at the one in use" "$(st .cursorTarget),$(st .presetsCursor),$(tq highlights)" "presets,$(st .cursorCol),presets presets:$(st .cursorCol)"
 t key 1 0; sleep 0.2; col=$(st .cursorCol); want=$(ctl status | jq -r '.savedTemperature'); t keyEnter; sleep 0.5
 check "...Right then Enter: the next preset chosen" "$([ "$(ctl status | jq -r .savedTemperature)" != "$want" ] && echo chosen),$(st .presetsCursor)" "chosen,$col"
 ctl set 2700 >/dev/null; sleep 0.5
 t key 0 -1; sleep 0.2; t key 0 -1; sleep 0.2
-check "...Up twice: the holds row, its first button" "$(st .cursorTarget)" "hold.on"
+check "...Up twice: the holds row, its first button, painted" "$(st .cursorTarget),$(tq highlights)" "hold.on,hold.on"
+for _ in 1 2 3 4 5 6; do t key 1 0; sleep 0.1; done
+check "...Right past the row's last button: stays on it" "$(st .cursorTarget)" "hold.movie"
+t key -1 0; t key -1 0; sleep 0.2
 for _ in $(seq 1 12); do [ "$(st .cursorTarget)" = row.ramp ] && break; t key 0 1; sleep 0.1; done
 ramp=$(ctl status | jq -r .ramp); t keyEnter; sleep 0.5
-check "...down to Gradual: Enter flips its switch" "$(st .cursorTarget),$(ctl status | jq -r .ramp)" "row.ramp,$([ "$ramp" = true ] && echo false || echo true)"
+check "...down to Gradual: Enter flips its switch; the row painted" "$(st .cursorTarget),$(ctl status | jq -r .ramp),$(tq highlights)" "row.ramp,$([ "$ramp" = true ] && echo false || echo true),row.ramp"
 t keyEnter; sleep 0.5
 t key 0 -1; sleep 0.2
 o=$(ctl status | jq -r .sunsetOffset); t key 1 0; sleep 0.6
-check "...up to Start: Right steps it" "$(st .cursorTarget),$(await 'ctl status | jq -r .sunsetOffset' $((o + 15)) 3)" "row.offset,$((o + 15))"
+check "...up to Start: Right steps it; the row painted" "$(st .cursorTarget),$(await 'ctl status | jq -r .sunsetOffset' $((o + 15)) 3),$(tq highlights)" "row.offset,$((o + 15)),row.offset"
 t key -1 0; sleep 0.6
-ctl schedule custom >/dev/null; sleep 0.3; t key 0 1; sleep 0.2
-check "...its row gone with a mode change: back on the slider at the next key" "$(st .cursorTarget)" "temperatureSlider"
+ctl schedule custom >/dev/null; sleep 0.3
+check "...its row gone with a mode change: back on the slider at once, painted there" "$(st .cursorTarget),$(tq highlights)" "temperatureSlider,temperatureSlider.cursor"
 ctl schedule sun >/dev/null; sleep 0.3
 for _ in $(seq 1 12); do [ "$(st .cursorTarget)" = header ] && break; t key 0 -1; sleep 0.1; done
 t key 0 -1; sleep 0.2
-check "...at the top, the header's switch, and it stays there" "$(st .cursorTarget)" "header"
+check "...at the top, the header's switch, and it stays there" "$(st .cursorTarget),$(tq highlights)" "header,header.switch"
 t keyEnter; sleep 0.5
 check "...Enter there turns Locus on" "$(ctl status | jq -r .enabled)" "true"
+# A button the press hides (Back to schedule): the cursor moves to its row's
+# first button shown, not left on nothing (R12 fit F3).
+ctl hold on 60 >/dev/null; sleep 0.5
+for _ in $(seq 1 3); do [ "$(st .cursorTarget)" = hold.off ] && break; t key 0 1; sleep 0.1; done
+for _ in $(seq 1 6); do t key 1 0; sleep 0.1; done
+check "a hold on: Back to schedule is the holds row's last button" "$(st .cursorTarget)" "resumeButton"
+t keyEnter; sleep 0.5
+check "...pressed: the hold ends, and the cursor is on the row's first button, painted (R12 fit F3)" "$(ctl status | jq -r .override),$(st .cursorTarget),$(tq highlights)" "null,hold.off,hold.off"
+# A paused app's row: Enter takes it off the list, the cursor back on the
+# app-in-front row.
+ctl pauseapp gimp on >/dev/null; sleep 0.5
+for _ in $(seq 1 30); do [ "$(st .cursorTarget)" = app.0 ] && break; t key 0 1; sleep 0.1; done
+t keyEnter; sleep 0.5
+check "...on a paused app's row: Enter unlists it, the cursor on the app-in-front row" "$(ctl status | jq -c .pauseApps),$(st .cursorTarget)" "[],pause.front"
 ctl off >/dev/null; await sun 6500 5 >/dev/null
 t realpanel 1 false; sleep 0.2; t realpanel 1 true; sleep 0.2
 check "...closing and opening the panel hides it" "$(st .cursorActive)" "false"
@@ -1861,6 +1901,14 @@ t load; t poke previewMilliseconds 3000; sleep 2; ctl on >/dev/null; await sun 2
 touch "$state/slowreply"; ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; sleep 2.7; t remove; rm -f "$state/slowreply"; sleep 3
 check "removed with its first dimming change unanswered: full brightness again (R10-F3)" "$(gam)" "100"
 t load; t poke previewMilliseconds 3000; sleep 2; ctl dim off >/dev/null; await gam 100 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Strict review round 12, fit: removed during a preview over an "off" set
+# elsewhere: that off comes back as identity, not 6500K's faint tint (F2).
+echo 6500 > "$state/sunset"; echo 1 > "$state/identity"; qs_look; sleep 0.6
+t poke previewMilliseconds 10000; ctl preview 2000 >/dev/null; await sun 2000 3 >/dev/null; sleep 0.5
+t remove; sleep 2
+check "removed during a preview over an off set elsewhere: given back as identity (R12 fit F2)" "$(sun),$(cat "$state/identity")" "6500,1"
+t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
+ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Strict review round 12, safety.
 # A reload or a crash during the switch fade with hyprsunset answering more
 # slowly than its steps: sends queue behind the one in flight, which is the
@@ -1883,7 +1931,8 @@ sleep 2.5
 # value before it, in the note, is that change.
 echo 4000 > "$state/sunset"; qs_look; sleep 0.6; touch "$state/slowreply"; ctl resume >/dev/null; sleep 0.5
 check "a send over a change just seen elsewhere: the note's value before it is that change" "$(awk '{ print $NF }' "$note")" "w4000"
-rm -f "$state/slowreply"; await sun 2700 8 >/dev/null; sleep 2.5
+rm -f "$state/slowreply"; await sun 2700 8 >/dev/null; sleep 2.5; qs_look; sleep 0.5
+check "...once the sends have settled: the note no longer has a value before" "$(cat "$note")" "2700 m 0"
 # Disabled and enabled again at once (Omarchy reading shell.json empty while
 # an editor saves it in place): the old instance's cleanup waits, sees the
 # new one has claimed the screen, and leaves it; the night goes on (R12-M3).

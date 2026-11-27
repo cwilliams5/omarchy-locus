@@ -1763,10 +1763,10 @@ reload during a preview over a tint set elsewhere (given back by the new
 instance), and node tests for the note and every first-look rule.
 
 **Mutants:** 42 dropped (their code is gone; the ones whose rules remain are
-re-aimed as `redesign-*`), 45 added.
+re-aimed as `redesign-*`), 48 added.
 
-**Known edges** (each rarer than what it replaced, none touching the
-screen wrongly): the shell quit and never restarted leaves the tint (as a
+**Known edges** (each rarer than what it replaced): the shell quit and
+never restarted leaves the tint (as a
 crash always has); a plugin folder deleted by hand without disabling it
 reloads, so the tint stays until a reset or the next login; disabling Locus
 within ~150 ms of an unrelated plugin reload is taken for the reload; a
@@ -1877,6 +1877,54 @@ the reviewer by running, L2 in node; each re-read in the source here):
       has to recognize another's cleanup" (true again with the claim), rule
       13's "does nothing" (now: except Locus's own leftover), the joining's
       condition.
+Fit (no critical, high or medium; all low; the reviewer worked at 4097a56
+while the safety fixes landed):
+- [x] R12-FF1 = R12-M3 (disabled and enabled close together).
+- [x] R12-FF2: R11-F4's second door: removed during a preview over an "off"
+      set elsewhere, the teardown gave it back as `temperature 6500` without
+      `identity` (6500K's faint tint). It sends identity for a neutral one.
+      Tested.
+- [x] R12-FF3: pressing Back to schedule or End hold with the keyboard
+      cursor left it on a button that had hidden itself: nothing
+      highlighted, a second Enter did nothing. The cursor moves to its row's
+      first control shown (`repairCursor`, also when Locus is switched or a
+      hold ends elsewhere). Tested, the highlight as painted.
+- [x] R12-FF4 = the paste nit; also a paste longer than the field holds
+      (120) is refused whole rather than cut. Tested.
+- [x] R12-FF5 (what the field gives up): Ctrl+Backspace takes a word now,
+      as a native field does; the rest (no caret, copy or undo, no dead keys
+      or input method) is written down in CLAUDE.md and the README's
+      location section says to paste an accented name. Tested.
+- [x] R12-FF6, claims: CLAUDE.md's "a reload sets gamma back to 100%"
+      (no longer), "about 370 checks" (about 430, 25 minutes), the "not
+      covered" list's Up/Down scrolling (now `revealCursor`), the one door
+      left by the claim written down; the README's "the tint stays on
+      through the restart" (from 2.0.1 on; the update from 2.0.0 blinks
+      once) and "Enter turns Locus on or off" (Space too); the plan's "45
+      added" (48) and "none touching the screen wrongly" (dropped).
+- [x] Design notes: the teardown's final note write at a reload was
+      redundant (removed); `Registry.note` stays, commented (the only
+      carrier without a runtime folder); the note's path takes the Hyprland
+      instance only as a plain name, as the shader script does; the
+      indicator's tooltip falls back to the bedtime temperature as the
+      panel's does.
+- [x] Tests (T1): `mutate.js --confirm` confirmed a kill on any failure of
+      the rerun; it now needs one of the same checks to fail again, and
+      every failing check is named (the first alone hid kills credited to a
+      timing check). Its per-run limit is 45 minutes (the suite is about 25
+      now, and a slow survivor showed as TIMEOUT). (T2) The cursor tests
+      read what paints the highlight (`highlights`), Right past a row's last
+      button, a paused app's row pressed. (T3) The native-input ban matches
+      anywhere on a line. (T4, the harness's registry view isn't Omarchy's
+      parentless one: noted; the spike used Omarchy's own.)
+- [x] The reviewer's survivors, each now in the list with a test that kills
+      it (`r12-buttons-no-clamp`, `r12-app-remove-no-replace`,
+      `r12-steprow-no-highlight`, the paste ones); `onApplySettledChanged`'s
+      note write and `Registry.note` left without mutants (each redundant
+      with another write: equivalent).
+- [x] Eleven mutants re-aimed after round 12's own edits made them stale
+      (the claim's commands, the note's in-flight value, the preview rule).
+
 - [x] The redesign's own mutation batch (35 service mutants, `--jobs 2`):
       one survivor, `redesign-removal-foreign-note` (the removal's look
       finding someone else's tint stops noting it as theirs), dropped as

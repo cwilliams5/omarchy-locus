@@ -131,6 +131,31 @@ Panel {
     placeCursor(rows, rows[next].name)
   }
 
+  // A highlighted control that has gone (Back to schedule hides itself once
+  // pressed; Locus switched off elsewhere hides Off 1 h): the cursor moves to
+  // its row's first control shown, or to the slider if the row has gone too.
+  function repairCursor() {
+    if (!cursorActive || shownControl(cursorTarget === "header" ? "hero" : cursorTarget)) return
+    var rows = cursorRows()
+    placeCursor(rows, cursorRowIndex(rows, cursorRow) >= 0 ? cursorRow : "temperatureSlider")
+  }
+  // A moment later, once the controls have shown or hidden (a timer of the
+  // panel's own: one left pending must not outlive it).
+  Timer {
+    id: cursorRepair
+    interval: 0
+    onTriggered: root.repairCursor()
+  }
+  Connections {
+    target: root.serviceReady ? root.service : null
+    ignoreUnknownSignals: true
+    function onLocusOnChanged() { cursorRepair.restart() }
+    function onHoldingChanged() { cursorRepair.restart() }
+    function onElsewhereChanged() { cursorRepair.restart() }
+    function onPauseAppsChanged() { cursorRepair.restart() }
+    function onModeChanged() { cursorRepair.restart() }
+  }
+
   // The row the cursor is on; one that has gone (a mode change, a switch
   // turned off) puts it back on the slider.
   function currentCursorRow() {
@@ -168,6 +193,7 @@ Panel {
     } else if (row.kind === "buttons" || row.kind === "button") {
       var button = findControl(row.kind === "buttons" ? cursorTarget : row.name)
       if (button && button.visible && button.enabled) button.clicked()
+      repairCursor()
     } else if (row.kind === "group") {
       var value = row.values[cursorCol]
       if (!serviceReady || value === undefined) return
@@ -795,6 +821,7 @@ Panel {
             implicitHeight: slider.implicitHeight
 
             CursorSurface {
+              objectName: "temperatureSlider.cursor"
               anchors.fill: parent
               anchors.margins: -Style.space(4)
               hasCursor: root.cursorAt("temperatureSlider")

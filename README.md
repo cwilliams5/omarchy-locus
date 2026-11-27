@@ -160,7 +160,9 @@ omarchy restart shell
 The restart matters: the shell keeps running the code it already loaded
 (Quickshell 0.3.2 caches it), so until then the update hasn't taken effect.
 From 2.0.1 on, Locus's panel (and its `status` command) says when an update
-is installed but not running yet. The tint stays on through the restart.
+is installed but not running yet. From 2.0.1 on, the tint stays on through
+the restart; the update from 2.0.0 blinks it off once (2.0.0's own way of
+stopping) and Locus puts it back.
 
 ## Uninstall
 
@@ -250,8 +252,8 @@ and command, and notes for changing Locus.
 | Right-click the icon | Turn Locus on or off |
 | Scroll on the icon | Change the temperature |
 
-In the panel, Left and Right change the temperature, Enter turns Locus on or
-off, and `m` changes the mode. Up or Down shows a keyboard cursor, as in
+In the panel, Left and Right change the temperature, Enter or Space turns
+Locus on or off, and `m` changes the mode. Up or Down shows a keyboard cursor, as in
 Omarchy's own panels: Up and Down then move it between the controls, Left and
 Right change or choose within the one it's on, and Enter or Space press it
 (moving the mouse hides it again). The mouse wheel over the slider steps 100K
@@ -422,7 +424,9 @@ Restarting the shell doesn't run either. Set one to `""` to stop it.
 
 Sun mode uses the first of these it finds:
 
-1. A city or coordinates you enter with the pencil button in the panel
+1. A city or coordinates you enter with the pencil button in the panel (the
+   field takes typing, Backspace and pasting; a name with accents typed with
+   a dead key loses them, so paste it instead)
 2. Your detected location, if the crosshairs button is on
 3. Omarchy's weather location, if it has coordinates and not only a name
 4. The main city of your system time zone, from `/usr/share/zoneinfo/zone1970.tab`

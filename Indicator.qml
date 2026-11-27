@@ -19,7 +19,7 @@ BarIndicator {
 
   property var service: null
   readonly property bool serviceReady: service !== null && service !== undefined
-  readonly property int shownTemp: serviceReady && service.actualTemp !== null ? service.actualTemp : (serviceReady ? service.temperature : 0)
+  readonly property int shownTemp: serviceReady && service.actualTemp !== null ? service.actualTemp : (serviceReady ? service.activeTemperature : 0)
   property real wheelAccumulator: 0
 
   active: serviceReady && service.nightOn

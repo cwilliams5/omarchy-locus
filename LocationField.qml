@@ -57,9 +57,13 @@ FocusScope {
     edited()
   }
 
-  function erase(all) {
+  // Backspace: the last character, or with Ctrl the last word (and the
+  // spaces or commas before it), as in a native field; all of a selection.
+  function erase(word) {
     cancelPaste()
-    text = all || selected ? "" : text.slice(0, -1)
+    if (selected) text = ""
+    else if (word) text = text.replace(/[^\s,]*[\s,]*$/, "")
+    else text = text.slice(0, -1)
     selected = false
     edited()
   }
@@ -94,9 +98,12 @@ FocusScope {
 
   function pasted(value) {
     var whole = String(value)
-    // Too long for a place (a whole document copied): nothing is pasted.
+    // Too long for a place (a whole document copied), or for what the field
+    // holds: nothing is pasted, rather than a cut-off piece.
     if (whole === "" || byteLength(whole) > pasteMaxBytes) return
-    type(whole.replace(/[\r\n\t]+/g, " ").trim())
+    var line = whole.replace(/[\r\n\t]+/g, " ").trim()
+    if ((selected ? 0 : text.length) + line.length > maxLength) return
+    type(line)
   }
 
   onActiveFocusChanged: if (!activeFocus) cancelPaste()

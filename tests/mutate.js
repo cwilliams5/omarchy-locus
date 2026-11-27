@@ -4,7 +4,7 @@
 // A mutant the suite survives is behaviour no test really covers.
 //
 //   node tests/mutate.js            the node tests (about a second each)
-//   node tests/mutate.js --all      also the service test (tests/service.test.sh, ~9 min each; use --jobs)
+//   node tests/mutate.js --all      also the service test (tests/service.test.sh, ~25 min each; use --jobs)
 //   node tests/mutate.js <name>...  only these mutants
 //   --jobs N                        run N mutants at once (each in its own copy)
 //   --confirm                       run the service test again for each mutant it
@@ -51,8 +51,8 @@ function run(command, commandArgs, dir) {
     let out = ""
     child.stdout.on("data", (data) => { out += data })
     child.stderr.on("data", (data) => { out += data })
-    // The service test runs about 13 minutes alone, longer beside other runs.
-    const timer = setTimeout(() => child.kill("SIGTERM"), 1500000)
+    // The service test runs about 25 minutes alone, longer beside other runs.
+    const timer = setTimeout(() => child.kill("SIGTERM"), 2700000)
     child.on("close", (status) => { clearTimeout(timer); resolve({ status, out }) })
   })
 }
@@ -93,11 +93,19 @@ async function judge(mutant) {
     if (result.passed) return { mutant, line: "SURVIVED " + mutant.name + " (" + mutant.why + ")", survived: true }
     if (result.timedOut) return { mutant, line: "TIMEOUT  " + mutant.name + ": undecided, run it again", survived: true }
     if (confirm && result.stage === "service") {
+      // Confirmed only when one of the same checks fails again: a timing
+      // check failing under load on the rerun "confirmed" kills of mutants
+      // no test could reach.
       const again = await runSuite(dir, true)
-      if (again.passed || again.timedOut)
-        return { mutant, line: "FLAKY    " + mutant.name + ": the service test failed once (" + result.failures[0] + "), then " + (again.passed ? "passed" : "ran out of time"), survived: true }
+      const repeated = result.failures.filter((name) => again.failures.includes(name))
+      if (again.passed || again.timedOut || repeated.length === 0)
+        return { mutant, line: "FLAKY    " + mutant.name + ": failed " + result.failures.join("; ") + ", then "
+          + (again.passed ? "passed" : again.timedOut ? "ran out of time" : "only " + again.failures.join("; ")), survived: true }
+      return { mutant, line: "killed   " + mutant.name + "  <- " + repeated.join("; ") + " (failed twice)", survived: false }
     }
-    return { mutant, line: "killed   " + mutant.name + "  <- " + result.failures[0] + (result.failures.length > 1 ? " (+" + (result.failures.length - 1) + ")" : ""), survived: false }
+    // Every failing check named: the first alone hid kills credited to a
+    // timing check beside the real one.
+    return { mutant, line: "killed   " + mutant.name + "  <- " + result.failures.join("; "), survived: false }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

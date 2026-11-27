@@ -137,7 +137,7 @@
   {
     "name": "S-teardown-gamma-gone",
     "file": "Service.qml",
-    "find": "      Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"hyprsunset\", \"gamma\", String(Model.FULL_GAMMA)])",
+    "find": "      Quickshell.execDetached([\"sh\", \"-c\", claimed + 'timeout 3 hyprctl hyprsunset gamma 100', \"sh\", claimPath, instanceId])",
     "replace": "      Quickshell.execDetached([\"true\"])",
     "why": "removal at night leaves the screen dim",
     "from": "review1-safety"
@@ -545,7 +545,7 @@
   {
     "name": "teardown-leaves-shader",
     "file": "Service.qml",
-    "find": "    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))\n      Quickshell.execDetached([\"bash\", \"-c\", shaderOffScript, \"locus-teardown\", shaderScript])\n",
+    "find": "    if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0))\n      Quickshell.execDetached([\"bash\", \"-c\", shaderOffScript, \"locus-teardown\", shaderScript, claimPath, instanceId])\n",
     "replace": "",
     "why": "removal leaves deep red on screen (rule 6, review1 S-teardown-shader-gone)",
     "from": "round1"
@@ -1249,8 +1249,8 @@
   {
     "name": "teardown-no-timeout",
     "file": "Service.qml",
-    "find": "    var look = 't=$(timeout 1 hyprctl hyprsunset temperature)",
-    "replace": "    var look = 't=$(hyprctl hyprsunset temperature)",
+    "find": "      + 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '",
+    "replace": "      + 't=$(hyprctl hyprsunset temperature) || exit 0; '",
     "why": "a hung hyprsunset leaves the teardown's look waiting forever (R2-L3)",
     "from": "round2"
   },
@@ -1929,7 +1929,7 @@
   {
     "name": "R7-FF2-teardown-uses-script",
     "file": "Service.qml",
-    "find": "Quickshell.execDetached([\"bash\", \"-c\", shaderOffScript, \"locus-teardown\", shaderScript])",
+    "find": "Quickshell.execDetached([\"bash\", \"-c\", shaderOffScript, \"locus-teardown\", shaderScript, claimPath, instanceId])",
     "replace": "Quickshell.execDetached([shaderScript, \"0\"])",
     "why": "removal takes the deep red off with the plugin folder's script, which `omarchy plugin remove` deletes (R7-FF2)",
     "from": "round7"
@@ -2465,8 +2465,8 @@
   {
     "name": "redesign-reload-clears",
     "file": "Service.qml",
-    "find": "    if (!leaving) {\n",
-    "replace": "    if (false) {\n",
+    "find": "    if (!leaving) return\n",
+    "replace": "    if (false) return\n",
     "why": "a reload or graceful restart clears the screen again (the knot the redesign removed)",
     "from": "redesign"
   },
@@ -2529,8 +2529,8 @@
   {
     "name": "redesign-giveback-note-mine",
     "file": "Service.qml",
-    "find": "timeout 3 hyprctl hyprsunset temperature \"$2\" && { [ -z \"$3\" ] || printf \"%s t 0\\\\n\" \"$2\" > \"$3\"; }",
-    "replace": "timeout 3 hyprctl hyprsunset temperature \"$2\" && { [ -z \"$3\" ] || printf \"%s m 0\\\\n\" \"$2\" > \"$3\"; }",
+    "find": "&& { [ \"$2\" -lt 6000 ] || timeout 3 hyprctl hyprsunset identity; } && { [ -z \"$3\" ] || printf \"%s t 0\\\\n\" \"$2\" > \"$3\"; }",
+    "replace": "&& { [ \"$2\" -lt 6000 ] || timeout 3 hyprctl hyprsunset identity; } && { [ -z \"$3\" ] || printf \"%s m 0\\\\n\" \"$2\" > \"$3\"; }",
     "why": "a tint given back at removal is noted as Locus's own (R3-M1, R6-F2)",
     "from": "redesign"
   },
@@ -2545,8 +2545,8 @@
   {
     "name": "redesign-note-always-mine",
     "file": "Service.qml",
-    "find": "    var text = Model.noteText({ shown: screenShown, mine: !externalHold, dim: dimmedByUs,\n",
-    "replace": "    var text = Model.noteText({ shown: screenShown, mine: true, dim: dimmedByUs,\n",
+    "find": "    var text = Model.noteText({ shown: shown, mine: !externalHold, dim: dimmedByUs,\n",
+    "replace": "    var text = Model.noteText({ shown: shown, mine: true, dim: dimmedByUs,\n",
     "why": "the note claims a tint set elsewhere for Locus: a reload or restart takes it over (R1-M2, R3-M1)",
     "from": "redesign"
   },
@@ -2665,7 +2665,7 @@
   {
     "name": "redesign-note-shared-sessions",
     "file": "Service.qml",
-    "find": "    return runtime === \"\" ? \"\" : runtime + \"/locus-note\" + (instance !== \"\" ? \"-\" + instance : \"\")\n",
+    "find": "    return runtime === \"\" ? \"\" : runtime + \"/locus-note\" + (/^[A-Za-z0-9_]+$/.test(instance) ? \"-\" + instance : \"\")\n",
     "replace": "    return runtime === \"\" ? \"\" : runtime + \"/locus-note\"\n",
     "why": "two Hyprland sessions share one note (R9-FF6)",
     "from": "redesign"
@@ -2785,7 +2785,7 @@
   {
     "name": "redesign-fl-preview-not-own",
     "file": "Model.js",
-    "find": "    if (last > 0 && nearKelvin(reading, last, 8)) return { own: true, giveBack: record.outside }\n",
+    "find": "    if ((last > 0 && nearKelvin(reading, last, 8)) || (before > 0 && nearKelvin(reading, before, 8)))\n      return { own: true, giveBack: record.outside }\n",
     "replace": "",
     "why": "a preview a crash stranded is read as set elsewhere (R7-F1)",
     "from": "redesign"
@@ -2793,16 +2793,16 @@
   {
     "name": "redesign-fl-preview-no-giveback",
     "file": "Model.js",
-    "find": "    if (last > 0 && nearKelvin(reading, last, 8)) return { own: true, giveBack: record.outside }\n",
-    "replace": "    if (last > 0 && nearKelvin(reading, last, 8)) return { own: true, giveBack: 0 }\n",
+    "find": "    if ((last > 0 && nearKelvin(reading, last, 8)) || (before > 0 && nearKelvin(reading, before, 8)))\n      return { own: true, giveBack: record.outside }\n",
+    "replace": "    if ((last > 0 && nearKelvin(reading, last, 8)) || (before > 0 && nearKelvin(reading, before, 8)))\n      return { own: true, giveBack: 0 }\n",
     "why": "a reload during a preview over a tint set elsewhere loses that tint",
     "from": "redesign"
   },
   {
     "name": "redesign-fl-preview-reset-giveback",
     "file": "Model.js",
-    "find": "    if (reset) return { own: true, giveBack: 0 }\n    if (last > 0",
-    "replace": "    if (last > 0",
+    "find": "    if (reset) return { own: true, giveBack: 0 }\n    var before",
+    "replace": "    var before",
     "why": "after hyprsunset reset during a preview, a tint it removed is put back",
     "from": "redesign"
   },
@@ -2924,6 +2924,70 @@
     "find": "    actualTemp = reported\n    screenConfirmed = reported\n",
     "replace": "    actualTemp = reported\n",
     "why": "what a look saw is not the note's value before a send (the reviewer's survivor)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-f2-giveback-no-identity",
+    "file": "Service.qml",
+    "find": "        + '&& { [ \"$2\" -lt 6000 ] || timeout 3 hyprctl hyprsunset identity; } && { [ -z \"$3\" ] || printf \"%s t 0\\\\n\" \"$2\" > \"$3\"; }',",
+    "replace": "        + '&& { [ -z \"$3\" ] || printf \"%s t 0\\\\n\" \"$2\" > \"$3\"; }',",
+    "why": "removed during a preview over an off set elsewhere: 6500K's faint tint left (R12 fit F2)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-f3-no-repair-after-press",
+    "file": "Panel.qml",
+    "find": "      if (button && button.visible && button.enabled) button.clicked()\n      repairCursor()\n",
+    "replace": "      if (button && button.visible && button.enabled) button.clicked()\n",
+    "why": "Back to schedule pressed with the cursor: the highlight gone, Enter does nothing (R12 fit F3)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-buttons-no-clamp",
+    "file": "Panel.qml",
+    "find": "      cursorCol = Math.max(0, Math.min(row.items.length - 1, at + dx))\n",
+    "replace": "      cursorCol = at + dx\n",
+    "why": "Right past a row's last button loses the cursor (the reviewer's survivor)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-app-remove-no-replace",
+    "file": "Panel.qml",
+    "find": "      placeCursor(cursorRows(), \"pause.front\")\n",
+    "replace": "",
+    "why": "a paused app's row pressed: the cursor left on a row that has gone (the reviewer's survivor)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-steprow-no-highlight",
+    "file": "Panel.qml",
+    "find": "    RowCursor { hasCursor: root.cursorAt(stepRow.objectName) }\n",
+    "replace": "    RowCursor { hasCursor: false }\n",
+    "why": "a step row under the cursor isn't highlighted (the reviewer's survivor)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-paste-too-long-for-field",
+    "file": "LocationField.qml",
+    "find": "    if ((selected ? 0 : text.length) + line.length > maxLength) return\n",
+    "replace": "",
+    "why": "a paste longer than the field holds is cut, not refused (R12 fit F4)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-word-erase-all",
+    "file": "LocationField.qml",
+    "find": "    else if (word) text = text.replace(/[^\\s,]*[\\s,]*$/, \"\")\n",
+    "replace": "    else if (word) text = \"\"\n",
+    "why": "Ctrl+Backspace clears the field instead of a word (R12 fit F5)",
+    "from": "round12"
+  },
+  {
+    "name": "r12-f3-repair-to-row-start",
+    "file": "Panel.qml",
+    "find": "    placeCursor(rows, cursorRowIndex(rows, cursorRow) >= 0 ? cursorRow : \"temperatureSlider\")\n",
+    "replace": "    placeCursor(rows, cursorRow)\n",
+    "why": "the cursor's row gone with a mode change: it jumps to the header, not the slider",
     "from": "round12"
   }
 ]

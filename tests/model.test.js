@@ -2037,7 +2037,8 @@ test("no native text inputs anywhere (Qt 6.12 reads the clipboard into them by i
   // location field is LocationField.qml, a string drawn as plain Text.
   for (const file of fs.readdirSync(path.join(__dirname, "..")).filter((f) => f.endsWith(".qml"))) {
     const qml = fs.readFileSync(path.join(__dirname, "..", file), "utf8").split("\n")
-    qml.forEach((line, i) => assert.ok(!/^\s*(TextField|TextInput|TextEdit|TextArea)\s*\{/.test(line),
+    // Anywhere on a line, not only at its start (contentItem: TextInput { ...).
+    qml.forEach((line, i) => assert.ok(!/\b(TextField|TextInput|TextEdit|TextArea)\s*\{/.test(line.replace(/\/\/.*$/, "")),
       file + ":" + (i + 1) + ": a native text input"))
   }
   const field = fs.readFileSync(path.join(__dirname, "..", "LocationField.qml"), "utf8")
