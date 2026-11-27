@@ -2591,14 +2591,6 @@
     "from": "redesign"
   },
   {
-    "name": "redesign-preview-flag-late",
-    "file": "Service.qml",
-    "find": "    // The note says a preview is on screen, at once: a crash during one left\n    // its tint, read as set elsewhere.\n    writeNote()\n",
-    "replace": "",
-    "why": "a crash right as a preview starts leaves its tint, read as set elsewhere (R7-F1)",
-    "from": "redesign"
-  },
-  {
     "name": "redesign-first-look-takes-all",
     "file": "Service.qml",
     "find": "      externalHold = !first.own\n",

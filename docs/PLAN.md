@@ -1932,7 +1932,10 @@ while the safety fixes landed):
       for Locus's is also within 8 mireds of Locus's level, which the first
       look takes as Locus's anyway; it differs only when the level has moved
       since the note and the tint sits near the note. The write stays (the
-      note is then accurate).
+      note is then accurate). A second, `redesign-preview-flag-late` (the
+      note not rewritten as a preview starts), equivalent: every path that
+      starts one rewrites it at once anyway (the send's value, or the hold
+      ending in the look-first path).
 - [x] Tests that gave false confidence: "two checks at once: one look"
       raced the look the setting before it started (logged after the count
       began) and failed under load, turning survivors into kills; it settles
