@@ -2047,6 +2047,11 @@ reproduce):
       it) and on the location row (Right, Enter opens the field), the
       reviewer's two UI survivors. The tolerance survivor is killed by
       R13-L6's cases.
+- [x] Round 13's own service batch (10, at `885a80f`): all killed, each by
+      the check written for it (the Model.js ones in node). With the
+      redesign's (33 of 35, two equivalent) and round 12's (24 of 25, one
+      equivalent), every mutant planted for the redesign and both rounds is
+      killed or shown equivalent.
 
 ## Log
 - 2026-11-25/26: round 7's fit lows and R5-FF3, then strict review rounds 8
