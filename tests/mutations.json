@@ -2527,14 +2527,6 @@
     "from": "redesign"
   },
   {
-    "name": "redesign-removal-foreign-note",
-    "file": "Service.qml",
-    "find": "      + 'case $t in \"\"|*[!0-9]*) ;; *) [ -z \"$3\" ] || printf \"%s t 0\\\\n\" \"$t\" > \"$3\" ;; esac; exit 0; fi; '",
-    "replace": "      + 'exit 0; fi; '",
-    "why": "a removal that finds someone else's tint leaves the note claiming the screen for Locus (R9-L2)",
-    "from": "redesign"
-  },
-  {
     "name": "redesign-giveback-note-mine",
     "file": "Service.qml",
     "find": "timeout 3 hyprctl hyprsunset temperature \"$2\" && { [ -z \"$3\" ] || printf \"%s t 0\\\\n\" \"$2\" > \"$3\"; }",

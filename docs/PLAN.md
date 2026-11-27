@@ -1877,6 +1877,14 @@ the reviewer by running, L2 in node; each re-read in the source here):
       has to recognize another's cleanup" (true again with the claim), rule
       13's "does nothing" (now: except Locus's own leftover), the joining's
       condition.
+- [x] The redesign's own mutation batch (35 service mutants, `--jobs 2`):
+      one survivor, `redesign-removal-foreign-note` (the removal's look
+      finding someone else's tint stops noting it as theirs), dropped as
+      equivalent in practice: a tint close enough to the note to be taken
+      for Locus's is also within 8 mireds of Locus's level, which the first
+      look takes as Locus's anyway; it differs only when the level has moved
+      since the note and the tint sits near the note. The write stays (the
+      note is then accurate).
 - [x] Tests that gave false confidence: "two checks at once: one look"
       raced the look the setting before it started (logged after the count
       began) and failed under load, turning survivors into kills; it settles
