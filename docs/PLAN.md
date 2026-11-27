@@ -21,6 +21,16 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-11-27: round 12 done, round 13 running.** Round 12 (the first on
+  the redesign) found no critical or high; its safety mediums (the note's
+  queued send, a broken settings file freezing the night, a disable and
+  re-enable racing the cleanup) and every low are fixed with tests ("Strict
+  review, round 12"). Round 13 (prompts `~/Work/locus-review/prompt13-*`)
+  reviews round 12's fixes at `7d6fa12`. Mutation batches run from the
+  worktree `~/Work/omarchy-locus-mut` (the redesign's 35, then round 12's
+  25). Next: round 13's findings; then the live test with Cody (it restarts
+  his shell), release notes, privacy scan, merge `redesign` into
+  `release-2.0.1` and main, tag, push on his OK, one verification request.
 - **2026-11-26 (evening): the redesign and every open item built** on
   branch `redesign` (from `release-2.0.1`), tests green: the teardown knows
   why it runs, one note of the screen, `Model.firstLook` ("Redesign" below),
