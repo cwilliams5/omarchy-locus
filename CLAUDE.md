@@ -673,9 +673,12 @@ round 7 the next day, none of 5 to 7 with a critical or high issue. The live
 test passed on 2026-11-25 (Cody's installed copy is on `c65e522`, not main).
 Round 7's fit lows were built the same evening, then rounds 8 to 11 (8, 10
 and 11 with no critical or high, 11 nothing above low; 9 one medium). Round
-11 is the stopping point (Cody's rule: no critical or high, and Claude
-comfortable); `docs/PLAN.md` round 11 has why, the redesign proposed for 2.1
-(a teardown the next instance cancels), and what the rounds cost.
+11 is the stopping point for patching (Cody's rule: no critical or high, and
+Claude comfortable); `docs/PLAN.md` round 11 has why, the redesign (a
+teardown the next instance cancels) and what the rounds cost. Cody then chose
+to do that redesign, the text-field swap, the finding-ID cleanup and the
+smaller open items before releasing 2.0.1 (one release, one verification):
+see the plan's "Where things stand".
 
 **Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
 off main: `omarchy plugin update` ships main to every user). Since the tag:
