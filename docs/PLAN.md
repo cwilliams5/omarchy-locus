@@ -21,6 +21,16 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-11-27: round 13 done: the stopping point.** Neither review found a
+  critical, high or medium issue; both called the reload/restart knot
+  settled; every low is fixed with a test (`885a80f`, 439 service checks).
+  Cody's rule (no critical or high, and Claude comfortable shipping): met.
+  The redesign's mutation batch killed 33 of 35 (two equivalent); round
+  12's and round 13's service mutants run after it in `~/Work/omarchy-locus-mut`
+  (logs `mut12.log`, `mut13.log` in the session scratchpad). Next: the live
+  test with Cody, release notes for his approval, privacy scan, merge
+  `redesign` into `release-2.0.1` and main, tag v2.0.1, push on his OK, one
+  verification request.
 - **2026-11-27: round 12 done, round 13 running.** Round 12 (the first on
   the redesign) found no critical or high; its safety mediums (the note's
   queued send, a broken settings file freezing the night, a disable and
