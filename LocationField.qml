@@ -1,0 +1,182 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+// The panel's one-line location field, without a native Qt text input. Qt
+// 6.12's editable TextInput/TextField reads offered clipboard text by itself
+// whenever the clipboard changes, with no size or time limit (the Omarchy
+// plugin marketplace blocks them for that). This field never touches the
+// clipboard on its own: its text is a QML string, drawn as plain Text. A
+// paste (Ctrl+V, Shift+Insert, or a middle-click for the primary selection)
+// runs wl-paste under a 2-second limit, at most 256 bytes, and its whole
+// process group is killed when it ends, times out or is cancelled. Typing,
+// Backspace, losing focus or closing cancel a paste still under way.
+//
+// It looks like the shell's TextField: the same fill, border and padding.
+FocusScope {
+  id: root
+
+  property string text: ""
+  property string placeholderText: ""
+  property int maxLength: 120
+  property color foreground: Commons.Color.foreground
+  property color accent: Commons.Color.accent
+  property string fontFamily: Style.font.family
+  // The whole text is selected: the next key replaces it (an unreadable entry,
+  // ready to be typed over).
+  property bool selected: false
+
+  signal accepted()   // Enter
+  signal escaped()    // Esc
+  signal edited()     // typed, deleted or pasted
+
+  readonly property int pasteMaxBytes: 256
+  readonly property bool _focused: activeFocus
+  readonly property bool _hot: pointer.containsMouse
+  readonly property var _borderSpec: Border.controlSpec(_focused ? "focus" : (_hot ? "hover-cursor" : "normal"), foreground, accent)
+  readonly property real _padX: Style.spacing.controlPaddingX
+  readonly property real _padY: Style.spacing.inputPaddingY
+
+  activeFocusOnTab: true
+  implicitWidth: Style.space(200)
+  implicitHeight: shown.implicitHeight + _padY * 2 + Border.top(_borderSpec) + Border.bottom(_borderSpec)
+
+  function selectAll() { selected = text !== "" }
+
+  // Typed or pasted text, as the field takes it: printable characters only.
+  function type(chars) {
+    cancelPaste()
+    var clean = String(chars).replace(/[\x00-\x1f\x7f]/g, "")
+    if (clean === "") return
+    var base = selected ? "" : text
+    selected = false
+    text = (base + clean).slice(0, maxLength)
+    edited()
+  }
+
+  function erase(all) {
+    cancelPaste()
+    text = all || selected ? "" : text.slice(0, -1)
+    selected = false
+    edited()
+  }
+
+  function cancelPaste() {
+    if (paster.running) paster.running = false
+  }
+
+  function paste(primary) {
+    cancelPaste()
+    if (!enabled) return
+    // timeout makes its own process group (unless --foreground): the kill
+    // of that group at the end (its id is timeout's pid, the shell's parent),
+    // and timeout's own on its limit or when stopped (SIGTERM), take wl-paste
+    // and anything it forked with them. One byte over the limit tells a long
+    // clipboard apart.
+    paster.command = ["timeout", "-k", "1", "2", "sh", "-c",
+      'wl-paste --no-newline --type text/plain "$@" 2>/dev/null | head -c ' + (pasteMaxBytes + 1) + '; kill -KILL -- "-$PPID" 2>/dev/null',
+      "sh"].concat(primary ? ["--primary"] : [])
+    paster.running = true
+  }
+
+  function pasted(value) {
+    var one = String(value).replace(/[\r\n\t]+/g, " ")
+    // Too long for a place (a whole document copied): nothing is pasted.
+    if (one === "" || one.length > pasteMaxBytes) return
+    type(one.trim())
+  }
+
+  onActiveFocusChanged: if (!activeFocus) cancelPaste()
+  onEnabledChanged: if (!enabled) cancelPaste()
+  Component.onDestruction: cancelPaste()
+
+  Process {
+    id: paster
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.pasted(text)
+    }
+  }
+
+  Keys.onPressed: function(event) {
+    var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.accepted(); event.accepted = true; return }
+    if (event.key === Qt.Key_Escape) { cancelPaste(); root.escaped(); event.accepted = true; return }
+    if (event.key === Qt.Key_Backspace) { root.erase(ctrl); event.accepted = true; return }
+    if ((ctrl && event.key === Qt.Key_V) || ((event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_Insert)) {
+      root.paste(false)
+      event.accepted = true
+      return
+    }
+    if (ctrl && event.key === Qt.Key_A) { root.selectAll(); event.accepted = true; return }
+    if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) return  // focus moves on
+    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return  // shortcuts aren't text
+    if (event.text.length > 0 && !/[\x00-\x1f\x7f]/.test(event.text)) {
+      root.type(event.text)
+      event.accepted = true
+    }
+  }
+
+  BorderSurface {
+    anchors.fill: parent
+    color: Style.controlFill(root._focused, root._hot, root.foreground, root.accent)
+    borderSpec: root._borderSpec
+    radius: Style.cornerRadius
+  }
+
+  Item {
+    id: viewport
+    anchors.fill: parent
+    anchors.leftMargin: root._padX + Border.left(root._borderSpec)
+    anchors.rightMargin: root._padX + Border.right(root._borderSpec)
+    clip: true
+
+    Rectangle {
+      // The selection, behind the text.
+      visible: root.selected
+      x: shown.x
+      width: shown.implicitWidth
+      height: shown.implicitHeight
+      anchors.verticalCenter: parent.verticalCenter
+      color: Style.selectionFillFor(root.foreground, root.accent)
+    }
+
+    Text {
+      id: shown
+      anchors.verticalCenter: parent.verticalCenter
+      // The end of a long value stays in view, next to the cursor.
+      x: Math.min(0, viewport.width - implicitWidth - caret.width - 1)
+      textFormat: Text.PlainText
+      text: root.text === "" ? root.placeholderText : root.text
+      color: root.text === "" ? Qt.darker(root.foreground, 1.6) : root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+    }
+
+    Rectangle {
+      id: caret
+      visible: root.activeFocus && !root.selected
+      width: Math.max(1, Math.round(Style.font.body / 12))
+      height: shown.font.pixelSize + 2
+      anchors.verticalCenter: parent.verticalCenter
+      x: root.text === "" ? 0 : shown.x + shown.implicitWidth + 1
+      color: root.accent
+    }
+  }
+
+  MouseArea {
+    id: pointer
+    anchors.fill: parent
+    hoverEnabled: true
+    cursorShape: Qt.IBeamCursor
+    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+    onPressed: function(mouse) {
+      root.forceActiveFocus()
+      root.selected = false
+      if (mouse.button === Qt.MiddleButton) root.paste(true)
+    }
+  }
+}

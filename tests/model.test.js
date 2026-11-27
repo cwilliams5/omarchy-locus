@@ -2026,20 +2026,104 @@ test("Sundown's file, copied into the private state file, becomes settings witho
   assert.strictEqual(Model.combineSettings({ temperature: 3000 }, { mode: "custom" }).settings.mode, "sun")
 })
 
-test("the panel's text field exists only while editing (Qt 6.12 clipboard reads)", () => {
-  // QTBUG-149610 / omarchy#15083: an editable field that exists makes the shell
-  // read the whole clipboard on every copy while its panel is open.
-  const qml = fs.readFileSync(path.join(__dirname, "..", "Panel.qml"), "utf8").split("\n")
-  const fields = qml.map((line, i) => /^\s*(TextField|TextInput|TextEdit|TextArea)\s*\{/.test(line) ? i : -1).filter((i) => i >= 0)
-  assert.ok(fields.length > 0)
-  for (const i of fields) {
-    const before = qml.slice(Math.max(0, i - 12), i).join("\n")
-    assert.ok(/Loader\s*\{[\s\S]*sourceComponent:\s*Component\s*\{\s*$/.test(before),
-      "line " + (i + 1) + ": an editable field outside a Loader")
-    // Only ever true while editing: the editing flag and'ed with nothing that could make it true.
-    const active = /\n\s*active:\s*([^\n]*)/.exec(before)
-    assert.ok(active && /^(root\.mode === "sun" && )?root\.editingLocation$/.test(active[1].trim()),
-      "line " + (i + 1) + ": the field's Loader must be active only while editing, got: " + (active ? active[1] : "none"))
-  }
+test("the code's version is the manifest's (a restart is due when they differ)", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "manifest.json"), "utf8"))
+  assert.strictEqual(Model.VERSION, manifest.version)
 })
 
+test("no native text inputs anywhere (Qt 6.12 reads the clipboard into them by itself)", () => {
+  // QTBUG-149610 / omarchy#15083: an editable TextInput/TextField reads offered
+  // clipboard text on every copy, unbounded; the marketplace blocks them. The
+  // location field is LocationField.qml, a string drawn as plain Text.
+  for (const file of fs.readdirSync(path.join(__dirname, "..")).filter((f) => f.endsWith(".qml"))) {
+    const qml = fs.readFileSync(path.join(__dirname, "..", file), "utf8").split("\n")
+    qml.forEach((line, i) => assert.ok(!/^\s*(TextField|TextInput|TextEdit|TextArea)\s*\{/.test(line),
+      file + ":" + (i + 1) + ": a native text input"))
+  }
+  const field = fs.readFileSync(path.join(__dirname, "..", "LocationField.qml"), "utf8")
+  // Its paste: bounded in time and size, its process group killed at the end.
+  assert.ok(/"timeout", "-k", "1", "2"/.test(field) && /head -c ' \+ \(pasteMaxBytes \+ 1\)/.test(field)
+    && /kill -KILL -- "-\$PPID"/.test(field), "the paste's limits")
+})
+
+
+test("the note a Locus keeps for the next one reads back as it was written", () => {
+  const cases = [
+    { shown: 2700, mine: true, dim: true, preview: false, outside: 0, was: 0 },
+    { shown: 4000, mine: false, dim: false, preview: false, outside: 0, was: 0 },
+    { shown: 2500, mine: true, dim: false, preview: true, outside: 4000, was: 0 },
+    { shown: 3000, mine: true, dim: false, preview: true, outside: 0, was: 0 },
+    { shown: 800, mine: true, dim: false, preview: false, outside: 0, was: 0 },
+    { shown: 0, mine: true, dim: false, preview: false, outside: 0, was: 0 },
+    { shown: 3000, mine: true, dim: false, preview: false, outside: 0, was: 4000 },
+    { shown: 2500, mine: true, dim: true, preview: true, outside: 4000, was: 2700 }
+  ]
+  for (const record of cases) assert.deepStrictEqual(Model.parseNote(Model.noteText(record)), record)
+  assert.strictEqual(Model.noteText(cases[2]), "2500 m 0 p4000\n")
+  assert.strictEqual(Model.noteText(cases[6]), "3000 m 0 w4000\n")
+  assert.strictEqual(Model.noteText(Object.assign({}, cases[0], { was: 2700 })), "2700 m 1\n", "the value before a send that equals it: left out")
+  // Nothing, or text that isn't a note (2.0.1's development notes, a stray file): no note.
+  for (const text of ["", "\n", "2700 0", "6500 0 p", "abc m 0", "2700 x 0", "2700 m 2", "2700 m 0 q", "2700 m 0 w", null, undefined])
+    assert.strictEqual(Model.parseNote(text), null, JSON.stringify(text))
+})
+
+test("the first look after a reload or restart: whose the screen is, from the note (rule 1)", () => {
+  const note = (shown, mine, extra) => Object.assign({ shown, mine, dim: false, preview: false, outside: 0, was: 0 }, extra || {})
+  const own = (reading, record, level, want, profile) => Model.firstLook(reading, record, level, want, profile === undefined ? null : profile).own
+  // The screen as the instance before left it: its own tint, mid-fade or settled.
+  assert.strictEqual(own(2700, note(2700, true), 2700, true), true)
+  assert.strictEqual(own(3400, note(3400, true), 3300, true), true, "mid-fade: what it last put there")
+  assert.strictEqual(own(5000, note(4500, true, { was: 5000 }), 2700, true), true, "a send not answered when the shell went: the screen still at the value before it")
+  assert.strictEqual(own(5000, note(4500, false, { was: 5000 }), 2700, true), false, "...only for Locus's own")
+  assert.strictEqual(own(6200, note(6200, true), 6150, true), true, "its barely warm warm-up start, above 6000K (R2-H2)")
+  assert.strictEqual(own(1000, note(800, true), 800, true), true, "deep red reads 1000 (R4-F2)")
+  // Set elsewhere, and still showing: left alone.
+  assert.strictEqual(own(4000, note(4000, false), 2700, true), false, "Omarchy's toggle at 4000K (R1-M2)")
+  assert.strictEqual(own(6500, note(6500, false), 2700, true), false, "turned off elsewhere (R3-H1)")
+  assert.strictEqual(own(4000, note(2700, true), 2700, true), false, "changed elsewhere while no Locus looked")
+  assert.strictEqual(own(4000, note(2700, true), 2700, false), false, "...Locus wanting neutral too")
+  // A preview given back to a tint set elsewhere: never Locus's after (R3-M1).
+  assert.strictEqual(own(4000, note(4000, false), 4500, true), false)
+  // The screen back at Locus's own level is Locus's, whoever set it.
+  assert.strictEqual(own(2700, note(4000, false), 2700, true), true)
+  // Neutral while Locus wants neutral: nothing differs (6000K is 13 mireds from 6500K, not "near").
+  assert.strictEqual(own(6500, note(6500, false), 6500, false), true)
+  assert.strictEqual(own(6000, note(6000, false), 6500, false), true, "an off held through the morning identity profile, reloaded in the day")
+  // Locus's own deep red, judged as hyprsunset reports it (1000), with nothing else to go on.
+  assert.strictEqual(own(1000, note(4000, false), 800, true), true)
+  // hyprsunset reset since (restart, or its identity profile: exactly 6000K).
+  assert.strictEqual(own(6000, note(2700, true), 2700, true), true, "a reset: Locus's night comes back")
+  assert.strictEqual(own(6000, note(4000, false), 2700, true), true, "a reset ends a tint set elsewhere")
+  assert.strictEqual(own(6000, note(6500, false), 2700, true), false, "a reset keeps an off set elsewhere (R9-M1)")
+  assert.strictEqual(own(6000, note(6000, false), 2700, true, 6000), false,
+    "an off set elsewhere already seen through the 07:00 identity profile stays off, not taken for the profile (R11-F2)")
+  // A hyprsunset.conf temperature profile at night: hyprsunset restarted at it (R2-H2, R2-M1).
+  assert.strictEqual(own(4000, note(2700, true), 2700, true, 4000), true)
+  assert.strictEqual(own(4000, note(3400, true), 2700, true, 4000), true, "a profile value counts with any note")
+  assert.strictEqual(own(4000, note(6500, true), 6500, false, 4000), false, "not while Locus wants neutral")
+  // A value merely between what Locus last put there and its level now was set elsewhere: the note goes out with every send.
+  assert.strictEqual(own(4000, note(6500, true), 2700, true), false, "removed in the day, 4000K set elsewhere, added back at night")
+  assert.strictEqual(own(4000, note(2700, true), 6500, false), false)
+  assert.strictEqual(own(4000, note(2700, true), 2700, true, 3500), false, "only the profile in effect (R9-L3)")
+  // No note: a fresh login, or the update from 2.0.0 whose teardown cleared the night (R5-FF1).
+  assert.strictEqual(own(6500, null, 2700, true), true)
+  assert.strictEqual(own(6000, null, 2700, true), true)
+  assert.strictEqual(own(4000, null, 2700, true), false, "a tint set elsewhere is still left")
+  assert.strictEqual(own(2700, null, 2700, true), true)
+  // A preview was showing: it's Locus's, and a tint it was shown over comes back (R7-F1, R6-F2).
+  // The note has the preview's value from the moment it starts.
+  const pv = (shown, outside) => note(shown, true, { preview: true, outside: outside || 0 })
+  assert.deepStrictEqual(Model.firstLook(2500, pv(2500, 4000), 2700, true, null), { own: true, giveBack: 4000 })
+  assert.deepStrictEqual(Model.firstLook(2500, pv(2500), 6500, false, null), { own: true, giveBack: 0 }, "a crash during a preview with Locus off")
+  assert.deepStrictEqual(Model.firstLook(6000, pv(2500, 4000), 2700, true, null), { own: true, giveBack: 0 },
+    "hyprsunset reset since: nothing left to give back")
+  // A tint set elsewhere during the preview, unseen before the reload: left (R9-L2).
+  assert.deepStrictEqual(Model.firstLook(4000, pv(2000), 6500, false, null), { own: false, giveBack: 0 })
+  // The preview's send hadn't landed (a crash right as it began): the tint it was over is still there, and left.
+  assert.deepStrictEqual(Model.firstLook(4000, pv(2500, 4000), 2700, true, null), { own: false, giveBack: 0 })
+  // Back at Locus's own level, or neutral while it wants neutral: Locus's.
+  assert.strictEqual(own(2700, pv(2000), 2700, true), true)
+  assert.strictEqual(own(6500, pv(2000), 6500, false), true)
+  // An unknown last value (hyprsunset never answered) claims nothing in between.
+  assert.strictEqual(own(4000, note(0, true), 6500, true), false)
+})

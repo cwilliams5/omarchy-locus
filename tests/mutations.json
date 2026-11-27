@@ -143,14 +143,6 @@
     "from": "review1-safety"
   },
   {
-    "name": "S-teardown-tint-gone",
-    "file": "Service.qml",
-    "find": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity; '",
-    "replace": "        + 'true; '",
-    "why": "removal leaves the tint on",
-    "from": "review1-safety"
-  },
-  {
     "name": "S-gamma-not-full-when-external",
     "file": "Service.qml",
     "find": "    if (externalHold) return Model.FULL_GAMMA\n",
@@ -759,30 +751,6 @@
     "from": "round1"
   },
   {
-    "name": "first-look-overwrites",
-    "file": "Service.qml",
-    "find": "      var own = isOwnReading(actualTemp, level, want)",
-    "replace": "      var own = true",
-    "why": "a start or reload overwrites an outside tint (R1-M2)",
-    "from": "round1"
-  },
-  {
-    "name": "reload-is-a-hand",
-    "file": "Service.qml",
-    "find": "    if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true",
-    "replace": "    if (false) return true",
-    "why": "a reload's own cleanup reads as turned off elsewhere (R1-L19)",
-    "from": "round1"
-  },
-  {
-    "name": "reload-looks-too-soon",
-    "file": "Service.qml",
-    "find": "    if (sinceCleared >= 0 && (sinceCleared < 1500 || (sinceCleared < 5000 && cleanupPending()))) {",
-    "replace": "    if (false) {",
-    "why": "a reload's first look races its old instance's cleanup (R1-L19)",
-    "from": "round1"
-  },
-  {
     "name": "pause-ends-outside-hold",
     "file": "Service.qml",
     "find": "      if (!externalHold && !previewing) {\n        lastLevel = level\n        fadeTo(level)",
@@ -817,7 +785,7 @@
   {
     "name": "off-clears-fresh-hyprsunset",
     "file": "Service.qml",
-    "find": "      if (!inCharge()) {\n        // Whatever tint was set elsewhere is gone too (hyprsunset restarted,\n        // or its identity profile ran): no hold left to show (R6-FF3:\n        // \"Turned off elsewhere\" stayed all day with Locus off).\n        externalHold = false\n        freshSeenAt = 0\n        step()\n        return\n      }",
+    "find": "      if (!inCharge()) {\n        // Whatever tint was set elsewhere is gone too (hyprsunset restarted,\n        // or its identity profile ran): no hold left to show (\"Turned off\n        // elsewhere\" stayed all day with Locus off).\n        externalHold = false\n        freshSeenAt = 0\n        step()\n        return\n      }",
     "replace": "",
     "why": "Locus off clears a hyprsunset someone else started (R1-M7)",
     "from": "round1"
@@ -1191,51 +1159,11 @@
     "from": "round2"
   },
   {
-    "name": "first-look-not-near-level",
-    "file": "Service.qml",
-    "find": "    if (Model.nearKelvin(reading, shown, 8)) return true",
-    "replace": "    if (false) return true",
-    "why": "a restart early in a warm-up loses the night (R2-H2)",
-    "from": "round2"
-  },
-  {
-    "name": "first-look-forgets-last-applied",
-    "file": "Service.qml",
-    "find": "    if (last && (Model.nearKelvin(reading, Model.hyprsunsetKelvin(last), 8)",
-    "replace": "    if (false && (Model.nearKelvin(reading, Model.hyprsunsetKelvin(last), 8)",
-    "why": "a preview a crash stranded stays all day (R2-H2)",
-    "from": "round2"
-  },
-  {
-    "name": "first-look-neutral-off-is-a-hand",
-    "file": "Service.qml",
-    "find": "    if (!want && reading >= Model.FRESH_TEMP) return true",
-    "replace": "    if (false) return true",
-    "why": "a neutral screen with Locus off reads as set elsewhere",
-    "from": "round2"
-  },
-  {
-    "name": "first-look-profile-is-a-hand",
-    "file": "Service.qml",
-    "find": "    return want && reading === Model.currentProfileValue(profiles, Date.now())",
-    "replace": "    return false",
-    "why": "a restart at night with a profile on screen keeps no night (R2-H2)",
-    "from": "round2"
-  },
-  {
     "name": "off-leaves-own-leftover",
     "file": "Service.qml",
     "find": "        else if (actualTemp !== null && actualTemp < Model.FRESH_TEMP) apply(Model.OFF_TEMP)",
     "replace": "        else if (false) apply(Model.OFF_TEMP)",
     "why": "Locus off keeps its own stranded preview on screen",
-    "from": "round2"
-  },
-  {
-    "name": "applied-note-never-written",
-    "file": "Service.qml",
-    "find": "      appliedFile.setText(root.noteText())\n    }",
-    "replace": "      void 0\n    }",
-    "why": "a shell restart forgets what Locus last set",
     "from": "round2"
   },
   {
@@ -1407,35 +1335,11 @@
     "from": "review3-safety"
   },
   {
-    "name": "R3-between-rule-dropped",
-    "file": "Service.qml",
-    "find": "        || (!fromPreview && Model.betweenKelvin(reading, Model.hyprsunsetKelvin(last), shown)))) return true",
-    "replace": "        )) return true",
-    "why": "mid-fade restart: Locus's own tint between its last value and now taken for a hand",
-    "from": "review3-safety"
-  },
-  {
-    "name": "R3-near-level-loose",
-    "file": "Service.qml",
-    "find": "    if (Model.nearKelvin(reading, shown, 8)) return true",
-    "replace": "    if (Model.nearKelvin(reading, shown, 60)) return true",
-    "why": "first look counts a hand's tint 60 mireds off as Locus's own",
-    "from": "review3-safety"
-  },
-  {
     "name": "R3m-near-strict",
     "file": "Model.js",
     "find": "  return Math.abs(1000000 / a - 1000000 / b) <= mireds",
     "replace": "  return Math.abs(1000000 / a - 1000000 / b) <= mireds * 4",
     "why": "nearKelvin 4x looser",
-    "from": "review3-safety"
-  },
-  {
-    "name": "R3-profile-own-without-want",
-    "file": "Service.qml",
-    "find": "    return want && reading === Model.currentProfileValue(profiles, Date.now())",
-    "replace": "    return reading === Model.currentProfileValue(profiles, Date.now())",
-    "why": "Locus off: a restart clears a hyprsunset.conf profile tint (R1-M7 on the restart path)",
     "from": "review3-safety"
   },
   {
@@ -1479,67 +1383,11 @@
     "from": "review3-safety"
   },
   {
-    "name": "R3-first-look-no-own-level",
-    "file": "Service.qml",
-    "find": "      ownTarget = level\n      // Locus's own dimming",
-    "replace": "      // Locus's own dimming",
-    "why": "a restart or reload leaves Locus's own level unknown: \"turned off elsewhere\" ends at the second look and the night comes back (R3-H1)",
-    "from": "round3"
-  },
-  {
-    "name": "R3-outside-tint-noted",
-    "file": "Service.qml",
-    "find": "        if (outside) root.forgetApplied()\n        else root.noteApplied(target)",
-    "replace": "        root.noteApplied(target)",
-    "why": "a tint set elsewhere, given back after a preview, is noted as Locus's own: a restart clears it (R3-M1)",
-    "from": "round3"
-  },
-  {
-    "name": "R3-hold-keeps-note",
-    "file": "Service.qml",
-    "find": "    if (externalHold && lastPlanOn !== null) forgetApplied()\n",
-    "replace": "",
-    "why": "the note keeps claiming the screen after it was handed to a tint set elsewhere (R3-M1)",
-    "from": "round3"
-  },
-  {
-    "name": "R3-teardown-keeps-note",
-    "file": "Service.qml",
-    "find": "      Registry.lastApplied = 0\n      Quickshell.execDetached([\"sh\", \"-c\", look",
-    "replace": "      Quickshell.execDetached([\"sh\", \"-c\", look",
-    "why": "removal gives an outside tint back but the reloaded Locus takes it (between its preview and its level) for its own (R3-M1)",
-    "from": "round3"
-  },
-  {
     "name": "R3-preview-end-blind",
     "file": "Service.qml",
     "find": "    previewEnding = true\n    if (!probeBusy && !applyBusy && !queuedTarget) startProbe()",
     "replace": "    previewEnding = true\n    finishPreview()",
     "why": "a preview ends without looking: a change made during it is overwritten (R3-M2)",
-    "from": "round3"
-  },
-  {
-    "name": "R3-cleanup-any-reading",
-    "file": "Service.qml",
-    "find": "    if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true",
-    "replace": "    if (cleanupStamp() > 0) return true",
-    "why": "any reading in the minute after a reload's cleanup passes for it (R3-L1)",
-    "from": "round3"
-  },
-  {
-    "name": "R3-cleanup-reused",
-    "file": "Service.qml",
-    "find": "      consumeCleanup()\n      if (own) {",
-    "replace": "      if (own) {",
-    "why": "a second reload within the minute takes a change made since for the first one's cleanup (R3-L1)",
-    "from": "round3"
-  },
-  {
-    "name": "R3-dim-left-ignored",
-    "file": "Service.qml",
-    "find": "      if (dimLeft && gammaSent === null && actualTemp !== null) dimmedByUs = true\n",
-    "replace": "",
-    "why": "dimming left by a killed shell stays when it isn't wanted at the next start (R3-L3)",
     "from": "round3"
   },
   {
@@ -1641,7 +1489,7 @@
   {
     "name": "F-base-shader-forgotten",
     "file": "warm-shader.sh",
-    "find": "  printf '%s' \"$base\" >\"$dir/base\"",
+    "find": "  printf '%s' \"$base\" >\"$base_file\"",
     "replace": "  :",
     "why": "after deep red ends the user's own screen shader is not put back",
     "from": "review3-fit"
@@ -1661,14 +1509,6 @@
     "replace": "\"https://example.invalid/v1/search\"",
     "why": "a typed city goes to another host (the allow-list accepts any curl)",
     "from": "review3-fit"
-  },
-  {
-    "name": "R3-first-look-keeps-note",
-    "file": "Service.qml",
-    "find": "        externalHold = true\n        forgetApplied()\n",
-    "replace": "        externalHold = true\n",
-    "why": "a hold first seen at a start keeps the old note: a later reload takes the outside tint for Locus's own (R3-M1)",
-    "from": "round3"
   },
   {
     "name": "R3-shader-layout-output",
@@ -1743,30 +1583,6 @@
     "from": "round4"
   },
   {
-    "name": "R4-first-look-raw-kelvin",
-    "file": "Service.qml",
-    "find": "    var shown = Model.hyprsunsetKelvin(level)\n",
-    "replace": "    var shown = level\n",
-    "why": "a first look compares raw Kelvin: below 1000K Locus never recognizes its own night (R4-F2)",
-    "from": "round4"
-  },
-  {
-    "name": "R4-teardown-blind",
-    "file": "Service.qml",
-    "find": "      + '{ [ -n \"$1\" ] && [ \"$t\" = \"$1\" ]; } || { [ -n \"$4\" ] && [ \"$t\" = \"$4\" ]; } || exit 0; '",
-    "replace": "      + ''",
-    "why": "removal or a reload clears the screen without looking: a change made since the last look is wiped (R4-F3)",
-    "from": "round4"
-  },
-  {
-    "name": "R4-cleanup-unconfirmed",
-    "file": "Service.qml",
-    "find": "    return stamp > 0 ? stamp : 0\n",
-    "replace": "    return 1\n",
-    "why": "any neutral screen after a reload is taken for the cleanup, even one the teardown left alone (R4-F3)",
-    "from": "round4"
-  },
-  {
     "name": "R4-shader-no-pipefail",
     "file": "warm-shader.sh",
     "find": "set -o pipefail\n",
@@ -1825,8 +1641,8 @@
   {
     "name": "r4f-editor-survives-close",
     "file": "Panel.qml",
-    "find": "    editingLocation = false\n    // A slider change still waiting",
-    "replace": "    // A slider change still waiting",
+    "find": "    editingLocation = false\n    cursorActive = false\n    // A slider change still waiting",
+    "replace": "    cursorActive = false\n    // A slider change still waiting",
     "why": "Qt 6.12: the location TextField stays alive with the panel closed",
     "from": "review4-fit"
   },
@@ -1871,22 +1687,6 @@
     "from": "review4-fit"
   },
   {
-    "name": "R4-cleanup-in-memory-only",
-    "file": "Service.qml",
-    "find": "    var stamp = parseInt(readNow(clearedMarkerPath).trim(), 10)\n    return stamp > 0 ? stamp : 0\n",
-    "replace": "    return Registry.clearedAt\n",
-    "why": "the cleanup record lives only in memory: after omarchy restart shell (a graceful quit) the night is taken for turned off elsewhere (R4-FF1)",
-    "from": "round4"
-  },
-  {
-    "name": "R4-removal-no-refresh",
-    "file": "Service.qml",
-    "find": "      var refresh = Registry.lastApplied < Model.FRESH_TEMP ? \"; omarchy-shell -q nightlight refresh\" : \"\"",
-    "replace": "      var refresh = \"\"",
-    "why": "removal never tells Omarchy's Night Light icon to look again: it stays lit (R4-FF3)",
-    "from": "round4"
-  },
-  {
     "name": "R4-tooltip-offers-right-click",
     "file": "Status.js",
     "find": "  if (!service) return text\n",
@@ -1895,27 +1695,11 @@
     "from": "round4"
   },
   {
-    "name": "R5-down-start-no-bookkeeping",
-    "file": "Service.qml",
-    "find": "        if (lastPlanOn === null) {\n          ownTarget = Model.OFF_TEMP\n          consumeCleanup()\n        }\n",
-    "replace": "",
-    "why": "a start with hyprsunset down skips the first look's bookkeeping: a hold never ends, a stale marker passes for a cleanup (R5-F1)",
-    "from": "round5"
-  },
-  {
     "name": "R5-renewed-preview-keeps-hand",
     "file": "Service.qml",
     "find": "    } else if (externalHold || (!previewing && takeOver !== true)) {",
     "replace": "    } else if ((externalHold && !previewing) || (!previewing && takeOver !== true)) {",
     "why": "a preview renewed after an outside change leaves its own tint on (R5-F2)",
-    "from": "round5"
-  },
-  {
-    "name": "R5-slow-cleanup-not-awaited",
-    "file": "Service.qml",
-    "find": "    if (sinceCleared >= 0 && (sinceCleared < 1500 || (sinceCleared < 5000 && cleanupPending()))) {",
-    "replace": "    if (sinceCleared >= 0 && sinceCleared < 1500) {",
-    "why": "a slow cleanup's identity lands after the new instance's send: the night is silently neutral (R5-F3)",
     "from": "round5"
   },
   {
@@ -1945,8 +1729,8 @@
   {
     "name": "R5-plan-flip-keeps-outside-hold",
     "file": "Service.qml",
-    "find": "      externalHold = false\n      previewTimer.stop()\n      previewing = false\n      previewOutside = null\n      fadeTo(level)\n",
-    "replace": "      previewTimer.stop()\n      previewing = false\n      previewOutside = null\n      if (!externalHold) fadeTo(level)\n",
+    "find": "      externalHold = false\n      previewTimer.stop()\n      previewing = false\n      previewOutside = null\n      if (join) {\n",
+    "replace": "      previewTimer.stop()\n      previewing = false\n      previewOutside = null\n      if (externalHold) {} else if (join) {\n",
     "why": "the plan's next flip never takes the screen back from a tint set elsewhere",
     "from": "review5-safety"
   },
@@ -1956,14 +1740,6 @@
     "find": "      if ((target === Model.OFF_TEMP || (outside && target >= Model.FRESH_TEMP)) && reply === \"ok\") root.sunsetRequest([\"identity\"], root.applyDone)",
     "replace": "      if (false) root.sunsetRequest([\"identity\"], root.applyDone)",
     "why": "Locus's own off leaves hyprsunset's 6500K matrix (a slight tint), not identity",
-    "from": "review5-safety"
-  },
-  {
-    "name": "R5-teardown-without-identity",
-    "file": "Service.qml",
-    "find": "'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity; '",
-    "replace": "'timeout 3 hyprctl hyprsunset temperature 6500; '",
-    "why": "removal leaves the 6500K matrix on screen, not identity",
     "from": "review5-safety"
   },
   {
@@ -2015,35 +1791,11 @@
     "from": "review5-fit"
   },
   {
-    "name": "R5-no-note-neutral-is-a-hand",
-    "file": "Service.qml",
-    "find": "    if (reading >= Model.FRESH_TEMP && Registry.lastApplied === null && appliedFile.path !== \"\"\n        && readNow(appliedFile.path).trim() === \"\") return true\n",
-    "replace": "",
-    "why": "an update at night from a version with no note: its cleanup is taken for turned off elsewhere (R5-FF1)",
-    "from": "round5"
-  },
-  {
     "name": "R6-hang-uses-resend-tries",
     "file": "Service.qml",
     "find": "      timedOutLooks++\n      return",
     "replace": "      if (!applySettled) applyAttempts++\n      return",
     "why": "timed-out looks use up the re-send tries: after a long hang Locus takes its own old tint for a hand (R6-F1)",
-    "from": "round6"
-  },
-  {
-    "name": "R6-giveback-keeps-note",
-    "file": "Service.qml",
-    "find": " && { [ -z \"$3\" ] || printf \"0 0\\\\n\" > \"$3\"; }',",
-    "replace": "',",
-    "why": "a graceful restart during a preview over an outside tint: the note still claims the preview, and the next shell clears that tint (R6-F2)",
-    "from": "round6"
-  },
-  {
-    "name": "R6-switch-before-look-keeps-marker",
-    "file": "Service.qml",
-    "find": "    if (lastPlanOn === null) consumeCleanup()\n",
-    "replace": "",
-    "why": "a user action before the first look leaves the cleanup marker for a later restart to misread (R6-F3)",
     "from": "round6"
   },
   {
@@ -2085,14 +1837,6 @@
     "replace": "Quickshell.execDetached([\"sh\", \"-c\", 'timeout 3 hyprctl hyprsunset temperature \"$2\"",
     "why": "the teardown's give-back of a preview's outside tint sends blind (R4-F5's give-back half)",
     "from": "review7-safety"
-  },
-  {
-    "name": "R7-preview-note-ignored",
-    "file": "Service.qml",
-    "find": "    if (previewNoteSeen && Registry.lastApplied === null) return true\n",
-    "replace": "",
-    "why": "a crash early in a preview leaves its tint, read as set elsewhere (R7-F1)",
-    "from": "round7"
   },
   {
     "name": "R7-stale-outside-given-back",
@@ -2175,14 +1919,6 @@
     "from": "review7-fit"
   },
   {
-    "name": "r7-dim-flag-set-not-written",
-    "file": "Service.qml",
-    "find": "    if (appliedFile.path !== \"\") appliedFile.setText(noteText())\n  }\n  // The last level Locus applied",
-    "replace": "    if (appliedFile.path !== \"\" && !dimmedByUs) appliedFile.setText(noteText())\n  }\n  // The last level Locus applied",
-    "why": "the note says 'dimmed' only once a later temperature change rewrites it: dimming that starts at 23:30 over a settled tint is never noted, so a shell killed after that restarts dimmed (R3-L3)",
-    "from": "review7-fit"
-  },
-  {
     "name": "R7-FF1-deepred-resends",
     "file": "Model.js",
     "find": "  if (sameOnScreen(from, to)) return false\n",
@@ -2201,7 +1937,7 @@
   {
     "name": "R7-FF2-teardown-ignores-base",
     "file": "Service.qml",
-    "find": "    + 'base=$(cat \"$d/base\" 2>/dev/null); '\n",
+    "find": "    + 'base=$(cat \"$f\" 2>/dev/null || cat \"$d/base\" 2>/dev/null); '\n",
     "replace": "    + 'base=; '\n",
     "why": "removal clears the user's own shader along with Locus's deep red",
     "from": "round7"
@@ -2263,27 +1999,11 @@
     "from": "review8-safety"
   },
   {
-    "name": "R8-preview-note-trusted-on-reload",
-    "file": "Service.qml",
-    "find": "if (previewNoteSeen && Registry.lastApplied === null) return true",
-    "replace": "if (previewNoteSeen) return true",
-    "why": "after a reload during a preview over an outside tint, the given-back tint is taken for Locus's own",
-    "from": "review8-safety"
-  },
-  {
     "name": "R8-empty-marker-kept",
     "file": "warm-shader.sh",
     "find": "[[ $current == \"[[EMPTY]]\" ]] && current=\"\"",
     "replace": "true",
     "why": "Hyprland's [[EMPTY]] for a never-set shader is kept as the base shader, so the deep red can never go on",
-    "from": "review8-safety"
-  },
-  {
-    "name": "R8-preview-flag-over-seen-hand",
-    "file": "Service.qml",
-    "find": "(previewing && !externalHold ? \" p\" : \"\")",
-    "replace": "(previewing ? \" p\" : \"\")",
-    "why": "a crash after a change made elsewhere was seen during a preview takes that change for the stranded preview",
     "from": "review8-safety"
   },
   {
@@ -2439,30 +2159,6 @@
     "from": "round9"
   },
   {
-    "name": "R9-L2-between-after-preview",
-    "file": "Service.qml",
-    "find": "        || (!fromPreview && Model.betweenKelvin(",
-    "replace": "        || (Model.betweenKelvin(",
-    "why": "after a reload during a preview, a tint set elsewhere between the preview and the level is taken for Locus's own (R9-L2)",
-    "from": "round9"
-  },
-  {
-    "name": "R9-L2-flag-never-set",
-    "file": "Service.qml",
-    "find": "    Registry.previewAtTeardown = previewing\n",
-    "replace": "    Registry.previewAtTeardown = false\n",
-    "why": "the reload doesn't know a preview was showing (R9-L2)",
-    "from": "round9"
-  },
-  {
-    "name": "R9-L2-note-kept-over-foreign",
-    "file": "Service.qml",
-    "find": "*) [ -z \"$5\" ] || printf \"0 0\\\\n\" > \"$5\" ;; esac; exit 0; fi; ",
-    "replace": "*) ;; esac; exit 0; fi; ",
-    "why": "a graceful restart during a preview, someone else's tint on screen: the note's preview flag stays and the next shell clears it (R9-L2)",
-    "from": "round9"
-  },
-  {
     "name": "R9-L3-any-profile-on-boot",
     "file": "Service.qml",
     "find": "(booted && reported === Model.currentProfileValue(profiles, now))",
@@ -2476,14 +2172,6 @@
     "find": "(profileSwitched || now < profileGraceUntil) && reported === Model.currentProfileValue(profiles, now)",
     "replace": "(profileSwitched || now < profileGraceUntil) && profiles.values.indexOf(reported) !== -1",
     "why": "within a switch's grace, any profile's value counts as the switch (R9-L3)",
-    "from": "round9"
-  },
-  {
-    "name": "R9-L3-any-profile-first-look",
-    "file": "Service.qml",
-    "find": "    return want && reading === Model.currentProfileValue(profiles, Date.now())\n",
-    "replace": "    return want && profiles.values.indexOf(reading) !== -1\n",
-    "why": "at a restart's first look, any profile's value is Locus's own (R9-L3)",
     "from": "round9"
   },
   {
@@ -2524,14 +2212,6 @@
     "find": "    var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : \"\"\n",
     "replace": "    var sending = \"\"\n",
     "why": "removed with a send's answer still to come: the tint stays (R9-N2)",
-    "from": "round9"
-  },
-  {
-    "name": "R4-teardown-blind-clear",
-    "file": "Service.qml",
-    "find": "        + 'if ! { { [ -n \"$1\" ] && [ \"$t\" = \"$1\" ]; } || { [ -n \"$4\" ] && [ \"$t\" = \"$4\" ]; }; }; then '",
-    "replace": "        + 'if false; then '",
-    "why": "the teardown's clear doesn't look first: a tint set elsewhere since Locus's last look is cleared (R4-F3)",
     "from": "round9"
   },
   {
@@ -2735,22 +2415,6 @@
     "from": "round11"
   },
   {
-    "name": "R11-F2-first-look-fresh",
-    "file": "Service.qml",
-    "find": "      if (lastPlanOn === null && reported === Model.FRESH_TEMP && !previewing && handedOffBefore()) {\n",
-    "replace": "      if (false) {\n",
-    "why": "a reload or restart while the off is held at 6000K brings the night back (R11-F2)",
-    "from": "round11"
-  },
-  {
-    "name": "R11-F2-note-zero-unseen",
-    "file": "Service.qml",
-    "find": "      if (parts[0] === \"0\") root.noteSaysNone = true\n",
-    "replace": "",
-    "why": "after a shell restart, a note of 0 reads as no note: the held off is lost",
-    "from": "round11"
-  },
-  {
     "name": "R11-F4-giveback-no-identity",
     "file": "Service.qml",
     "find": "(target === Model.OFF_TEMP || (outside && target >= Model.FRESH_TEMP)) && reply === \"ok\"",
@@ -2797,5 +2461,389 @@
     "replace": "",
     "why": "the end of the bedtime fade isn't a due moment",
     "from": "review11-fit"
+  },
+  {
+    "name": "redesign-reload-clears",
+    "file": "Service.qml",
+    "find": "    if (!leaving) {\n",
+    "replace": "    if (false) {\n",
+    "why": "a reload or graceful restart clears the screen again (the knot the redesign removed)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-removal-never-clears",
+    "file": "Service.qml",
+    "find": "    var leaving = registryGiven && (!pluginRegistry || !pluginRegistry.enabled)\n",
+    "replace": "    var leaving = false\n",
+    "why": "removing or disabling Locus leaves its tint, dimming and deep red on",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-unknown-registry-clears",
+    "file": "Service.qml",
+    "find": "    var leaving = registryGiven && (!pluginRegistry || !pluginRegistry.enabled)\n",
+    "replace": "    var leaving = !pluginRegistry || !pluginRegistry.enabled\n",
+    "why": "without Omarchy's registry view, every reload clears the screen",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-disable-unseen",
+    "file": "Service.qml",
+    "find": "    var leaving = registryGiven && (!pluginRegistry || !pluginRegistry.enabled)\n",
+    "replace": "    var leaving = registryGiven && !pluginRegistry\n",
+    "why": "a disable that leaves the registry view saying disabled isn't seen as Locus going away",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-removal-blind",
+    "file": "Service.qml",
+    "find": "      + 'if ! { { [ -n \"$1\" ] && [ \"$t\" = \"$1\" ]; } || { [ -n \"$4\" ] && [ \"$t\" = \"$4\" ]; }; }; then '",
+    "replace": "      + 'if false; then '",
+    "why": "removal clears without looking: a change made since the last look is wiped (R4-F3, R4-F5)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-removal-tint-gone",
+    "file": "Service.qml",
+    "find": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity '",
+    "replace": "        + 'true '",
+    "why": "removal leaves the tint on",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-removal-without-identity",
+    "file": "Service.qml",
+    "find": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity '",
+    "replace": "        + 'timeout 3 hyprctl hyprsunset temperature 6500 '",
+    "why": "removal leaves 6500K's faint tint instead of identity",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-removal-note-claims-neutral-not",
+    "file": "Service.qml",
+    "find": "        + '&& { [ -z \"$3\" ] || printf \"6500 m 0\\\\n\" > \"$3\"; }' + refresh,",
+    "replace": "        + '' + refresh,",
+    "why": "turned back on at night after a removal, the neutral screen it left is taken for turned off elsewhere",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-removal-foreign-note",
+    "file": "Service.qml",
+    "find": "      + 'case $t in \"\"|*[!0-9]*) ;; *) [ -z \"$3\" ] || printf \"%s t 0\\\\n\" \"$t\" > \"$3\" ;; esac; exit 0; fi; '",
+    "replace": "      + 'exit 0; fi; '",
+    "why": "a removal that finds someone else's tint leaves the note claiming the screen for Locus (R9-L2)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-giveback-note-mine",
+    "file": "Service.qml",
+    "find": "timeout 3 hyprctl hyprsunset temperature \"$2\" && { [ -z \"$3\" ] || printf \"%s t 0\\\\n\" \"$2\" > \"$3\"; }",
+    "replace": "timeout 3 hyprctl hyprsunset temperature \"$2\" && { [ -z \"$3\" ] || printf \"%s m 0\\\\n\" \"$2\" > \"$3\"; }",
+    "why": "a tint given back at removal is noted as Locus's own (R3-M1, R6-F2)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-removal-no-refresh",
+    "file": "Service.qml",
+    "find": "      var refresh = screenShown < Model.FRESH_TEMP ? \"; omarchy-shell -q nightlight refresh\" : \"\"\n",
+    "replace": "      var refresh = \"\"\n",
+    "why": "removal at night leaves Omarchy's Night Light icon lit (R4-FF3)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-note-always-mine",
+    "file": "Service.qml",
+    "find": "    var text = Model.noteText({ shown: screenShown, mine: !externalHold, dim: dimmedByUs,\n",
+    "replace": "    var text = Model.noteText({ shown: screenShown, mine: true, dim: dimmedByUs,\n",
+    "why": "the note claims a tint set elsewhere for Locus: a reload or restart takes it over (R1-M2, R3-M1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-note-preview-over-hand",
+    "file": "Service.qml",
+    "find": "      preview: previewing && !externalHold, outside: previewOutside || 0, was: applySettled ? 0 : screenConfirmed })\n",
+    "replace": "      preview: previewing, outside: previewOutside || 0, was: applySettled ? 0 : screenConfirmed })\n",
+    "why": "a change seen during a preview is noted as the preview's: a crash then clears it",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-note-no-dim",
+    "file": "Service.qml",
+    "find": "  onDimmedByUsChanged: writeNote()\n",
+    "replace": "",
+    "why": "the note doesn't say when Locus's dimming went on (R3-L3)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-note-written-before-look",
+    "file": "Service.qml",
+    "find": "  function writeNote() {\n    if (lastPlanOn === null) return\n",
+    "replace": "  function writeNote() {\n",
+    "why": "a new instance rewrites the note before its first look, claiming a tint set elsewhere",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-note-file-never-written",
+    "file": "Service.qml",
+    "find": "    noteWritten = text\n    noteFile.setText(text)\n",
+    "replace": "    noteWritten = text\n",
+    "why": "a shell restart or crash finds no note",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-shown-forgotten-when-down",
+    "file": "Service.qml",
+    "find": "  onActualTempChanged: if (actualTemp !== null) screenShown = actualTemp\n",
+    "replace": "  onActualTempChanged: screenShown = actualTemp === null ? 0 : actualTemp\n",
+    "why": "an off set elsewhere is forgotten while hyprsunset is down, and the night comes back with it (R9-M1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-preview-flag-late",
+    "file": "Service.qml",
+    "find": "    // The note says a preview is on screen, at once: a crash during one left\n    // its tint, read as set elsewhere.\n    writeNote()\n",
+    "replace": "",
+    "why": "a crash right as a preview starts leaves its tint, read as set elsewhere (R7-F1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-first-look-takes-all",
+    "file": "Service.qml",
+    "find": "      externalHold = !first.own\n",
+    "replace": "      externalHold = false\n",
+    "why": "the first look takes a tint set elsewhere for Locus's own (R1-M2)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-first-look-no-own-level",
+    "file": "Service.qml",
+    "find": "      ownTarget = level\n      // hyprsunset reset itself since the note",
+    "replace": "      // hyprsunset reset itself since the note",
+    "why": "a fresh instance drops turned off elsewhere at its second look (R3-H1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-first-look-dim-ignored",
+    "file": "Service.qml",
+    "find": "      } else if (record && record.dim && gammaSent === null) {\n        dimmedByUs = true\n      }\n",
+    "replace": "      }\n",
+    "why": "Locus's dimming left by a crash stays after Locus is off or the night ends (R3-L3)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-first-look-no-giveback",
+    "file": "Service.qml",
+    "find": "      if (first.giveBack > 0) {\n",
+    "replace": "      if (false) {\n",
+    "why": "a reload during a preview over a tint set elsewhere loses that tint",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-giveback-not-held",
+    "file": "Service.qml",
+    "find": "        apply(first.giveBack, \"outside\")\n        externalHold = true\n",
+    "replace": "        apply(first.giveBack, \"outside\")\n",
+    "why": "a tint given back after a reload is taken for a new hand at the next look",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-first-look-off-leftover-kept",
+    "file": "Service.qml",
+    "find": "        else if (actualTemp !== null && actualTemp < Model.FRESH_TEMP) apply(Model.OFF_TEMP)\n      }\n    } else if (lastPlanOn !== planOn) {",
+    "replace": "      }\n    } else if (lastPlanOn !== planOn) {",
+    "why": "Locus off, a preview a crash stranded stays (R2-H2)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-shader-before-look",
+    "file": "Service.qml",
+    "find": "    if (lastPlanOn === null) return\n    // Nothing applied yet: only the start-up clear",
+    "replace": "    // Nothing applied yet: only the start-up clear",
+    "why": "a reload in deep red takes the shader off and puts it back (a blink, and an eval that empties configerrors)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-down-start-no-bookkeeping",
+    "file": "Service.qml",
+    "find": "        if (lastPlanOn === null) ownTarget = Model.OFF_TEMP\n",
+    "replace": "",
+    "why": "a start with hyprsunset down leaves Locus's own level unknown: a hold never ends (R5-F1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-note-shared-sessions",
+    "file": "Service.qml",
+    "find": "    return runtime === \"\" ? \"\" : runtime + \"/locus-note\" + (instance !== \"\" ? \"-\" + instance : \"\")\n",
+    "replace": "    return runtime === \"\" ? \"\" : runtime + \"/locus-note\"\n",
+    "why": "two Hyprland sessions share one note (R9-FF6)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-not-near-level",
+    "file": "Model.js",
+    "find": "  var near = nearKelvin(reading, shown, 8)\n",
+    "replace": "  var near = false\n",
+    "why": "the screen at Locus's own level isn't Locus's",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-raw-kelvin",
+    "file": "Model.js",
+    "find": "  var shown = hyprsunsetKelvin(level)\n  var near",
+    "replace": "  var shown = level\n  var near",
+    "why": "deep red (hyprsunset reads 1000) isn't recognized after a restart (R4-F2)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-no-was",
+    "file": "Model.js",
+    "find": "  if (record.mine && ((last > 0 && nearKelvin(reading, last, 8)) || (was > 0 && nearKelvin(reading, was, 8))))\n",
+    "replace": "  if (record.mine && last > 0 && nearKelvin(reading, last, 8))\n",
+    "why": "a reload or crash while a send of Locus's was unanswered takes its own screen for set elsewhere",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-forgets-last",
+    "file": "Model.js",
+    "find": "  if (record.mine && ((last > 0 && nearKelvin(reading, last, 8)) || (was > 0 && nearKelvin(reading, was, 8))))\n",
+    "replace": "  if (false)\n",
+    "why": "what Locus last put there isn't recognized after a reload",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-theirs-own",
+    "file": "Model.js",
+    "find": "  if (record.mine && ((last > 0 && nearKelvin(reading, last, 8)) || (was > 0 && nearKelvin(reading, was, 8))))\n",
+    "replace": "  if ((last > 0 && nearKelvin(reading, last, 8)) || (was > 0 && nearKelvin(reading, was, 8)))\n",
+    "why": "a tint set elsewhere, still showing, is taken over at a reload (R1-M2, R3-M1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-neutral-off-hand",
+    "file": "Model.js",
+    "find": "  if ((!want && neutral) || near) return { own: true, giveBack: 0 }\n",
+    "replace": "  if (near) return { own: true, giveBack: 0 }\n",
+    "why": "neutral while Locus wants neutral is taken for turned off elsewhere",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-profile-without-want",
+    "file": "Model.js",
+    "find": "  var profile = want && reading < FRESH_TEMP && reading === profileValue\n",
+    "replace": "  var profile = reading < FRESH_TEMP && reading === profileValue\n",
+    "why": "a profile's tint is taken over while Locus wants neutral",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-profile-identity",
+    "file": "Model.js",
+    "find": "  var profile = want && reading < FRESH_TEMP && reading === profileValue\n",
+    "replace": "  var profile = want && reading === profileValue\n",
+    "why": "an off held through the 07:00 identity profile is taken for the profile at a reload (R11-F2)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-no-profile",
+    "file": "Model.js",
+    "find": "  var profile = want && reading < FRESH_TEMP && reading === profileValue\n",
+    "replace": "  var profile = false\n",
+    "why": "a restart at a profile's value at night loses the night (R2-H2, R2-M1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-no-note-neutral-hand",
+    "file": "Model.js",
+    "find": "    return { own: neutral || near || profile, giveBack: 0 }\n  }\n  var last",
+    "replace": "    return { own: near || profile, giveBack: 0 }\n  }\n  var last",
+    "why": "the update from 2.0.0 at night loses the night (R5-FF1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-no-reset",
+    "file": "Model.js",
+    "find": "  var reset = reading === FRESH_TEMP && last !== FRESH_TEMP\n",
+    "replace": "  var reset = false\n",
+    "why": "hyprsunset restarted while no Locus ran: the night is taken for turned off elsewhere",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-reset-ends-off",
+    "file": "Model.js",
+    "find": "  if (reset) return { own: record.mine || last < FRESH_TEMP, giveBack: 0 }\n",
+    "replace": "  if (reset) return { own: true, giveBack: 0 }\n",
+    "why": "an off set elsewhere doesn't survive hyprsunset's reset across a restart (R9-M1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-reset-keeps-tint",
+    "file": "Model.js",
+    "find": "  if (reset) return { own: record.mine || last < FRESH_TEMP, giveBack: 0 }\n",
+    "replace": "  if (reset) return { own: record.mine, giveBack: 0 }\n",
+    "why": "a tint set elsewhere, gone with a reset, still holds the screen neutral",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-preview-any-reading",
+    "file": "Model.js",
+    "find": "    return { own: (!want && neutral) || near || profile, giveBack: 0 }\n  }\n  // A reset keeps",
+    "replace": "    return { own: true, giveBack: 0 }\n  }\n  // A reset keeps",
+    "why": "a tint set elsewhere during a preview is cleared at a reload (R9-L2)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-preview-not-own",
+    "file": "Model.js",
+    "find": "    if (last > 0 && nearKelvin(reading, last, 8)) return { own: true, giveBack: record.outside }\n",
+    "replace": "",
+    "why": "a preview a crash stranded is read as set elsewhere (R7-F1)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-preview-no-giveback",
+    "file": "Model.js",
+    "find": "    if (last > 0 && nearKelvin(reading, last, 8)) return { own: true, giveBack: record.outside }\n",
+    "replace": "    if (last > 0 && nearKelvin(reading, last, 8)) return { own: true, giveBack: 0 }\n",
+    "why": "a reload during a preview over a tint set elsewhere loses that tint",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-preview-reset-giveback",
+    "file": "Model.js",
+    "find": "    if (reset) return { own: true, giveBack: 0 }\n    if (last > 0",
+    "replace": "    if (last > 0",
+    "why": "after hyprsunset reset during a preview, a tint it removed is put back",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-note-parse-loose",
+    "file": "Model.js",
+    "find": "      || (parts[2] !== \"0\" && parts[2] !== \"1\")) return null\n",
+    "replace": "      ) return null\n",
+    "why": "text that isn't a note (a bad dimming field) is read as one",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-shader-base-shared",
+    "file": "warm-shader.sh",
+    "find": "[[ ${HYPRLAND_INSTANCE_SIGNATURE:-} =~ ^[A-Za-z0-9_]+$ ]] && base_file=",
+    "replace": "false && base_file=",
+    "why": "two Hyprland sessions share the shader under Locus's deep red (R9-FF6)",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-note-no-was",
+    "file": "Service.qml",
+    "find": ", was: applySettled ? 0 : screenConfirmed })",
+    "replace": " })",
+    "why": "a reload while a send is unanswered can take Locus's own screen for set elsewhere",
+    "from": "redesign"
+  },
+  {
+    "name": "redesign-fl-between-again",
+    "file": "Model.js",
+    "find": "  var was = record.was > 0 ? hyprsunsetKelvin(record.was) : 0\n",
+    "replace": "  var was = record.was > 0 ? hyprsunsetKelvin(record.was) : (reading - last) * (reading - shown) <= 0 ? reading : 0\n",
+    "why": "a value merely between the note and Locus's level (set while no Locus ran) is taken for a fade cut short",
+    "from": "redesign"
   }
 ]

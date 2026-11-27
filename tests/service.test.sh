@@ -37,6 +37,8 @@ state="$dir/state"
 settings_dir="$home/.local/state/omarchy/settings"
 signature=locustest
 sock="$dir/run/hypr/$signature/.hyprsunset.sock"
+# The note Locus keeps of the screen for the next instance (Model.noteText).
+note="$dir/run/locus-note-$signature"
 mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/.config/hypr" "$settings_dir" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run/hypr/$signature" "$state"
 chmod 700 "$dir/run"
 [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
@@ -147,7 +149,10 @@ import "file://$dir/repo" as L
 import "file://$dir/repo/Model.js" as M
 ShellRoot {
   // In a Loader, so a test can remove the service and add it back (teardown).
-  Loader { id: svcLoader; sourceComponent: Component { L.Service {} } }
+  Loader { id: svcLoader; sourceComponent: Component { L.Service { pluginRegistry: fakeRegistry } } }
+  // What Omarchy hands a plugin's service: its own view of the registry,
+  // destroyed before the service when the plugin is disabled or removed.
+  QtObject { id: fakeRegistry; property bool enabled: true }
   readonly property var svc: svcLoader.item
   // What Omarchy's bar hands a widget. shell is null, so the panel finds the
   // service through Registry.js.
@@ -213,7 +218,11 @@ ShellRoot {
         indicatorActive: indicatorLoader.item ? indicatorLoader.item.active : null,
         indicatorTooltip: indicatorLoader.item ? indicatorLoader.item.activeTooltipText : "",
         dayViewKey: svc.dayViewCache ? svc.dayViewCache.key : "", graceLeft: svc.profileGraceUntil - Date.now(),
-        editingLocation: p ? p.editingLocation : null
+        editingLocation: p ? p.editingLocation : null,
+        cursorActive: p ? p.cursorActive : null, cursorTarget: p ? p.cursorTarget : "", cursorCol: p ? p.cursorCol : -1,
+        presetsCursor: find(p, "presets") ? find(p, "presets").cursorIndex : -2,
+        restartShown: !!find(p, "restartNeeded") && find(p, "restartNeeded").visible,
+        restartText: find(p, "restartNeeded") ? find(p, "restartNeeded").text : ""
       })
     }
     // A wheel event on a panel row, through the row's own wheel().
@@ -328,6 +337,24 @@ ShellRoot {
     // The second monitor's panel taken away (a monitor unplugged, a bar rebuilt) and back.
     function dropPanel2(): string { panel2.active = false; return "ok" }
     function addPanel2(): string { panel2.active = true; return "ok" }
+    // The location field: what kind of item it is, its text, and whether
+    // it's all selected ("none" while it isn't there).
+    function fieldState(): string {
+      var f = find(panelLoader.item, "locationField")
+      if (!f || !f.visible) return "none"
+      return (String(f).indexOf("LocationField") === 0 ? "LocationField" : String(f)) + "|" + f.text + "|" + f.selected
+    }
+    // Text typed into it, and its keys as it handles them.
+    function fieldType(text: string): string { find(panelLoader.item, "locationField").type(text); return "ok" }
+    function fieldKey(which: string): string {
+      var f = find(panelLoader.item, "locationField")
+      if (which === "enter") f.accepted()
+      else if (which === "escape") f.escaped()
+      else if (which === "backspace") f.erase(false)
+      return "ok"
+    }
+    // A text in the panel as shown ("hidden" when it isn't).
+    function shownText(name: string): string { var t = find(panelLoader.item, name); return t && t.visible ? t.text : "hidden" }
     // A panel property set from JSON (editingLocation...).
     function pokePanel(name: string, json: string): string { panelLoader.item[name] = JSON.parse(json); return "ok" }
     // Daylight saving in the shell's own JavaScript engine (QV4 builds local
@@ -355,11 +382,18 @@ ShellRoot {
     // A look, then a preview's send before its answer: the answer (the old
     // value) must not be judged against the new target and taken for a hand.
     function lookThenPreview(kelvin: int): string { svc.startProbe(); svc.preview(kelvin); return "ok" }
-    // Remove the service (its teardown runs) and add it back, as a plugin reload does.
+    // The service unloaded as a plugin reload or update does (its teardown
+    // runs; Omarchy's registry view stays): load() is the new instance.
     function unload(): string { svcLoader.active = false; return "ok" }
+    // Locus disabled or removed: Omarchy destroys its registry view first,
+    // then the service. load() is Locus turned back on.
+    function remove(): string { svc.pluginRegistry = null; svcLoader.active = false; return "ok" }
+    // Disabled while the view lingers (the order isn't promised): enabled false.
+    function disable(): string { fakeRegistry.enabled = false; svcLoader.active = false; return "ok" }
     // (Omarchy rebuilds the widget too on a reload; here the panel stays, so
     // it's handed the new service.)
     function load(): string {
+      fakeRegistry.enabled = true
       svcLoader.active = true
       if (panelLoader.item) panelLoader.item.service = svcLoader.item
       return "ok"
@@ -524,17 +558,36 @@ check "...Back to schedule warms it again" "$(await sun 2700 4),$(st '.statusLin
 echo 6500 > "$state/sunset"; qs_look; sleep 0.5; t unload; sleep 0.5; before=$(requests); t load
 check "turned off elsewhere, then a reload: still left alone (R1-M2)" "$(await "st '.statusLine | test(\"^Turned off elsewhere\")'" true 6),$(sun),$(since "$before" | grep -c '^temperature [0-9]')" "true,6500,0"
 t poke previewMilliseconds 3000; ctl resume >/dev/null; await sun 2700 4 >/dev/null; sleep 2.5
-echo 4000 > "$state/sunset"; qs_look; sleep 0.5; t unload; sleep 1
+echo 4000 > "$state/sunset"; qs_look; sleep 0.5; t remove; sleep 1
 check "removing Locus leaves a tint set elsewhere alone" "$(sun)" "4000"
 t load; t poke previewMilliseconds 3000
 check "...added back: a hand-set 4000K at night is still someone else's, left alone (R2-H2)" "$(await 'st .externalHold' true 6),$(sun)" "true,4000"
 ctl resume >/dev/null
 check "...Back to schedule" "$(await sun 2700 4)" "2700"
-# A reload whose old instance's cleanup is slow to land: the new one's first
-# look waits for it, so it isn't taken for "turned off elsewhere" (R1-L19).
-touch "$state/slow"; t unload; t load; sleep 4; qs_look; sleep 0.5; rm -f "$state/slow"
-check "a quick reload with a slow cleanup: warm, not turned off elsewhere, and not left at identity (R1-L19, R5-F3)" "$(sun),$(st .externalHold),$(cat "$state/identity")" "2700,false,0"
-t poke previewMilliseconds 3000
+# A quick reload at night: the screen is never cleared, so there's no
+# cleanup for the new instance to wait for or to tell from a hand turning the
+# tint off (R1-L19, R5-F3).
+before=$(requests); t unload; t load; sleep 2; qs_look; sleep 0.5
+check "a quick reload at night: the screen never cleared, the night stays (R1-L19, R5-F3)" "$(sun),$(st .externalHold),$(cat "$state/identity"),$(since "$before" | grep -c -E '^temperature 6500|^identity')" "2700,false,0,0"
+t poke previewMilliseconds 3000; sleep 2.5
+# Locus disabled (Omarchy's registry view still there, saying disabled): as
+# removal. Turned back on at night, the night comes back: the teardown's note
+# says the neutral screen it left is Locus's.
+t disable; sleep 1.5
+check "disabled at night: the tint comes off, and the note says that neutral screen is Locus's" "$(sun),$(cat "$state/identity"),$(cat "$note")" "6500,1,6500 m 0"
+t load; t poke previewMilliseconds 3000
+check "...turned back on: the night comes back, not turned off elsewhere" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
+sleep 2.5
+# Removed, Omarchy's toggle at 4000K while Locus is gone, added back: left alone.
+t remove; sleep 1.5; echo 4000 > "$state/sunset"
+t load; t poke previewMilliseconds 3000
+check "removed, 4000K set elsewhere meanwhile, added back: left alone" "$(await 'st .externalHold' true 6),$(sun)" "true,4000"
+ctl resume >/dev/null; await sun 2700 4 >/dev/null; sleep 2.5
+# Without Omarchy's registry view a teardown can't tell removal from a
+# reload, and leaves the screen as it is.
+t poke registryGiven false; t remove; sleep 1.5
+check "no registry view from Omarchy: the teardown leaves the screen as it is" "$(sun),$(cat "$state/identity")" "2700,0"
+t load; t poke previewMilliseconds 3000; sleep 2
 
 # Pausing for an app, and for real fullscreen only (rule 4: bit 2), the
 # fullscreen read from Hyprland through its own events.
@@ -576,7 +629,7 @@ ctl preview 2000 >/dev/null; sleep 0.5; echo 4000 > "$state/sunset"; qs_look; sl
 check "something else sets 4000K during a preview" "$(st .externalHold)" "true"
 check "...the preview's end leaves it (R2-L2)" "$(await 'st .previewing' false 5),$(sun),$(st .externalHold)" "false,4000,true"
 # A preview over it, then Locus removed: the preview's value doesn't stay (R2-L3).
-ctl preview 2000 >/dev/null; sleep 0.5; t unload; sleep 1.5
+ctl preview 2000 >/dev/null; sleep 0.5; t remove; sleep 1.5
 check "removed during a preview over a tint set elsewhere: that tint comes back (R2-L3)" "$(sun)" "4000"
 t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
 check "...and the reloaded Locus leaves it, not taking the preview's value for its own (R3-M1)" "$(sun),$(st .externalHold)" "4000,true"
@@ -710,6 +763,7 @@ rm -f "$state/refuse"; ctl set 700 >/dev/null
 check "...the next step tries again" "$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 5)" "1"
 ctl set 800 >/dev/null
 check "800K: hyprsunset at its 1000K floor, and Locus's shader on" "$(await sun 1000 5),$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 5)" "1000,1"
+check "...the shader it went over remembered per Hyprland session (R9-FF6)" "$([ -f "$dir/run/locus/base-$signature" ] && echo yes || echo no)" "yes"
 sleep 1; runs=$(grep -c '^hyprctl getoption decoration:screen_shader' "$dir/calls.txt"); qs_look; qs_look; qs_look; sleep 1
 check "...the shader script isn't run again on later looks (rule 6)" "$(grep -c '^hyprctl getoption decoration:screen_shader' "$dir/calls.txt")" "$runs"
 check "...and 1000K isn't taken for a hand" "$(st .externalHold)" "false"
@@ -723,8 +777,17 @@ check "a config reload drops the shader: Locus puts it back" "$(await 'grep -c "
 
 # Removing Locus (or a reload) at night, deep red and dimmed: everything comes
 # off the screen; a reload then puts it back (not "turned off elsewhere").
-ctl dim on >/dev/null; await gam 80 5 >/dev/null
-t unload; sleep 1.5
+ctl dim on >/dev/null; await gam 80 5 >/dev/null; sleep 2.5
+# A reload there: nothing comes off the screen, deep red and dimming included,
+# and nothing neutral is sent; the deep red isn't even set again.
+evals() { grep -c '^hyprctl eval' "$dir/calls.txt" 2>/dev/null || true; }
+before=$(requests); ev=$(evals); t unload; sleep 1
+check "a reload at night in deep red, dimmed: tint, dimming and deep red all stay through it" "$(sun),$(gam),$(grep -c "/locus/warm-" "$state/shader")" "1000,80,1"
+t load; t poke previewMilliseconds 3000; sleep 3; qs_look; sleep 1
+check "...and after it: still the night, nothing neutral sent, no shader set again" "$(sun),$(gam),$(grep -c "/locus/warm-" "$state/shader"),$(since "$before" | grep -c -E '^temperature 6500|^identity|^gamma 100'),$(( $(evals) - ev )),$(st .externalHold)" "1000,80,1,0,0,false"
+restart_qs_graceful; sleep 2; qs_look; sleep 1
+check "...a graceful shell restart there (omarchy restart shell): the same" "$(sun),$(gam),$(grep -c "/locus/warm-" "$state/shader"),$(since "$before" | grep -c -E '^temperature 6500|^identity|^gamma 100'),$(st .externalHold)" "1000,80,1,0,false"
+t remove; sleep 1.5
 check "removed: tint, dimming and deep red all off (teardown), the matrix to identity" "$(sun),$(gam),$(cat "$state/shader"),$(cat "$state/identity")" "6500,100,,1"
 before=$(requests); t load
 check "...added back (a reload): the night comes back, not taken for a hand (R1-L19)" "$(await sun 1000 6),$(st .externalHold)" "1000,false"
@@ -733,7 +796,7 @@ t poke previewMilliseconds 3000
 ctl set 2700 >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
 # (Slow in its write: a run killed with the service while hyprctl is still
 # writing would otherwise leave deep red on, R2-L3.)
-touch "$state/sloweval"; ctl set 800 >/dev/null; sleep 0.3; t unload; sleep 4; rm -f "$state/sloweval"
+touch "$state/sloweval"; ctl set 800 >/dev/null; sleep 0.3; t remove; sleep 4; rm -f "$state/sloweval"
 check "removed while the deep-red script is still putting it on: it comes off too" "$(cat "$state/shader")" ""
 t load; t poke previewMilliseconds 3000; sleep 2
 ctl set 2700 >/dev/null; ctl dim off >/dev/null; await sun 2700 5 >/dev/null; await gam 100 5 >/dev/null
@@ -779,7 +842,7 @@ check "a change made elsewhere, then undone: no stale hold (R2-L4)" "$(st .exter
 # A crash left Locus's own barely warm 6100K in the day (a clear-down's last
 # step): a shell restart clears it, even with no note of the last value
 # (6000K and up while Locus wants neutral is its own).
-echo 6100 > "$state/sunset"; rm -f "$dir/run/locus-last"; restart_qs; qs_look; sleep 1; qs_look
+echo 6100 > "$state/sunset"; rm -f "$note"; restart_qs; qs_look; sleep 1; qs_look
 check "a crash left 6100K in the day: a shell restart clears it (R2-H2)" "$(await sun 6500 5),$(st .externalHold)" "6500,false"
 # The panel's slider over a tint set elsewhere. Locus on: Locus takes over
 # (Cody, 2026-11-25); in the day that's a preview, then Locus's own neutral.
@@ -842,7 +905,7 @@ before=$(requests); qs_look
 check "...and the next look goes through" "$(await "[ \$(since $before | grep -c '^temperature\$') -ge 1 ] && echo through" through 6)" "through"
 # Removing Locus while hyprsunset hangs: its cleanup gives up after 3 s, no
 # hyprctl left waiting (R2-L3).
-ctl preview 2500 >/dev/null; sleep 0.5; : > "$state/hung.pids"; touch "$state/hang"; t unload; sleep 4.5
+ctl preview 2500 >/dev/null; sleep 0.5; : > "$state/hung.pids"; touch "$state/hang"; t remove; sleep 4.5
 check "removed while hyprsunset hangs: no hyprctl left waiting (R2-L3)" "$(for pid in $(cat "$state/hung.pids"); do kill -0 "$pid" 2>/dev/null && echo "$pid"; done | wc -l)" "0"
 rm -f "$state/hang"; echo 6500 > "$state/sunset"; t load; t poke previewMilliseconds 3000; sleep 2
 
@@ -865,8 +928,10 @@ ctl resume >/dev/null; await sun 2700 5 >/dev/null
 # overwrite it (rule 1, and the README's promise about Omarchy's toggle).
 # Fade steps come at most every 5 s (Model.MIN_STEP_MS), so each window is 6 s.
 ctl fade 5 30 >/dev/null; ctl hours "$(hm now)" "$(hm '+3 hours')" >/dev/null; sleep 3
-first=$(sun); sleep 6
-check "a five-minute warm-up is under way" "$([ "$(sun)" -lt "$first" ] && [ "$(sun)" -gt 2700 ] && echo fading || echo "$first then $(sun)")" "fading"
+first=$(sun)
+# Awaited, not read once after 6 s: under load the next step came late (it
+# failed once beside four other runs).
+check "a five-minute warm-up is under way" "$(await "[ \$(sun) -lt $first ] && [ \$(sun) -gt 2700 ] && echo fading" fading 15)" "fading"
 echo 4000 > "$state/sunset"; qs_look; sleep 6
 check "...an outside change during it is left alone by the next steps (rule 1)" "$(sun),$(st .externalHold)" "4000,true"
 ctl resume >/dev/null; sleep 6
@@ -877,9 +942,9 @@ check "...Back to schedule picks the fade up again" "$([ "$(sun)" -ne 4000 ] && 
 ctl fade 60 30 >/dev/null; ctl hours "$(hm now)" "$(hm '+3 hours')" >/dev/null; sleep 4
 early=$(sun)
 check "an hour's warm-up starting: still above 6000K, and not cleared to identity after each step (R7 fit T5)" "$([ "$early" -ge 6000 ] && [ "$early" -lt 6500 ] && echo early || echo "$early"),$(cat "$state/identity")" "early,0"
-rm -f "$dir/run/locus-last"; restart_qs; qs_look; sleep 1
+rm -f "$note"; restart_qs; qs_look; sleep 1
 check "...a shell restart there (even with no note of the last value): Locus's own, not turned off elsewhere (R2-H2)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")')" "false,false"
-t unload; sleep 1.5
+t remove; sleep 1.5
 check "...removed there: its barely warm tint comes off too (R2-L3)" "$(sun)" "6500"
 # Omarchy's indicator is told to look once the tint crosses 6000K, not when
 # the plan turns on or Locus starts (hyprsunset still reads above 6000K then,
@@ -925,12 +990,12 @@ check "...turned off elsewhere, then a second reload within the minute: still of
 ctl resume >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
 t unload; sleep 0.5; echo 4000 > "$state/sunset"; t load; t poke previewMilliseconds 3000; sleep 2.5; qs_look; sleep 1
 check "a reload's cleanup, then 4000K set elsewhere before the first look: left alone (R3-L1)" "$(sun),$(st .externalHold)" "4000,true"
-# A shell killed mid switch-fade: the note still says where the fade began,
-# the screen is part-way, Locus's level is where it was going. Locus's own
-# (the "between" rule): the night goes on.
+# A shell killed during the switch fade, a step's send out but not answered:
+# the note has that step and the value before it, and the screen shows the
+# one before. Locus's own: the night goes on.
 ctl resume >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
-kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; echo 4000 > "$state/sunset"; printf '6500 0\n' > "$dir/run/locus-last"; relaunch_qs; qs_look
-check "killed mid switch-fade (the screen between the note and the night): the night goes on (R2-H2)" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; echo 4000 > "$state/sunset"; printf '3600 m 0 w4000\n' > "$note"; relaunch_qs; qs_look
+check "killed with a send of the switch fade unanswered (the screen at the value before it): the night goes on (R2-H2)" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
 sleep 2.5
 # 2500K set elsewhere at night (30 mireds from Locus's 2700K: not "near"),
 # then a shell restart: still someone else's.
@@ -1001,7 +1066,7 @@ echo 4000 > "$state/sunset"; qs_look; sleep 0.5
 ctl preview 2500 >/dev/null
 check "Locus off, a preview over a tint set elsewhere ends back at it" "$(await sun 2500 3),$(await sun 4000 6),$(st .externalHold)" "2500,4000,true"
 sleep 2.5
-check "...not noted as Locus's own" "$(awk '{ print $1 }' "$dir/run/locus-last" 2>/dev/null)" "0"
+check "...not noted as Locus's own" "$(awk '{ print $2 }' "$note" 2>/dev/null)" "t"
 before=$(requests); t unload; sleep 0.5; t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
 check "...a plugin reload leaves it (R3-M1)" "$(sun),$(st .externalHold),$(sends_since "$before")" "4000,true,0"
 before=$(requests); restart_qs; qs_look; sleep 1.5
@@ -1012,7 +1077,7 @@ check "...and so does a shell restart (R3-M1)" "$(sun),$(st .externalHold),$(sen
 ctl on >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; ctl set 4500 >/dev/null; await sun 4500 6 >/dev/null; sleep 2.5
 echo 4000 > "$state/sunset"; qs_look; sleep 0.6
 ctl bedtimetemp 2700 >/dev/null; ctl bedtime "$(hm '-1 hours')" >/dev/null; ctl bedtime on >/dev/null; sleep 1
-check "4000K set elsewhere, then bedtime's 2700K: still held, and the note no longer claims the screen" "$(sun),$(st .externalHold),$(awk '{ print $1 }' "$dir/run/locus-last")" "4000,true,0"
+check "4000K set elsewhere, then bedtime's 2700K: still held, and the note no longer claims the screen" "$(sun),$(st .externalHold),$(awk '{ print $2 }' "$note")" "4000,true,t"
 t unload; sleep 0.5; t load; t poke previewMilliseconds 3000; sleep 2.5; qs_look; sleep 1
 check "...a reload there: 4000K stays, held (R3-M1)" "$(sun),$(st .externalHold)" "4000,true"
 # The same with the hold first seen by a shell restart's first look.
@@ -1109,7 +1174,7 @@ check "...and at 1000K (R4-F2)" "$(st .externalHold),$(st '.statusLine | test("e
 # At 800K with no note of the last value: only the comparison with the level
 # itself, as hyprsunset reports it (1000), can say it's Locus's own.
 ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
-kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$dir/run/locus-last"; relaunch_qs; qs_look; sleep 2; qs_look; sleep 1
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$note"; relaunch_qs; qs_look; sleep 2; qs_look; sleep 1
 check "...at 800K with no note of the last value: still Locus's own (R4-F2)" "$(st .externalHold),$(st '.statusLine | test("elsewhere")')" "false,false"
 ctl set 1000 >/dev/null; await sun 1000 6 >/dev/null; sleep 2.5
 # Deep red taken off while Hyprland's read fails: taken off once it answers,
@@ -1130,7 +1195,7 @@ ctl resume >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
 # Removed during a preview over a tint set elsewhere, after a newer change
 # elsewhere: the newer one stays (R4-F5).
 ctl off >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5; echo 4000 > "$state/sunset"; qs_look; sleep 0.6
-ctl preview 2500 >/dev/null; sleep 0.5; echo 4500 > "$state/sunset"; qs_look; sleep 0.6; t unload; sleep 1.5
+ctl preview 2500 >/dev/null; sleep 0.5; echo 4500 > "$state/sunset"; qs_look; sleep 0.6; t remove; sleep 1.5
 check "removed during a preview, a newer tint set elsewhere during it: that one stays (R4-F5)" "$(sun)" "4500"
 t load; t poke previewMilliseconds 3000; sleep 2; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 check "...that tint undone after the reload: the hold ends (R2-L4 after a start: the first look knows Locus's level)" "$(st .externalHold)" "false"
@@ -1147,10 +1212,16 @@ echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 # comes back, and the reloaded Locus leaves it (it lies between the preview's
 # value and Locus's neutral, so the note must not claim the preview, R3-M1).
 echo 4000 > "$state/sunset"; qs_look; sleep 0.6
-ctl preview 2000 >/dev/null; sleep 0.5; t unload; sleep 1.5
+ctl preview 2000 >/dev/null; sleep 0.5; t remove; sleep 1.5
 check "removed in the day during a preview over a tint set elsewhere: that tint comes back" "$(sun)" "4000"
 t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
 check "...and the reloaded Locus leaves it (R3-M1)" "$(sun),$(st .externalHold)" "4000,true"
+# The same with a plugin reload: the screen is left to the new instance,
+# which ends the preview and gives that tint back itself.
+ctl preview 2000 >/dev/null; sleep 0.5; t unload; sleep 0.5
+check "a reload during a preview over a tint set elsewhere: the preview stays until the new instance looks" "$(sun),$(cat "$note")" "2000,2000 m 0 p4000"
+t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
+check "...which gives that tint back and leaves it" "$(await sun 4000 5),$(st .externalHold),$(awk '{ print $1, $2 }' "$note")" "4000,true,4000 t"
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 # Command-line typos are refused, the saved values kept (they reset to the
 # defaults, R4-F7).
@@ -1179,7 +1250,7 @@ check "...turned off elsewhere, then a graceful restart: still off, held" "$(sun
 ctl resume >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Removed at night, added back seconds later: it carries on (R4-FF2); and
 # removal tells Omarchy's Night Light icon to look again (R4-FF3).
-before=$(grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt"); t unload; sleep 1.5
+before=$(grep -c '^omarchy-shell -q nightlight refresh' "$dir/calls.txt"); t remove; sleep 1.5
 check "removed at night: Omarchy's Night Light icon told to look again, at neutral (R4-FF3)" "$(grep '^omarchy-shell -q nightlight refresh' "$dir/calls.txt" | tail -n +$((before + 1)) | tail -1 | sed 's/.*@//')" "6500"
 check "...the indicator, with no service: no right-click offer (R4-FF4)" "$(st '.indicatorTooltip | test("Right-click")')" "false"
 sleep 2; t load; t poke previewMilliseconds 3000; sleep 2; qs_look
@@ -1220,13 +1291,23 @@ echo 4000 > "$state/sunset"; qs_look; sleep 0.6
 ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null
 check "a tint set elsewhere in the day, then the evening's flip: Locus takes the screen back" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
 sleep 2.5
+# A warm-up starting under 4000K set elsewhere: taken over where it is, and
+# the warm-up joins it once it gets that warm, instead of clearing it and
+# warming up again from neutral (R8-FF4). A one-minute warm-up starting on
+# the minute (it reaches 4000K about 27 s in).
+ctl fade 1 30 >/dev/null; ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 6 >/dev/null; sleep 2.5
+echo 4000 > "$state/sunset"; qs_look; sleep 0.6
+secs=$(date +%-S); [ "$secs" -gt 12 ] && sleep $(( 61 - secs ))
+before=$(requests); ctl hours "$(hm now)" "$(hm '+3 hours')" >/dev/null; sleep 3; qs_look; sleep 0.5
+check "a warm-up starting under 4000K set elsewhere: taken over where it is, nothing cooler sent (R8-FF4)" "$(sun),$(st .externalHold),$(since "$before" | grep -c -E '^temperature ([4-9][0-9]{3})$')" "4000,false,0"
+check "...and the warm-up carries on from it once it's that warm" "$(await "[ \$(sun) -lt 4000 ] && echo on" on 45)" "on"
+ctl fade 60 30 >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # A start with hyprsunset not running (the usual login): the first look's
 # bookkeeping still happens: Omarchy's toggle on then off leaves no hold
-# (R2-L4), and the cleanup marker is used up (R5-F1).
+# (R2-L4, R5-F1), and the note is kept from then on.
 ctl off >/dev/null; await sun 6500 5 >/dev/null; sleep 2.5
-printf '%s\n' "$(( $(date +%s%3N) - 600000 ))" > "$dir/run/locus-cleared"
-kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; stop_sunset; relaunch_qs; qs_look; sleep 1
-check "a start with hyprsunset down: the cleanup marker is used up (R5-F1)" "$(awk '{ print $1 }' "$dir/run/locus-cleared")" "0"
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; stop_sunset; rm -f "$note"; relaunch_qs; qs_look; sleep 1
+check "a start with hyprsunset down: the note is kept from the first look on" "$(awk '{ print $2 }' "$note" 2>/dev/null)" "m"
 start_sunset 6000; sleep 0.4; echo 4000 > "$state/sunset"; sleep 3; qs_look; sleep 0.6
 check "...Omarchy's toggle on: held" "$(st .externalHold)" "true"
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
@@ -1251,7 +1332,7 @@ check "an on/off command with neither: refused, the setting kept (R5-F6)" "$(ctl
 # at `omarchy restart shell` cleared the night without a marker. With no note
 # at all in the runtime folder, a neutral screen is Locus's own (R5-FF1).
 ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
-kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$dir/run/locus-last" "$dir/run/locus-cleared"; echo 6500 > "$state/sunset"
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$note"; echo 6500 > "$state/sunset"
 relaunch_qs; qs_look; sleep 2; qs_look; sleep 1
 check "an update at night from a version with no note, its cleanup on screen: the night comes back (R5-FF1)" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
 sleep 2.5
@@ -1308,12 +1389,12 @@ t poke previewMilliseconds 10000; ctl preview 2500 >/dev/null; await sun 2500 3 
 restart_qs_graceful; qs_look; sleep 2; qs_look; sleep 1
 check "a graceful restart during a preview over 4000K set elsewhere: 4000K given back and left (R6-F2)" "$(await sun 4000 5),$(st .externalHold)" "4000,true"
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
-# A user action before the first look after a reload is that look's
-# bookkeeping too: the cleanup marker is used up (R6-F3).
+# A user action before the first look after a reload takes the screen over:
+# it's that look's bookkeeping too (R6-F3).
 ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 t unload; sleep 0.3; t load; for _ in $(seq 1 20); do [ "$(st .loaded)" = true ] && break; sleep 0.05; done; ctl off >/dev/null; sleep 2.5; t poke previewMilliseconds 3000
-check "a switch before the first look after a reload: the cleanup marker is used up (R6-F3)" "$(awk '{ print $1 }' "$dir/run/locus-cleared")" "0"
-await sun 6500 5 >/dev/null; sleep 2.5
+check "a switch before the first look after a reload: it takes the screen over, and the note says so (R6-F3)" "$(await sun 6500 5),$(st .externalHold),$(awk '{ print $1, $2 }' "$note")" "6500,false,6500 m"
+sleep 2.5
 # Strict review round 7.
 # A crash early in a preview (Locus off): the note says a preview was
 # showing, written at once, so the next start clears it (R7-F1).
@@ -1339,7 +1420,7 @@ check "an answered look resets the timed-out count" "$(valof timedOutLooks)" "0"
 # Removed during a preview over a tint set elsewhere, after an unseen change:
 # the teardown looks first and gives nothing back over the newer tint.
 echo 4000 > "$state/sunset"; qs_look; sleep 0.6
-ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4500 > "$state/sunset"; t unload; sleep 1.5
+ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4500 > "$state/sunset"; t remove; sleep 1.5
 check "removed during a preview, a newer tint set unseen: the teardown leaves it (it looks first)" "$(sun)" "4500"
 t load; t poke previewMilliseconds 3000; sleep 2; qs_look; sleep 1
 check "...and the reloaded Locus leaves it too: the note's preview flag isn't trusted after a reload" "$(sun),$(st .externalHold)" "4500,true"
@@ -1434,13 +1515,68 @@ ctl autolocation on >/dev/null; sleep 0.3; tq detected 48.86 2.35 >/dev/null; sl
 check "a detected place is kept while detection is on" "$(statefile '.detected.latitude')" "48.86"
 check "...the detect button turns detection off and forgets the place" "$(clk location.detect),$(await 'statefile .detected' null 3),$(ctl status | jq -r .autoLocation)" "ok,null,false"
 check "the edit button opens the place field" "$(clk location.edit),$(st .editingLocation)" "ok,true"
+# The field isn't a native text input (Qt reads the clipboard into those by
+# itself; the marketplace blocks them): LocationField.qml, its text a string.
+check "...Locus's own field, empty for an automatic place (R10-FF5)" "$(tq fieldState)" "LocationField||false"
+tq fieldType "abc" >/dev/null; tq fieldKey enter >/dev/null; sleep 0.3
+check "...an entry it can't read: said, still open, all selected to be typed over" "$(st .editingLocation),$(tq fieldState),$(tq shownText locationStatus | grep -c .)" "true,LocationField|abc|true,1"
+tq fieldType "52.52, 13.40" >/dev/null
+check "...typing replaces the selection" "$(tq fieldState)" "LocationField|52.52, 13.40|false"
+tq fieldKey enter >/dev/null; sleep 0.5
+check "...Enter saves the coordinates and closes it" "$(st .editingLocation),$(statefile .latitude),$(tq fieldState)" "false,52.52,none"
+clk location.edit >/dev/null; sleep 0.3
+check "...opened again: the typed coordinates in it" "$(tq fieldState)" "LocationField|52.52, 13.4|false"
+tq fieldKey backspace >/dev/null; tq fieldKey escape >/dev/null; sleep 0.3
+check "...Escape closes it, nothing saved" "$(st .editingLocation),$(statefile .latitude)" "false,52.52"
+ctl location "" >/dev/null; sleep 0.5
+# The keyboard cursor (R8-FF5): hidden until Up or Down, which shows it on
+# the slider; Left and Right then act on the row it's on, Enter presses it.
+t realpanel 1 false; sleep 0.2; t realpanel 1 true; sleep 0.3
+check "the panel opens with the keyboard cursor hidden" "$(st .cursorActive)" "false"
+t key 0 1; sleep 0.2
+check "...Down shows it on the temperature slider" "$(st .cursorActive),$(st .cursorTarget)" "true,temperatureSlider"
+t key 0 1; sleep 0.2
+check "...Down again: the presets, at the one in use" "$(st .cursorTarget),$(st .presetsCursor)" "presets,$(st .cursorCol)"
+t key 1 0; sleep 0.2; col=$(st .cursorCol); want=$(ctl status | jq -r '.savedTemperature'); t keyEnter; sleep 0.5
+check "...Right then Enter: the next preset chosen" "$([ "$(ctl status | jq -r .savedTemperature)" != "$want" ] && echo chosen),$(st .presetsCursor)" "chosen,$col"
+ctl set 2700 >/dev/null; sleep 0.5
+t key 0 -1; sleep 0.2; t key 0 -1; sleep 0.2
+check "...Up twice: the holds row, its first button" "$(st .cursorTarget)" "hold.on"
+for _ in $(seq 1 12); do [ "$(st .cursorTarget)" = row.ramp ] && break; t key 0 1; sleep 0.1; done
+ramp=$(ctl status | jq -r .ramp); t keyEnter; sleep 0.5
+check "...down to Gradual: Enter flips its switch" "$(st .cursorTarget),$(ctl status | jq -r .ramp)" "row.ramp,$([ "$ramp" = true ] && echo false || echo true)"
+t keyEnter; sleep 0.5
+t key 0 -1; sleep 0.2
+o=$(ctl status | jq -r .sunsetOffset); t key 1 0; sleep 0.6
+check "...up to Start: Right steps it" "$(st .cursorTarget),$(await 'ctl status | jq -r .sunsetOffset' $((o + 15)) 3)" "row.offset,$((o + 15))"
+t key -1 0; sleep 0.6
+ctl schedule custom >/dev/null; sleep 0.3; t key 0 1; sleep 0.2
+check "...its row gone with a mode change: back on the slider at the next key" "$(st .cursorTarget)" "temperatureSlider"
+ctl schedule sun >/dev/null; sleep 0.3
+for _ in $(seq 1 12); do [ "$(st .cursorTarget)" = header ] && break; t key 0 -1; sleep 0.1; done
+t key 0 -1; sleep 0.2
+check "...at the top, the header's switch, and it stays there" "$(st .cursorTarget)" "header"
+t keyEnter; sleep 0.5
+check "...Enter there turns Locus on" "$(ctl status | jq -r .enabled)" "true"
+ctl off >/dev/null; await sun 6500 5 >/dev/null
+t realpanel 1 false; sleep 0.2; t realpanel 1 true; sleep 0.2
+check "...closing and opening the panel hides it" "$(st .cursorActive)" "false"
+t key 1 0; sleep 0.8
+check "...hidden, Right still changes the temperature" "$(st .cursorActive),$(ctl status | jq -r .savedTemperature)" "false,2600"
+ctl set 2700 >/dev/null; sleep 0.5
+# An update installed but the shell not restarted (R6-FF4): Omarchy hands
+# over the new manifest while the old code runs.
+t poke manifest '{"version":"9.9.9"}'; sleep 0.3
+check "a newer version installed: status and the panel say to restart the shell" "$(ctl status | jq -r '[.version, .installedVersion, .restartNeeded] | join(",")'),$(st .restartShown),$(st .restartText)" "$(jq -r .version "$repo/manifest.json"),9.9.9,true,true,Locus 9.9.9 is installed: run omarchy restart shell to finish updating"
+t poke manifest null; sleep 0.3
+check "...the same version: nothing said" "$(ctl status | jq -r .restartNeeded),$(st .restartShown)" "false,false"
 t realpanel 1 false; sleep 0.3
 ctl schedule custom >/dev/null; ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Dimming that starts over a tint that settled long before (23:30 over the
 # night): noted at once, so a shell killed after it doesn't restart dimmed
 # with Locus off (R7 fit T6, R3-L3).
 ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; await gam 80 5 >/dev/null
-check "dimming starts over a settled tint: the note says so at once (R7 fit T6)" "$(await "awk '{ print \$2 }' '$dir/run/locus-last'" 1 1)" "1"
+check "dimming starts over a settled tint: the note says so at once (R7 fit T6)" "$(await "awk '{ print \$3 }' '$note'" 1 1)" "1"
 kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null
 jq -c '.enabled = false' "$settings_dir/locus-state.json" > "$dir/state.tmp" && chmod 600 "$dir/state.tmp" && mv "$dir/state.tmp" "$settings_dir/locus-state.json"
 relaunch_qs; qs_look
@@ -1451,7 +1587,7 @@ ctl dim off >/dev/null; ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.
 # user had before is put back (R7-FF2).
 printf '%s' "$dir/mine.frag" > "$state/shader"; ctl set 800 >/dev/null
 await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
-mv "$dir/repo/warm-shader.sh" "$dir/warm-shader.away"; t unload; sleep 2
+mv "$dir/repo/warm-shader.sh" "$dir/warm-shader.away"; t remove; sleep 2
 check "removed with its folder already gone: the deep red off, the user's own shader back (R7-FF2)" "$(cat "$state/shader"),$(sun)" "$dir/mine.frag,6500"
 mv "$dir/warm-shader.away" "$dir/repo/warm-shader.sh"; t load; t poke previewMilliseconds 3000; sleep 2
 ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' "$dir/mine.frag" 6 >/dev/null; : > "$state/shader"; sleep 2.5
@@ -1513,7 +1649,7 @@ chmod +x "$dir/repo/warm-shader.sh"; sleep 2.5
 # A shader the user set over Locus's deep red stays at removal (the teardown
 # takes off only a shader in Locus's own folder).
 printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/theirs.frag"
-printf '%s' "$dir/theirs.frag" > "$state/shader"; t unload; sleep 2
+printf '%s' "$dir/theirs.frag" > "$state/shader"; t remove; sleep 2
 check "a shader set over Locus's deep red, then removal: that shader stays" "$(cat "$state/shader")" "$dir/theirs.frag"
 t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Hyprland says [[EMPTY]] for a screen shader nothing has set yet: that's no
@@ -1672,17 +1808,19 @@ check "a dimming change refused: tried again once hyprsunset takes it" "$refused
 ctl dim off >/dev/null; await gam 100 5 >/dev/null; sleep 2.5
 # Removed while a send of Locus's own is still in flight (its answer not in
 # yet): the teardown's look accepts it, and the tint comes off (R9-N2).
-touch "$state/slowreply"; ctl set 2500 >/dev/null; sleep 2.7; t unload; rm -f "$state/slowreply"; sleep 3
+touch "$state/slowreply"; ctl set 2500 >/dev/null; sleep 2.7
+check "a send whose answer is still to come: the note has its value and the one before it" "$(awk '{ print $1, $2, $NF }' "$note")" "2500 m w2700"
+t remove; rm -f "$state/slowreply"; sleep 3
 check "removed with a send's answer still to come: the tint comes off (R9-N2)" "$(sun)" "6500"
 t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Removed during the switch fade, one step on its way and the rest queued
 # behind it (the last, 6500K): that step doesn't stay on screen (R10-F3).
-touch "$state/slowreply"; ctl off >/dev/null; sleep 2.5; t unload; rm -f "$state/slowreply"; sleep 3
+touch "$state/slowreply"; ctl off >/dev/null; sleep 2.5; t remove; rm -f "$state/slowreply"; sleep 3
 check "removed during the switch fade off, a step still on its way: cleared to identity (R10-F3)" "$(sun),$(cat "$state/identity")" "6500,1"
 t load; t poke previewMilliseconds 3000; sleep 2; ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Removed while Locus's first dimming change hasn't been answered: it comes
 # off too (R10-F3).
-touch "$state/slowreply"; ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; sleep 2.7; t unload; rm -f "$state/slowreply"; sleep 3
+touch "$state/slowreply"; ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; sleep 2.7; t remove; rm -f "$state/slowreply"; sleep 3
 check "removed with its first dimming change unanswered: full brightness again (R10-F3)" "$(gam)" "100"
 t load; t poke previewMilliseconds 3000; sleep 2; ctl dim off >/dev/null; await gam 100 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Back as the checks below expect: Locus off, Sun mode, no dimming.

@@ -8,6 +8,11 @@ var EXTRA_STEPS = 10 // Shader strengths below HYPRSUNSET_MIN
 // is recognized, and below the 6000K line that this plugin and
 // omarchy-toggle-nightlight both read as off.
 var MAX_TEMP = 5500
+// The version of this code, kept equal to manifest.json's by a test. After an
+// update the shell keeps running the old code until it restarts (a plugin
+// reload reuses what it compiled), while Omarchy hands the service the new
+// manifest: the two differing means a restart is due.
+var VERSION = "2.0.1"
 var OFF_TEMP = 6500 // Reported while off, matching omarchy-toggle-nightlight
 var FRESH_TEMP = 6000 // hyprsunset's default: reported right after it starts, and after an identity profile or one with no temperature
 var DAY_MS = 86400000
@@ -316,7 +321,7 @@ function realFullscreen(bits) {
 }
 
 // Omarchy's own screensaver runs fullscreen: not a reason to pause the night
-// (it went neutral and full brightness while it ran, R6-FF2). Listing it by
+// (it went neutral and full brightness while it ran). Listing it by
 // hand still works.
 var SCREENSAVER_CLASS = "org.omarchy.screensaver"
 
@@ -676,7 +681,7 @@ function sunTimes(nowMs, latitude, longitude) {
 
 // Whether a Sun mode edge (a night's start or end) is the polar night's
 // noon, where the sun never rose: no warm-up or clear-down there. They once
-// cleared the screen to nearly neutral around noon every day (R3-L4).
+// cleared the screen to nearly neutral around noon every day.
 function polarEdge(settings, location, at) {
   return settings.mode === "sun" && !!location && sunTimes(at, location.latitude, location.longitude).noDay === true
 }
@@ -747,12 +752,12 @@ function localAt(nowMs, dayOffset, minutes) {
   // time at a clock change is where JavaScript engines disagree (the shell's
   // QV4 moves a skipped time back and picks the second of a repeated one;
   // node the opposite, so node-only tests passed for code the shell ran
-  // differently: R6-F4). Each offset in force around the day gives a
+  // differently). Each offset in force around the day gives a
   // candidate; the earliest that really shows the wanted time is the first
-  // occurrence (R2-L5).
+  // occurrence.
   var offsets = []
   // Offsets run from -12 to +14 hours, so the probes reach a day and two
-  // hours either side (12 hours missed UTC+13 and +13:45, R7-F3).
+  // hours either side (12 hours missed UTC+13 and +13:45).
   var probes = []
   for (var p = -26; p <= 26; p += 2) probes.push(wall + p * 3600000)
   for (var i = 0; i < probes.length; i++) {
@@ -770,7 +775,7 @@ function localAt(nowMs, dayOffset, minutes) {
   }
   if (best !== null) return best
   // A time the clock skips (spring forward): the moment the clock jumps,
-  // between the candidates (R5-F5: Custom hours starting in the gap were
+  // between the candidates (Custom hours starting in the gap were
   // warm a whole day).
   var lo = Math.min.apply(null, candidates)
   var hi = Math.max.apply(null, candidates)
@@ -790,7 +795,7 @@ function localAt(nowMs, dayOffset, minutes) {
 function sunOn(settings, sun) {
   if (sun.noNight) return sun.sunset
   // The polar night: no sunset to start after, so no gap at its noon (a Start
-  // after sunset left one, neutral, every day: R4-F4).
+  // after sunset left one, neutral, every day).
   if (sun.noDay) return sun.sunset
   return Math.max(sun.sunrise, sun.sunset - settings.sunsetOffset * MINUTE_MS)
 }
@@ -803,7 +808,7 @@ function scheduleAt(settings, location, nowMs) {
     if (nowMs < today.sunrise) {
       // Before sunrise is the night, unless the evening's start (a late
       // sunset, Start after it) falls past the solar day's turn: then it
-      // hasn't started yet (it once turned on at solar midnight, R4-F4).
+      // hasn't started yet (it once turned on at solar midnight).
       // A start after sunrise skips the night (a short one, near the
       // midnight sun).
       var evening = sunOn(settings, sunTimes(nowMs - DAY_MS, location.latitude, location.longitude))
@@ -882,9 +887,6 @@ function nearKelvin(a, b, mireds) {
   return Math.abs(1000000 / a - 1000000 / b) <= mireds
 }
 
-function betweenKelvin(k, a, b) {
-  return (k - a) * (k - b) <= 0
-}
 
 // When the plan's on/off next really changes (0: never by itself), looking
 // past a hold's end, which may leave it as it was ("Off till morning" ends at
@@ -1142,7 +1144,7 @@ function isVisibleStep(from, to, target) {
   if (from === to) return false
   if (to === target || to === OFF_TEMP) return true
   // Below hyprsunset's 1000K only the shader's step shows: a step that moves
-  // neither is nothing to send (R7-FF1: every deep-red fade step re-sent
+  // neither is nothing to send (every deep-red fade step re-sent
   // `temperature 1000`, and hyprsunset re-commits its matrix to every
   // monitor each time).
   if (sameOnScreen(from, to)) return false
@@ -1164,8 +1166,7 @@ function nextSend(lastLevel, level, settings, location, nowMs) {
   // A jump is judged on what hyprsunset is told (below 1000K only the shader
   // moves, and that can't fade) and against how far the schedule itself moves
   // between two looks: every deep-red shader step, and every step of a short
-  // fade into very warm values, was faded over two seconds, twenty sends each
-  // (R9-FF1).
+  // fade into very warm values, was faded over two seconds, twenty sends each.
   var from = lastLevel === null || lastLevel === undefined ? null : hyprsunsetKelvin(lastLevel)
   return isBigJump(from, hyprsunsetKelvin(level), 2 * scheduleStepMireds(settings, location, nowMs)) ? "fade" : "step"
 }
@@ -1320,7 +1321,7 @@ function profileSwitchBetween(minutes, fromMs, toMs) {
 // switch time before it today, else the day's last one (from yesterday). Null
 // with no profiles. Only this one counts as hyprsunset's own: matched against
 // every profile, Omarchy's toggle's 4000K passed for the 4000K profile
-// Omarchy's stock file suggests, at any hour (R9-L3).
+// Omarchy's stock file suggests, at any hour.
 function currentProfileValue(profiles, nowMs) {
   if (!profiles || !Array.isArray(profiles.minutes) || profiles.minutes.length === 0) return null
   var local = new Date(nowMs)
@@ -1493,6 +1494,96 @@ function daySamples(settings, location, fromMs, stepMs, count) {
   return out
 }
 
+// The note a running Locus keeps of the screen, for the instance that replaces
+// it (a plugin reload or update, a shell restart): what was last on screen
+// (`shown`, as Locus knew it: below 1000K its own level, not hyprsunset's 1000;
+// written as a send goes out), whether that was Locus's own (`mine`) or set
+// elsewhere, whether Locus's dimming was on, whether a preview was showing
+// (`preview`, with the tint set elsewhere it was shown over, `outside`, 0 for
+// none), and while a send hasn't been answered, the value before it (`was`,
+// 0 for none): the screen is one or the other. As text: "2700 m 1",
+// "4000 t 0", "2500 m 0 p4000", "3000 m 0 w4000".
+function noteText(record) {
+  var shown = record && record.shown > 0 ? Math.round(record.shown) : 0
+  var was = record && record.was > 0 && Math.round(record.was) !== shown ? Math.round(record.was) : 0
+  return shown + " " + (record && record.mine ? "m" : "t") + " " + (record && record.dim ? "1" : "0")
+    + (record && record.preview ? " p" + (record.outside > 0 ? Math.round(record.outside) : "") : "")
+    + (was > 0 ? " w" + was : "") + "\n"
+}
+
+// The note read back; null for none, or for text that isn't one.
+function parseNote(text) {
+  var parts = String(text === undefined || text === null ? "" : text).trim().split(/\s+/)
+  if (parts.length < 3 || !/^\d{1,5}$/.test(parts[0]) || (parts[1] !== "m" && parts[1] !== "t")
+      || (parts[2] !== "0" && parts[2] !== "1")) return null
+  var record = { shown: Number(parts[0]), mine: parts[1] === "m", dim: parts[2] === "1", preview: false, outside: 0, was: 0 }
+  for (var i = 3; i < parts.length; i++) {
+    if (/^p(\d{3,5})?$/.test(parts[i])) {
+      record.preview = true
+      record.outside = parts[i].length > 1 ? Number(parts[i].slice(1)) : 0
+    } else if (/^w\d{3,5}$/.test(parts[i])) {
+      record.was = Number(parts[i].slice(1))
+    } else {
+      return null
+    }
+  }
+  return record
+}
+
+// The first look after a start or reload: whose is what's on screen?
+// Locus's own (`own`), or set elsewhere and left alone. `giveBack`: a tint set
+// elsewhere a preview was showing over when the instance before stopped, put
+// back now (0 for none). `reading` is hyprsunset's answer, `record` the note the
+// instance before kept (parseNote; null for none), `level` what Locus would
+// show now, `want` whether it wants a tint, `profileValue` what hyprsunset.conf's
+// profile in effect gives (currentProfileValue). Compared as hyprsunset reports
+// them: below 1000K it reads 1000.
+//
+// The instance before never clears the screen at a reload or restart (only
+// when Locus is disabled or removed), so the screen still shows what it left,
+// and the note says whose that was.
+function firstLook(reading, record, level, want, profileValue) {
+  var shown = hyprsunsetKelvin(level)
+  var near = nearKelvin(reading, shown, 8)
+  var neutral = reading >= FRESH_TEMP
+  // A hyprsunset.conf profile's tint at night (Locus overrides those while on):
+  // hyprsunset restarted at it while no Locus was looking. Its identity
+  // profile's 6000K is a reset, judged below.
+  var profile = want && reading < FRESH_TEMP && reading === profileValue
+  if (!record) {
+    // No note: a fresh login, or an update from 2.0.0, whose teardown cleared
+    // the screen at the update's shell restart without leaving one. A neutral
+    // screen is a blank one.
+    return { own: neutral || near || profile, giveBack: 0 }
+  }
+  var last = record.shown > 0 ? hyprsunsetKelvin(record.shown) : 0
+  // hyprsunset reset itself since (a restart, or its identity profile, which
+  // read exactly 6000K; nothing deliberate sends 6000K: Omarchy's toggle and
+  // Locus switch off at 6500K).
+  var reset = reading === FRESH_TEMP && last !== FRESH_TEMP
+  if (record.preview) {
+    // A preview was showing (a reload, or a crash during it; the note has its
+    // value from the moment it starts). Still on screen: it's Locus's, and it
+    // ends now; over a tint set elsewhere, that comes back. Gone with a reset:
+    // a blank screen. Anything else was set elsewhere during it and is left.
+    if (reset) return { own: true, giveBack: 0 }
+    if (last > 0 && nearKelvin(reading, last, 8)) return { own: true, giveBack: record.outside }
+    return { own: (!want && neutral) || near || profile, giveBack: 0 }
+  }
+  // A reset keeps an "off" set elsewhere; a tint set elsewhere is gone with it.
+  if (reset) return { own: record.mine || last < FRESH_TEMP, giveBack: 0 }
+  // Neutral while Locus wants neutral: nothing differs. Or Locus's own level.
+  if ((!want && neutral) || near) return { own: true, giveBack: 0 }
+  // What Locus last put there, or the value before a send of its own that
+  // hadn't landed. (Not just anything between that and its level: the note
+  // goes out with every send, so a value merely between was set elsewhere,
+  // Omarchy's toggle while no Locus ran.)
+  var was = record.was > 0 ? hyprsunsetKelvin(record.was) : 0
+  if (record.mine && ((last > 0 && nearKelvin(reading, last, 8)) || (was > 0 && nearKelvin(reading, was, 8))))
+    return { own: true, giveBack: 0 }
+  return { own: profile, giveBack: 0 }
+}
+
 // Changing the mode ends any hold. "manual" is the old name for Always.
 function modePatch(settings, mode) {
   return { mode: mode === "manual" ? "always" : mode, override: null, rampSkipUntil: 0 }
@@ -1503,6 +1594,7 @@ if (typeof module !== "undefined") {
     localAt: localAt,
     MIN_TEMP: MIN_TEMP,
     MAX_TEMP: MAX_TEMP,
+    VERSION: VERSION,
     OFF_TEMP: OFF_TEMP,
     FRESH_TEMP: FRESH_TEMP,
     RAMP_IN_MS: RAMP_IN_MS,
@@ -1594,7 +1686,9 @@ if (typeof module !== "undefined") {
     MAX_HOLD_MINUTES: MAX_HOLD_MINUTES,
     readHalf: readHalf,
     nearKelvin: nearKelvin,
-    betweenKelvin: betweenKelvin,
+    noteText: noteText,
+    parseNote: parseNote,
+    firstLook: firstLook,
     appMatches: appMatches,
     realFullscreen: realFullscreen,
     invalidKeys: invalidKeys,

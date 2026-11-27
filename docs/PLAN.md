@@ -21,6 +21,15 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-11-26 (evening): the redesign and every open item built** on
+  branch `redesign` (from `release-2.0.1`), tests green: the teardown knows
+  why it runs, one note of the screen, `Model.firstLook` ("Redesign" below),
+  then the location field, the keyboard cursor, the evening dip, the version
+  in `status`, per-session runtime files and the finding IDs out of the
+  code ("The open items"). Next: fresh strict-review rounds on the result
+  (the skill's rule after a redesign), until one has no critical or high a
+  user could hit and Claude is comfortable shipping; then the live test,
+  release notes, release, verification.
 - **2026-11-26: Cody's decision after round 11:** everything goes into
   2.0.1, one release and one marketplace verification ("why release twice
   and await validation twice?"): the cancellable-teardown redesign (round
@@ -1198,7 +1207,7 @@ Fit (no critical, high or medium; its own mutants: 22 of 32 killed):
       6000K (its 07:00 identity profile, the README's "Locus off, use
       hyprsunset.conf" setup) left "Turned off elsewhere" up all day. A fresh
       6000K ends the hold with Locus off too. Tested.
-- [ ] R6-FF4 (low, for Cody): no "restart the shell to finish" signal and no
+- [x] R6-FF4 (low, for Cody; in 2.0.1's status): no "restart the shell to finish" signal and no
       version in `status` after an update; the README's Updating section
       says to restart.
 - [ ] Design, for later: the previous instance's record lives in three places
@@ -1397,13 +1406,13 @@ survivors equivalent):
       memory at once and save once they stop, when the panel closes, before a
       switch or at a reload (`updateSettingsSoon`). Tested (four quick
       notches: shown at once, the file unchanged, then saved once).
-- [ ] R8-FF4 (low, UX, for Cody): with Omarchy's toggle at 4000K in the day,
+- [x] R8-FF4 (low, UX, for Cody; built in 2.0.1, see "The open items"): with Omarchy's toggle at 4000K in the day,
       the evening's flip takes the screen back by fading to the warm-up's
       start (neutral) and warming over the fade: about half an hour cooler
       than the user chose. Rule 1 as designed (the flip takes over); options
       for 2.1: skip the part of the warm-up that's cooler than the screen, or
       keep the hold until the warm-up reaches it.
-- [ ] R8-FF5 (low, design, for Cody): the panel has no keyboard cursor
+- [x] R8-FF5 (low, design, for Cody; built in 2.0.1): the panel has no keyboard cursor
       (holds, presets and rows only by mouse); Omarchy's own panels drive one
       through `PanelKeyCatcher`. The README describes the keys it has. For 2.1.
 - [x] Claims: "fails if any command but the expected ones ran" now names the
@@ -1510,7 +1519,7 @@ Fit (no critical, high or medium; six lows):
 - [x] R9-FF4 (doc): the configerrors limit covers every deep-red step's eval.
 - [x] R9-FF5 (low): Locus told Omarchy's Night Light to look again after
       changes it didn't make; now only after its own. Tested.
-- [ ] R9-FF6 (low, not changed): the runtime notes are per user, hyprsunset
+- [x] R9-FF6 (low; per session in 2.0.1): the runtime notes are per user, hyprsunset
       per Hyprland session: two Omarchy sessions at once for one user would
       cross-talk. Rare (nested sessions); keying the paths by the session
       would strand a deep red left by an older version.
@@ -1582,7 +1591,7 @@ Fit (no critical or high; one medium, five lows):
 - [x] R10-FF4 (claims): "up to about 2,300 looks with twilight, bedtime and
       dimming" was about 1,800; deep red with twilight far north about 3,100.
       README and CLAUDE.md corrected, and a node test now pins the figures.
-- [ ] R10-FF5 (release risk, for Cody): the location field is Omarchy's
+- [x] R10-FF5 (release risk, for Cody; LocationField.qml in 2.0.1): the location field is Omarchy's
       `Ui/TextField`, a native text input, a class the marketplace reviewer
       has blocked since 2026-11-10 ("no grandfathering"); it passed the
       2.0.0 review at `25ff262`. Options: keep (it's in a Loader, only while
@@ -1632,7 +1641,7 @@ Fit (no critical, high or medium; five lows):
 - [x] R11-FF3: "Turned off elsewhere" said twice in Always mode (nothing to
       add under it). Tested.
 - [x] R11-FF4: CLAUDE.md's 9 hours for the full mutation run is 15 to 19 now.
-- [ ] R10-FF5 still open (Cody): the native text field.
+- [x] R10-FF5: done in 2.0.1 ("The open items").
 - [x] Tests that gave false confidence: T1, round 10's medium was checked on
       a copy of the header binding, so its mutant survived: the check reads
       Omarchy's `PanelHero.meta` now (and the paused header too); T2, the
@@ -1680,6 +1689,143 @@ Model.js 1,548 to 1,606; Panel.qml 1,190 to 1,256. The code also carries
 about 80 finding IDs in comments (70 in Service.qml), which the skill now
 says belong in the plan and commit messages only: a cleanup before the
 release, since the marketplace reviewer reads every file.
+
+## Redesign: the teardown knows why it runs (2026-11-26, branch `redesign`)
+
+Round 11's rule, kept in one place: **Locus only touches the screen while it
+still shows what Locus last put there, and no instance ever has to recognize
+another's cleanup.**
+
+Three designs were weighed (Cody: "we aren't tied to another Claude's design;
+if there's a better one, worth trying"):
+1. A delayed teardown the next instance cancels (round 11's sketch): timing
+   against a shell start that can take 60 s, so a slow start still clears
+   and the next instance is back to recognizing a cleanup. Rarer, not gone.
+2. **The teardown asks why it runs** (chosen, Cody "yes, 2"): Omarchy hands
+   a plugin's service its own registry view (`pluginRegistry`, declared, so
+   `ensureService` injects it). Disabling or removing the plugin (or its
+   widget dragged off) destroys that view before the service; a reload, an
+   update or a graceful quit leaves it enabled.
+3. The same, asked of the live shell over IPC by a detached process: public
+   commands only, but polling and a process per reload. The fallback had 2
+   failed.
+
+**Spike (2026-11-26):** Omarchy 4.5's real shell, a scratch copy with only its
+windows taken out (no Wayland offscreen; the plugin lifecycle code
+untouched), a scratch HOME and runtime folder, a probe plugin logging what
+its teardown sees. Reload (a file touched): view present, enabled. Graceful
+quit (`qs kill`, as `omarchy restart shell`): present, enabled; Qt's
+`aboutToQuit` never fired, and isn't needed. `setPluginEnabled false` and
+`omarchy plugin remove`: the view already destroyed (null). Re-enable and
+re-add: a new instance with the view enabled. All five as hoped.
+
+**Built:**
+- The teardown: Locus going away (disabled or removed) clears as before,
+  looking first; a reload, update or graceful restart leaves the screen
+  exactly as it is: tint, dimming, deep red, a preview. Without the
+  registry view (an Omarchy that stops handing it over) it can't tell, and
+  leaves the screen too.
+- One note of the screen instead of three records (`Registry.lastApplied` /
+  `dimLeft` / `clearedAt` / `previewAtTeardown`, `locus-last`,
+  `locus-cleared`): `Model.noteText` / `parseNote`, "2700 m 1": what's on
+  screen, whose (mine/theirs), Locus's dimming, a preview and the tint it
+  was shown over. Kept current from the first look on, in `Registry.note`
+  (a reload) and `$XDG_RUNTIME_DIR/locus-note-<Hyprland instance>` (a
+  restart or a crash; per session, R9-FF6's note half), written at once.
+- The first look's judgment is one pure function, `Model.firstLook`, node
+  tested case by case: the screen as the note says (or a fade between that
+  and Locus's level) is taken over; anything else set elsewhere is left;
+  exactly 6000K is hyprsunset's own reset (a restart or its identity
+  profile: nothing deliberate sends 6000K, Omarchy's toggle and Locus
+  switch off at 6500K), which keeps an off set elsewhere and ends a tint set
+  elsewhere; a preview's value counts only as that preview; no note at all
+  (a fresh login, the update from 2.0.0) makes a neutral screen blank.
+- `screenShown` keeps the last value through hyprsunset going down, which
+  replaces `heldOffDown`.
+- The deep red isn't synced before the first look (it would blink at every
+  reload, and its eval empties `configerrors`).
+
+**Removed:** `Registry.clearedAt`, the `locus-cleared` marker and its
+1.5-5 s first-look wait, `cleanupStamp`/`cleanupPending`/`consumeCleanup`,
+`isOwnReading`, `handedOffBefore`/`noteSaysNone`, `heldOffDown`,
+`previewAtTeardown`, `forgetApplied`/`noteApplied` and the 2 s note timer,
+the tint blink at every plugin install or update.
+
+**Tests changed:** removal checks now remove (`t remove`: the registry view
+goes first, as in Omarchy; `t disable` leaves it saying disabled); `t unload`
+is a reload. Rewritten, their rule gone: the slow-cleanup reload (R1-L19,
+R5-F3: now "a quick reload never clears"), the marker checks of R5-F1 and
+R6-F3 (now the note, and a switch before the first look taking over). New:
+a reload and a graceful restart in deep red and dimmed (nothing comes off,
+nothing neutral sent, no shader eval), disabled and turned back on at night,
+re-added after a tint was set while Locus was gone, no registry view, a
+reload during a preview over a tint set elsewhere (given back by the new
+instance), and node tests for the note and every first-look rule.
+
+**Mutants:** 42 dropped (their code is gone; the ones whose rules remain are
+re-aimed as `redesign-*`), 45 added.
+
+**Known edges** (each rarer than what it replaced, none touching the
+screen wrongly): the shell quit and never restarted leaves the tint (as a
+crash always has); a plugin folder deleted by hand without disabling it
+reloads, so the tint stays until a reset or the next login; disabling Locus
+within ~150 ms of an unrelated plugin reload is taken for the reload; a
+reload during a warm-up's joining (below) goes back to the warm-up's level.
+
+**Found while building it:** the first look's "between" rule (a reading
+between the note and Locus's level counted as a fade cut short) took
+Omarchy's 4000K, set while Locus was removed, for Locus's own at the night's
+re-add. It came from the old note, which lagged up to 2 s behind the screen;
+the new one is written as each send goes out, so a value merely between can
+only be someone else's. Replaced by the one value the screen can still show:
+while a send is unanswered, the note carries the value before it ("3000 m 0
+w4000"). Tested (node: the removal case, the unanswered send; service: a
+kill with a switch-fade step unanswered, and the note during a slow answer).
+
+## The open items, folded into 2.0.1 (Cody, 2026-11-26)
+
+"I want to get all outstanding work done now and not go through 3 releases
+with reviews. Include them all if worth doing." All judged worth doing:
+- [x] R10-FF5, the location field: the handoff's pointer
+      (`Commons/UntypedInput.qml`) was a misreading: that's Omarchy's
+      untyped *microphone* handling. The pattern the marketplace accepted
+      for Legato instead: `LocationField.qml`, a FocusScope whose text is a
+      string drawn as plain Text, pasting only on Ctrl+V, Shift+Insert or a
+      middle-click, through `wl-paste` under `timeout` (2 s, 256 bytes,
+      timeout's process group killed at the end: checked by hand against a
+      stand-in that floods 5,000 bytes and forks a lingering child: 257 bytes
+      read, refused, nothing left running). A node test fails on any native
+      text input in the plugin; the service test types, selects, saves and
+      escapes through the real field.
+- [x] R8-FF5, a keyboard cursor, as Omarchy's panels have (its audio panel's
+      model): hidden until Up or Down, which shows it on the slider; Up and
+      Down move between the controls shown (header switch, holds, slider,
+      presets, modes, each row, the location buttons, the paused apps), Left
+      and Right act within the row (temperature, a group's choice, a step, a
+      button in a row), Enter or Space press it; the mouse moving hides it.
+      Hidden, Left/Right/Enter do what they did. Highlights use Omarchy's own
+      `hasCursor`, `cursorIndex` and `CursorSurface`. Tested through the real
+      key catcher.
+- [x] R8-FF4, the evening dip: a warm-up starting under a warmer tint set
+      elsewhere takes it over where it is, and joins it once the warm-up gets
+      that warm (`joinAt`). Tested with a one-minute warm-up.
+- [x] R6-FF4, a version in `status`: `version`, `installedVersion`,
+      `restartNeeded` (Omarchy hands the service the manifest; the code's
+      own `Model.VERSION`, kept equal to manifest.json by a node test), and
+      a line in the panel saying to restart the shell. It can only help from
+      the release after 2.0.1 (the code saying it has to be running).
+- [x] R9-FF6, two Hyprland sessions at once: the note is per session
+      (above), and so is the shader's `base` (the single file an older
+      version kept is still read when there's no session's own, so its deep
+      red can come off).
+- [x] R11-F3 (under a held off, hyprsunset restarting at a temperature
+      profile's value ends the hold): unchanged and rare; neither choice is
+      "off".
+- [x] The timing-sensitive "five-minute warm-up" check now awaits.
+- [x] Finding IDs out of the shipped files' comments (Service.qml, Model.js,
+      Panel.qml, Status.js, warm-shader.sh) and CLAUDE.md's rules and facts,
+      each comment still saying why in words. They stay in this plan,
+      commit messages and test names.
 
 ## Log
 - 2026-11-25/26: round 7's fit lows and R5-FF3, then strict review rounds 8

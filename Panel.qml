@@ -45,11 +45,159 @@ Panel {
   property bool locationInvalid: false
   property real wheelAccumulator: 0
 
+  // The keyboard cursor, as Omarchy's own panels have one. Hidden until the
+  // first Up or Down, which shows it on the temperature slider; then Up and
+  // Down move between the controls shown, Left and Right change or choose
+  // within the one it's on, and Enter or Space press it. Hidden, Left and
+  // Right change the temperature and Enter turns Locus on or off, as before.
+  // Moving the mouse over the panel hides it, so only one highlight shows.
+  property bool cursorActive: false
+  // The row it's on (its control's objectName), and in a row of buttons or a
+  // button group, which one (cursorCol); cursorTarget is what's highlighted.
+  property string cursorRow: "temperatureSlider"
+  property int cursorCol: 0
+  property string cursorTarget: "temperatureSlider"
+
+  function cursorAt(name) { return cursorActive && cursorTarget === name }
+
+  // A control in the panel by its objectName (the content is the
+  // KeyboardPanel's, out of reach of ids here).
+  function findControl(name) { return findIn(panel.loadedContent, name) }
+  function findIn(item, name) {
+    if (!item) return null
+    if (item.objectName === name) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) {
+      var found = findIn(kids[i], name)
+      if (found) return found
+    }
+    return null
+  }
+  function shownControl(name) {
+    var control = findControl(name)
+    return !!control && control.visible
+  }
+
+  // The rows the cursor visits, top to bottom, as shown now.
+  readonly property var cursorRowNames: ["row.onTime", "row.offTime", "row.offset", "row.ramp", "row.twilight",
+    "row.fadeIn", "row.fadeOut", "location", "row.bedtime", "row.bedtimeAt", "row.bedtimeTemperature", "row.weekend",
+    "row.dim", "row.dimFrom", "row.dimPercent", "row.pauseFullscreen", "pause.front"]
+  function cursorRows() {
+    var rows = [{ name: "header", kind: "header" }]
+    var holds = ["hold.off", "hold.on", "hold.movie", "hold.morning", "resumeButton"].filter(shownControl)
+    if (holds.length > 0) rows.push({ name: "holds", kind: "buttons", items: holds })
+    rows.push({ name: "temperatureSlider", kind: "slider" })
+    rows.push({ name: "presets", kind: "group", values: (serviceReady ? service.presets : []).map(function(preset) { return preset.name }) })
+    rows.push({ name: "modes", kind: "group", values: ["sun", "custom", "always"] })
+    for (var i = 0; i < cursorRowNames.length; i++) {
+      var name = cursorRowNames[i]
+      if (name === "location") {
+        if (shownControl("location.edit")) rows.push({ name: name, kind: "buttons", items: ["location.detect", "location.edit"] })
+        continue
+      }
+      var control = findControl(name)
+      if (control && control.visible) rows.push({ name: name, kind: control.cursorKind || "button" })
+    }
+    var apps = serviceReady ? service.pauseApps : []
+    for (var a = 0; a < apps.length; a++) rows.push({ name: "app." + a, kind: "app", app: apps[a] })
+    return rows
+  }
+
+  function cursorRowIndex(rows, name) {
+    for (var i = 0; i < rows.length; i++) if (rows[i].name === name) return i
+    return -1
+  }
+
+  function showCursor() {
+    cursorActive = true
+    placeCursor(cursorRows(), "temperatureSlider")
+  }
+
+  // On a row: its first button, or a group's chosen option.
+  function placeCursor(rows, name) {
+    var row = rows[Math.max(0, cursorRowIndex(rows, name))]
+    cursorRow = row.name
+    cursorCol = 0
+    if (row.kind === "group")
+      cursorCol = Math.max(0, row.values.indexOf(row.name === "presets" ? (serviceReady ? service.preset : "") : mode))
+    cursorTarget = row.kind === "buttons" ? row.items[0] : row.name
+    revealCursor()
+  }
+
+  function moveCursor(dy) {
+    var rows = cursorRows()
+    var at = cursorRowIndex(rows, cursorRow)
+    var next = at < 0 ? cursorRowIndex(rows, "temperatureSlider") : Math.max(0, Math.min(rows.length - 1, at + dy))
+    placeCursor(rows, rows[next].name)
+  }
+
+  // The row the cursor is on; one that has gone (a mode change, a switch
+  // turned off) puts it back on the slider.
+  function currentCursorRow() {
+    var rows = cursorRows()
+    var at = cursorRowIndex(rows, cursorRow)
+    if (at >= 0) return rows[at]
+    placeCursor(rows, "temperatureSlider")
+    return null
+  }
+
+  function cursorSideways(dx) {
+    var row = currentCursorRow()
+    if (!row) return
+    if (row.kind === "slider") {
+      adjust(dx)
+    } else if (row.kind === "buttons") {
+      var at = Math.max(0, row.items.indexOf(cursorTarget))
+      cursorCol = Math.max(0, Math.min(row.items.length - 1, at + dx))
+      cursorTarget = row.items[cursorCol]
+    } else if (row.kind === "group") {
+      cursorCol = Math.max(0, Math.min(row.values.length - 1, cursorCol + dx))
+    } else if (row.kind === "step") {
+      var step = findControl(row.name)
+      if (step.adjustable) step.stepped(dx)
+    } else if (row.kind === "time") {
+      if (serviceReady) service.stepTime(findControl(row.name).timeKey, dx * stepMinutes)
+    }
+  }
+
+  function cursorPress() {
+    var row = currentCursorRow()
+    if (!row) return
+    if (row.kind === "header") {
+      flipSwitch()
+    } else if (row.kind === "buttons" || row.kind === "button") {
+      var button = findControl(row.kind === "buttons" ? cursorTarget : row.name)
+      if (button && button.visible && button.enabled) button.clicked()
+    } else if (row.kind === "group") {
+      var value = row.values[cursorCol]
+      if (!serviceReady || value === undefined) return
+      if (row.name === "presets") service.setPreset(value)
+      else service.setMode(value)
+    } else if (row.kind === "switch") {
+      findControl(row.name).toggled()
+    } else if (row.kind === "app" && serviceReady) {
+      service.setPausedApp(row.app, false)
+      placeCursor(cursorRows(), "pause.front")
+    }
+  }
+
+  // Keeps the cursor's control in view on a screen too short for the panel.
+  function revealCursor() {
+    var item = findControl(cursorTarget === "header" ? "hero" : cursorTarget)
+    var flick = panelFlickable
+    if (!item || !flick || flick.contentHeight <= flick.height) return
+    var top = item.mapToItem(flick.contentItem, 0, 0).y
+    var margin = Style.space(6)
+    if (top < flick.contentY + margin) flick.contentY = Math.max(0, top - margin)
+    else if (top + item.height > flick.contentY + flick.height - margin)
+      flick.contentY = Math.min(flick.contentHeight - flick.height, top + item.height + margin - flick.height)
+  }
+
   readonly property bool showIcon: setting("showIcon", true) !== false
 
   // Not zero without the icon, on either axis: Omarchy's bar leaves a slot
   // with a zero side out when Tab moves between panels (Bar.qml's
-  // panelNavigationSlots; 1x0 on a top bar did, R8 fit F1).
+  // panelNavigationSlots; 1x0 on a top bar did).
   implicitWidth: showIcon ? button.implicitWidth : 1
   implicitHeight: showIcon ? button.implicitHeight : 1
 
@@ -75,6 +223,7 @@ Panel {
   property bool countedOpen: false
   onOpenedChanged: {
     editingLocation = false
+    cursorActive = false
     // A slider change still waiting to be saved is saved now, before the
     // close ends previews (it used to land after, with no panel open).
     if (!opened && sliderSave.running) saveSlider()
@@ -123,7 +272,7 @@ Panel {
     sliderWheelAccumulator = steps.remainder
     if (steps.steps === 0 || !serviceReady) return
     // The same steps as the icon's wheel and the arrow keys (one waiting
-    // value, not two that each saved their own, R8 fit N1).
+    // value, not two that each saved their own).
     service.nudgeTemperature(-steps.steps * stepTemp)
   }
 
@@ -169,7 +318,7 @@ Panel {
   function flipSwitch() {
     if (!serviceReady) return
     // A slider change still waiting is saved first, without its preview,
-    // which would otherwise show after the switch (R8-N2).
+    // which would otherwise show after the switch.
     if (sliderSave.running && pendingTemp) {
       sliderSave.stop()
       service.saveTemperature(pendingTemp)
@@ -219,12 +368,12 @@ Panel {
 
   // The header's own line: short for the statuses whose whole line can be
   // too long for it (it's one elided line: a time added, an app's name),
-  // which then shows under the header (R10 fit: "Set elsewhere to 4000K
-  // unt..." lost when Locus takes over).
+  // which then shows under the header ("Set elsewhere to 4000K unt..." lost
+  // when Locus takes over).
   function headlineText() {
     var short = Status.headline(serviceReady ? service : null, function(key) { return strings.t(key) })
     // Not when it says all there is ("Turned off elsewhere" in Always mode,
-    // with no time to add): it showed twice (round 11 fit).
+    // with no time to add): it showed twice.
     return short !== null && short !== statusText() ? short : null
   }
 
@@ -286,13 +435,31 @@ Panel {
       blocked: root.editingLocation
       implicitHeight: panelColumn.implicitHeight
       anchors.fill: parent
-      // Left and Right change the temperature; Up and Down scroll a panel too
-      // tall for the screen (they used to do nothing).
       onMoveRequested: function(dx, dy) {
-        if (dx !== 0) root.adjust(dx)
-        else if (dy !== 0) root.scrollPanel(dy * Style.space(60))
+        if (!root.cursorActive) {
+          // Hidden: Left and Right change the temperature; Up or Down shows it.
+          if (dx !== 0) root.adjust(dx)
+          else root.showCursor()
+          return
+        }
+        if (dy !== 0) root.moveCursor(dy)
+        else if (dx !== 0) root.cursorSideways(dx)
       }
-      onActivateRequested: root.flipSwitch()
+      onActivateRequested: {
+        if (root.cursorActive) root.cursorPress()
+        else root.flipSwitch()
+      }
+
+      // The mouse moving over the panel hides the keyboard cursor (a pointer
+      // standing still while the panel scrolls under it doesn't).
+      HoverHandler {
+        property point last: Qt.point(-1, -1)
+        onPointChanged: {
+          var at = point.position
+          if (last.x >= 0 && Math.abs(at.x - last.x) + Math.abs(at.y - last.y) > 2) root.cursorActive = false
+          last = at
+        }
+      }
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(text) { if (text === "m") root.cycleMode() }
@@ -337,6 +504,7 @@ Panel {
           trailingControl: Component {
             ToggleSwitch {
               objectName: "header.switch"
+              hasCursor: root.cursorAt("header")
               checked: root.locusOn
               foreground: root.bar.foreground
               onToggled: root.flipSwitch()
@@ -352,6 +520,20 @@ Panel {
           textFormat: Text.PlainText
           wrapMode: Text.Wrap
           text: visible ? root.statusText() : ""
+          color: root.bar.foreground
+          font.family: root.bar.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+
+        // An update installed but not running yet (the shell keeps the old
+        // code until it restarts).
+        Text {
+          objectName: "restartNeeded"
+          width: parent.width
+          visible: root.serviceReady && root.service.restartNeeded
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          text: visible ? strings.t("update.restart").arg(root.service.installedVersion) : ""
           color: root.bar.foreground
           font.family: root.bar.fontFamily
           font.pixelSize: Style.font.caption
@@ -378,6 +560,7 @@ Panel {
 
           Button {
             objectName: "hold.off"
+            hasCursor: root.cursorAt(objectName)
             visible: root.locusOn
             text: strings.t("hold.off")
             tooltipText: strings.t("hold.offTip")
@@ -389,6 +572,7 @@ Panel {
 
           Button {
             objectName: "hold.on"
+            hasCursor: root.cursorAt(objectName)
             text: strings.t("hold.on")
             tooltipText: strings.t("hold.onTip")
             bordered: true
@@ -399,6 +583,7 @@ Panel {
 
           Button {
             objectName: "hold.movie"
+            hasCursor: root.cursorAt(objectName)
             text: strings.t("hold.movie")
             tooltipText: strings.t("hold.movieTip").arg(root.serviceReady ? root.service.movieTemp : 5000)
             bordered: true
@@ -410,6 +595,7 @@ Panel {
 
           Button {
             objectName: "hold.morning"
+            hasCursor: root.cursorAt(objectName)
             visible: root.serviceReady && root.service.canHoldUntilMorning
             text: strings.t("hold.morning")
             tooltipText: strings.t("hold.morningTip")
@@ -422,6 +608,7 @@ Panel {
           // Ends a hold, or hands the screen back after something else set it.
           Button {
             objectName: "resumeButton"
+            hasCursor: root.cursorAt(objectName)
             visible: root.serviceReady && (root.service.holding || root.service.elsewhere)
             text: root.locusOn ? strings.t("hold.resume") : strings.t("hold.end")
             tooltipText: root.locusOn ? strings.t("hold.resumeTip") : strings.t("hold.endTip")
@@ -607,6 +794,13 @@ Panel {
             width: parent.width
             implicitHeight: slider.implicitHeight
 
+            CursorSurface {
+              anchors.fill: parent
+              anchors.margins: -Style.space(4)
+              hasCursor: root.cursorAt("temperatureSlider")
+              foreground: root.bar.foreground
+            }
+
             PanelSlider {
               id: slider
               objectName: "temperatureSlider"
@@ -641,6 +835,7 @@ Panel {
           // One click to a common temperature, mildest first like the slider.
           ButtonGroup {
             objectName: "presets"
+            cursorIndex: root.cursorAt("presets") ? root.cursorCol : -1
             value: root.serviceReady ? root.service.preset : ""
             focusable: false
             foreground: root.bar.foreground
@@ -668,6 +863,7 @@ Panel {
 
           ButtonGroup {
             objectName: "modes"
+            cursorIndex: root.cursorAt("modes") ? root.cursorCol : -1
             value: root.mode
             focusable: false
             foreground: root.bar.foreground
@@ -681,6 +877,7 @@ Panel {
           }
 
           TimeRow {
+            objectName: "row.onTime"
             visible: root.mode === "custom"
             label: strings.t("time.on")
             timeKey: "onTime"
@@ -688,6 +885,7 @@ Panel {
           }
 
           TimeRow {
+            objectName: "row.offTime"
             visible: root.mode === "custom"
             label: strings.t("time.off")
             timeKey: "offTime"
@@ -792,6 +990,7 @@ Panel {
 
               Button {
                 objectName: "location.detect"
+                hasCursor: root.cursorAt(objectName)
                 iconText: "󰆤"
                 tooltipText: strings.t("location.detect")
                 bordered: true
@@ -804,6 +1003,7 @@ Panel {
               Button {
                 id: editButton
                 objectName: "location.edit"
+                hasCursor: root.cursorAt(objectName)
                 iconText: "󰏫"
                 tooltipText: strings.t("location.edit")
                 bordered: true
@@ -821,27 +1021,24 @@ Panel {
             }
           }
 
-          // The field exists only while editing: Qt 6.12 can make an editable
-          // field that exists, even hidden, read the whole clipboard on every
-          // copy (QTBUG-149610, omarchy#15083). Measured 2026-11-21, an open
-          // panel reads it anyway (Omarchy's audio panel, with no text field,
-          // too), and a closed one doesn't; this keeps Locus out of it.
+          // The location field (LocationField.qml, not a native text input),
+          // made fresh each time editing starts.
           Loader {
             id: locationEditor
             width: parent.width
             active: root.mode === "sun" && root.editingLocation
             visible: active
             sourceComponent: Component {
-              TextField {
+              LocationField {
+                objectName: "locationField"
                 placeholderText: strings.t("location.placeholder")
                 foreground: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.body
+                fontFamily: root.bar.fontFamily
                 Component.onCompleted: {
                   text = root.locationPrefill
                   forceActiveFocus()
                 }
-                onTextEdited: root.locationInvalid = false
+                onEdited: root.locationInvalid = false
                 onAccepted: {
                   // Empty goes back to finding it automatically. A city stays
                   // open until it's found. Anything unreadable stays selected,
@@ -855,7 +1052,7 @@ Panel {
                     selectAll()
                   }
                 }
-                Keys.onEscapePressed: {
+                onEscaped: {
                   root.editingLocation = false
                   keys.forceActiveFocus()
                 }
@@ -865,6 +1062,7 @@ Panel {
 
           // How a city lookup is going.
           Text {
+            objectName: "locationStatus"
             width: parent.width
             visible: locationEditor.active && root.serviceReady && (root.locationInvalid || root.service.lookupState !== "")
             textFormat: Text.PlainText
@@ -1004,6 +1202,7 @@ Panel {
             Button {
               id: frontButton
               objectName: "pause.front"
+              hasCursor: root.cursorAt(objectName)
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               iconText: "󰏤"
@@ -1024,6 +1223,8 @@ Panel {
             delegate: Item {
               id: appRow
               required property string modelData
+              required property int index
+              objectName: "app." + index
               width: parent.width
               implicitHeight: Math.max(appText.implicitHeight, removeButton.implicitHeight)
 
@@ -1044,6 +1245,7 @@ Panel {
               Button {
                 id: removeButton
                 objectName: "pause.remove"
+                hasCursor: root.cursorAt(appRow.objectName)
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 iconText: "󰅖"
@@ -1061,10 +1263,19 @@ Panel {
     }
   }
 
+  // The keyboard cursor's highlight behind a row, a little larger than it.
+  component RowCursor: CursorSurface {
+    anchors.fill: parent
+    anchors.margins: -Style.space(4)
+    z: -1
+    foreground: root.bar.foreground
+  }
+
   // A label with − and + buttons either side of its value; scrolling steps too.
   component StepRow: Item {
     id: stepRow
 
+    readonly property string cursorKind: "step"
     property string label: ""
     property string valueText: ""
     // False shows the value alone, without the buttons.
@@ -1074,6 +1285,8 @@ Panel {
     width: parent.width
     // The buttons' height even when hidden, so the rows stay evenly spaced.
     implicitHeight: Math.max(stepLabel.implicitHeight, stepDown.implicitHeight)
+
+    RowCursor { hasCursor: root.cursorAt(stepRow.objectName) }
 
     Text {
       id: stepLabel
@@ -1116,7 +1329,7 @@ Panel {
         font.pixelSize: Style.font.body
         font.bold: true
         // A value too long for the box shrinks a little rather than losing
-        // its end ("15 min before sunset" was cut off, round 11 fit).
+        // its end ("15 min before sunset" was cut off).
         fontSizeMode: Text.HorizontalFit
         minimumPixelSize: Style.font.caption
         elide: Text.ElideRight
@@ -1153,12 +1366,15 @@ Panel {
   component SwitchRow: Item {
     id: switchRow
 
+    readonly property string cursorKind: "switch"
     property string label: ""
     property bool checked: false
     signal toggled()
 
     width: parent.width
     implicitHeight: Math.max(switchLabel.implicitHeight, rowSwitch.implicitHeight)
+
+    RowCursor { hasCursor: root.cursorAt(switchRow.objectName) }
 
     Text {
       id: switchLabel
@@ -1185,12 +1401,15 @@ Panel {
   component TimeRow: Item {
     id: timeRow
 
+    readonly property string cursorKind: "time"
     property string label: ""
     property string timeKey: ""
     property string timeValue: ""
 
     width: parent.width
     implicitHeight: Math.max(timeLabel.implicitHeight, earlier.implicitHeight)
+
+    RowCursor { hasCursor: root.cursorAt(timeRow.objectName) }
 
     Text {
       id: timeLabel

@@ -8,7 +8,7 @@
 # drops the shader, and Locus runs this again on Hyprland's configreloaded event.
 set -u
 # A failed hyprctl inside a pipe must fail the pipe: without this, a failed
-# read looked like "no shader of Locus's" and the deep red stayed (R4-F8).
+# read looked like "no shader of Locus's" and the deep red stayed.
 set -o pipefail
 
 step=${1:-0}
@@ -37,18 +37,22 @@ mkdir -p -m 700 "$dir" || exit 1
 [[ -d $dir && ! -L $dir && -O $dir ]] || { echo "$dir isn't ours" >&2; exit 1; }
 chmod 700 "$dir"
 
-# The shader that was there before ours, remembered across runs.
+# The shader that was there before ours, remembered across runs, one file per
+# Hyprland session (two at once would otherwise give back each other's). The
+# single file an older version kept is read when there's no session's own.
+base_file="$dir/base"
+[[ ${HYPRLAND_INSTANCE_SIGNATURE:-} =~ ^[A-Za-z0-9_]+$ ]] && base_file="$dir/base-$HYPRLAND_INSTANCE_SIGNATURE"
 if [[ $current == "$dir/"* ]]; then
-  base=$(cat "$dir/base" 2>/dev/null)
+  base=$(cat "$base_file" 2>/dev/null || cat "$dir/base" 2>/dev/null)
 else
   base=$current
   # hyprctl sends a request containing one of these to something other than
   # Hyprland (main.cpp's routing), so the eval that would put this shader
-  # back couldn't: never wrap it (round 9).
+  # back couldn't: never wrap it.
   case $base in *"/hyprsunset"* | *"/hyprpaper"* | *"/--batch"* | *"/instances"*)
     echo "refusing a shader path hyprctl would send elsewhere" >&2; exit 1 ;;
   esac
-  printf '%s' "$base" >"$dir/base"
+  printf '%s' "$base" >"$base_file"
 fi
 
 set_shader() {

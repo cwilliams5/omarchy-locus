@@ -138,10 +138,10 @@ Quickshell shell, `jq` and `curl`, which Omarchy ships. Only for development:
 
 **What it changes:** it writes only its own two settings files,
 `~/.local/state/omarchy/settings/locus.json` and `locus-state.json` (readable
-only by you), a one-line note of the temperature it last set in
-`$XDG_RUNTIME_DIR/locus-last` and one of its last cleanup in
-`$XDG_RUNTIME_DIR/locus-cleared` (so a shell restart can tell its own tint,
-and its own cleanup, from another's; both gone at logout), and, once the deep-red shader has been used, its
+only by you), a one-line note of what's on screen and whether it's Locus's in
+`$XDG_RUNTIME_DIR/locus-note-<session>` (so after a shell restart it takes
+over its own tint and leaves another's; gone at logout), and, once the
+deep-red shader has been used, its
 shader files in `$XDG_RUNTIME_DIR/locus`, which Hyprland's `screen_shader`
 setting points to until Locus takes it off. It starts `hyprsunset` when the
 screen needs a tint (it keeps running afterwards, removal included, as the one
@@ -159,6 +159,8 @@ omarchy restart shell
 
 The restart matters: the shell keeps running the code it already loaded
 (Quickshell 0.3.2 caches it), so until then the update hasn't taken effect.
+From 2.0.1 on, Locus's panel (and its `status` command) says when an update
+is installed but not running yet. The tint stays on through the restart.
 
 ## Uninstall
 
@@ -205,12 +207,12 @@ tint survived a suspend and resume.
   that file, looks just after each of its switch times, and puts the tint
   back within seconds (a minute if hyprsunset switches late, as it can after
   a sleep). To avoid the blink, remove the profile from the file.
-- **Installing, removing or updating any shell plugin, and restarting the
-  shell, blinks the tint off at night:** Omarchy reloads every plugin's
-  service then (or quits the whole shell), and Locus can't tell that from
-  being removed, so it takes its tint off and puts it back once it's running
-  again: about two seconds for a plugin, as long as the shell takes to start
-  for a restart.
+- **The tint stays if the shell stops for good:** installing or updating a
+  plugin, or `omarchy restart shell`, leaves the screen as it is for the
+  Locus that starts next, which takes it over. So a shell that's quit and not
+  started again (or that crashes) leaves the tint on, and so does deleting
+  Locus's folder by hand instead of `omarchy plugin remove` (which turns it
+  off first). Starting the shell, or the commands under Uninstall, clear it.
 - **A bare `hyprctl hyprsunset identity` isn't seen:** hyprsunset 0.4.0 keeps
   reporting the last temperature after it, and Locus reads only the
   temperature (one request a look; asking `identity get` too would double
@@ -249,9 +251,12 @@ and command, and notes for changing Locus.
 | Right-click the icon | Turn Locus on or off |
 | Scroll on the icon | Change the temperature |
 
-In the panel, Left and Right change the temperature, Up and Down scroll it on
-a screen too short for all of it, Enter turns Locus on or off, and `m` changes
-the mode. The mouse wheel over the slider steps 100K a notch.
+In the panel, Left and Right change the temperature, Enter turns Locus on or
+off, and `m` changes the mode. Up or Down shows a keyboard cursor, as in
+Omarchy's own panels: Up and Down then move it between the controls, Left and
+Right change or choose within the one it's on, and Enter or Space press it
+(moving the mouse hides it again). The mouse wheel over the slider steps 100K
+a notch.
 
 ![Locus's panel, top and bottom: the switch, hold buttons, the 24-hour strip, temperature and presets, the schedule, bedtime and dimming, and pausing for apps](media/panel.png)
 

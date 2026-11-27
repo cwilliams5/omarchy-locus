@@ -23,11 +23,35 @@ import "Registry.js" as Registry
 Item {
   id: root
 
-  Component.onCompleted: Registry.service = root
+  Component.onCompleted: {
+    Registry.service = root
+    // What the instance before left on screen, and whose (a reload: Registry,
+    // at once; a shell restart: the file). Used once, by the first look.
+    bootRecord = Model.parseNote(Registry.note !== null ? Registry.note : (notePath !== "" ? readNow(notePath) : ""))
+    screenShown = bootRecord ? bootRecord.shown : 0
+    screenConfirmed = screenShown
+  }
+
+  // Omarchy hands a plugin's service its own view of the plugin registry.
+  // Disabling or removing the plugin (or dragging its widget off the bar)
+  // destroys that view before the service, so the teardown finds it gone; a
+  // plugin reload or update, or the shell quitting, leaves it there and
+  // enabled (measured on Omarchy 4.5's shell, 2026-11-26).
+  property var pluginRegistry: null
+  // The plugin's manifest as Omarchy has it on disk (injected too): its
+  // version ahead of this code's (Model.VERSION) means an update is
+  // installed and the shell must restart to run it.
+  property var manifest: null
+  readonly property string installedVersion: manifest && manifest.version ? String(manifest.version) : Model.VERSION
+  readonly property bool restartNeeded: installedVersion !== Model.VERSION
+  property bool registryGiven: false
+  property bool registryWarned: false
+  onPluginRegistryChanged: if (pluginRegistry) registryGiven = true
+
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
     // A stepper's change or a wheel step still waiting: written now, or a
-    // reload within its 400 ms lost it (R9-N1). Best effort, and no look or
+    // reload within its 400 ms lost it. Best effort, and no look or
     // re-read from here.
     var unsaved = deferredPatch !== null
     if (nudgedTemperature) {
@@ -43,21 +67,31 @@ Item {
       deferredPatch = null
       saveHalves(false, false)
     }
-    Registry.previewAtTeardown = previewing
+    // A plugin reload or update, or the shell quitting (`omarchy restart
+    // shell`): the screen stays exactly as it is, tint, dimming, deep red and
+    // preview, and the next instance takes it over from the note. Only
+    // Locus going away (disabled or removed) clears it. Without Omarchy's
+    // registry view there's no telling, and the screen is left too: clearing
+    // at every reload made each new instance tell that cleanup from a hand
+    // turning the tint off, which kept breaking.
+    var leaving = registryGiven && (!pluginRegistry || !pluginRegistry.enabled)
+    if (!leaving) {
+      writeNote()
+      return
+    }
     // Dimming lives in hyprsunset's gamma, which nothing else resets: removing
     // or disabling Locus at night mustn't leave the screen dim. Keyed off what
     // Locus did (dimmedByUs), not the last known value, which a failed change
     // or a profile switch leaves unknown.
     // Every hyprctl here under `timeout`: it waits forever on a hung hyprsunset.
-    // (Also one sent but not answered yet: R10-F3.)
+    // (Also one sent but not answered yet.)
     if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA)) {
       Quickshell.execDetached(["timeout", "3", "hyprctl", "hyprsunset", "gamma", String(Model.FULL_GAMMA)])
-      Registry.dimLeft = false
     }
     // Nor deep red: the shader would stay until the next config reload. Also
     // when a run that puts it on is still under way. Taken off right here,
     // not by warm-shader.sh: `omarchy plugin remove` deletes the plugin's
-    // folder as soon as Locus is disabled, script included (R7-FF2). The
+    // folder as soon as Locus is disabled, script included. The
     // script's own lock first, while it's still there, so a run putting the
     // shader on finishes before this looks. What it puts back is the shader
     // that was there before Locus's (the script's `base`), refused the same
@@ -67,52 +101,81 @@ Item {
     // Nor warm, if the tint is ours (one set by Omarchy's toggle is left alone,
     // and a preview shown over one gives it back). Ours includes the barely
     // warm 6000-6490K of a fade's ends. Both look first, as every send does:
-    // only if the screen still shows what Locus last sent (a change made
-    // elsewhere since its last look is left alone, R4-F3; a preview's tint
-    // is given back only over the preview, R4-F5). A plugin update reloads
-    // Locus too: Registry.clearedAt and the marker file the cleanup leaves
-    // tell the new instance that the neutral screen it finds is this cleanup,
-    // not a hand, so it puts the tint back.
-    var shown = Registry.lastApplied ? String(Model.hyprsunsetKelvin(Registry.lastApplied)) : ""
+    // only if the screen still shows what Locus last put there (a change made
+    // elsewhere since its last look is left alone; a preview's tint is given
+    // back only over the preview). The note then says what's on screen and
+    // whose, for a Locus turned back on later in the session.
+    var shown = !externalHold && screenShown > 0 ? String(Model.hyprsunsetKelvin(screenShown)) : ""
     // A send of Locus's own whose reply isn't in yet (the switch fade, a
-    // hyprctl fallback) is on screen too (R9-N2).
-    // The one being sent, not the next one queued behind it (R10-F3).
+    // hyprctl fallback) is on screen too: the one being sent, not the next one
+    // queued behind it.
     var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : ""
     var look = 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
-      + '{ [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; } || exit 0; '
+      + 'if ! { { [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; }; }; then '
+      + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$3" ] || printf "%s t 0\\n" "$t" > "$3" ;; esac; exit 0; fi; '
     if (previewing && previewOutside !== null && !externalHold) {
-      // Not Locus's tint any more: the next instance mustn't take it (or
-      // anything between it and the preview's value) for its own (R3-M1);
-      // the note on disk too, for the next shell after a graceful quit
-      // (R6-F2: it still held the preview's value).
-      Registry.lastApplied = 0
-      Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" && { [ -z "$3" ] || printf "0 0\\n" > "$3"; }',
-        "sh", shown, String(previewOutside), appliedFile.path, sending])
+      Registry.note = null
+      Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" && { [ -z "$3" ] || printf "%s t 0\\n" "$2" > "$3"; }',
+        "sh", shown, String(previewOutside), notePath, sending])
     } else if (!externalHold && ((applyTarget > 0 && applyTarget !== Model.OFF_TEMP)
                || (applyBusy && !sendingOutside && sendingTarget > 0 && sendingTarget !== Model.OFF_TEMP))) {
-      // (A fade step still on its way counts: a switch fade's queued 6500 left
-      // its last step on screen, R10-F3.)
-      var stamp = Date.now()
-      Registry.clearedAt = stamp
+      // (A fade step still on its way counts: a switch fade's queued 6500
+      // would leave its last step on screen.)
+      Registry.note = null
       // Omarchy's Night Light icon only reads hyprsunset when told: tell it,
-      // once the tint it would read as on is gone (R4-FF3: it stayed lit).
-      var refresh = Registry.lastApplied < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh" : ""
-      // Someone else's tint on screen (the look answered another number):
-      // left, and the note on disk then claims nothing, its preview flag
-      // included, for the next shell (R9-L2).
-      var clearLook = 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
-        + 'if ! { { [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; }; }; then '
-        + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$5" ] || printf "0 0\\n" > "$5" ;; esac; exit 0; fi; '
-      Quickshell.execDetached(["sh", "-c", clearLook + '[ -z "$3" ] || printf "%s\\n" "$2" > "$3"; '
-        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity; '
-        + '[ -z "$3" ] || { read -r m _ < "$3"; [ "$m" = "$2" ] && printf "%s done\\n" "$2" > "$3"; }' + refresh,
-        "sh", shown, String(stamp), clearedMarkerPath, sending, appliedFile.path])
+      // once the tint it would read as on is gone.
+      var refresh = screenShown < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh" : ""
+      Quickshell.execDetached(["sh", "-c", look
+        + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity '
+        + '&& { [ -z "$3" ] || printf "6500 m 0\\n" > "$3"; }' + refresh,
+        "sh", shown, "", notePath, sending])
     }
   }
 
-  // Left by the teardown when its cleanup really cleared the screen (it looks
-  // first), with the stamp it set in Registry.clearedAt.
-  readonly property string clearedMarkerPath: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/locus-cleared" : ""
+  // The note of what's on screen and whose (Model.noteText), for the
+  // instance that replaces this one: kept current in Registry.note (a plugin
+  // reload) and in this file (a shell restart, or a crash). Per Hyprland
+  // session, as hyprsunset is.
+  readonly property string notePath: {
+    var runtime = Quickshell.env("XDG_RUNTIME_DIR") || ""
+    var instance = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || ""
+    return runtime === "" ? "" : runtime + "/locus-note" + (instance !== "" ? "-" + instance : "")
+  }
+  // The note the instance before left (Model.parseNote), for the first look.
+  property var bootRecord: null
+  // What Locus last knew on screen (hyprsunset's reading, or what it set;
+  // below 1000K its own level): kept while hyprsunset is down, so an "off"
+  // set elsewhere is still known when it comes back. 0 for unknown.
+  property int screenShown: 0
+  // What a look last read or a send last had answered: while a send is out,
+  // the screen shows this or the send's value.
+  property int screenConfirmed: 0
+  onScreenConfirmedChanged: writeNote()
+  onApplySettledChanged: writeNote()
+  property string noteWritten: ""
+
+  // Kept current from the first look on (before it, the instance before's
+  // note still stands: a second reload then reads it again).
+  function writeNote() {
+    if (lastPlanOn === null) return
+    var text = Model.noteText({ shown: screenShown, mine: !externalHold, dim: dimmedByUs,
+      preview: previewing && !externalHold, outside: previewOutside || 0, was: applySettled ? 0 : screenConfirmed })
+    Registry.note = text
+    if (notePath === "" || text === noteWritten) return
+    noteWritten = text
+    noteFile.setText(text)
+  }
+  onScreenShownChanged: writeNote()
+  onLastPlanOnChanged: writeNote()
+  onPreviewOutsideChanged: writeNote()
+
+  // Written at once (a tmpfs file of a few bytes), so a crash leaves it current.
+  FileView {
+    id: noteFile
+    path: root.notePath
+    blockWrites: true
+    printErrors: false
+  }
 
   readonly property int minTemp: Model.MIN_TEMP
   readonly property int maxTemp: Model.MAX_TEMP
@@ -269,11 +332,8 @@ Item {
   property real elsewhereUntil: 0
   onExternalHoldChanged: {
     elsewhereUntil = externalHold ? Model.planFlipAt(settings, location, Date.now()) : 0
-    // The screen is someone else's now: the note of what Locus last set no
-    // longer describes it (a restart would take that tint for Locus's, R3-M1).
-    // Not before the first look: handleProbe's hold then is provisional, and
-    // the first look needs the note to judge it (it forgets it itself).
-    if (externalHold && lastPlanOn !== null) forgetApplied()
+    // The note says whose the screen is.
+    writeNote()
   }
   // A preview started while something else held the screen: what to put back
   // when it ends, instead of Locus's own level.
@@ -284,25 +344,15 @@ Item {
   property var lastWant: null
   // Locus sent a gamma under 100 that it hasn't put back, for the teardown.
   property bool dimmedByUs: false
-  // Noted for the next instance (Registry for a reload, the locus-last file
-  // for a shell restart): a killed shell can't take its dimming off (R3-L3).
-  onDimmedByUsChanged: {
-    Registry.dimLeft = dimmedByUs
-    // At once: it flips about twice a night, and a stale "dimmed" makes the
-    // next start send gamma for nothing.
-    if (appliedFile.path !== "") appliedFile.setText(noteText())
-  }
+  // In the note: the next instance takes over Locus's dimming, and puts it
+  // back if it's no longer wanted (a crash can't take it off).
+  onDimmedByUsChanged: writeNote()
   // The last level Locus applied for itself (not a preview, not an outside
   // tint it gave back): what a stale outside hold is checked against.
   property int ownTarget: 0
   // The last send failed (no "ok"): the look after it shows the old value,
   // which is no hand, so it's sent again.
   property bool applyFailed: false
-  // Turned off elsewhere (neutral, held) when hyprsunset went down: still so
-  // when it comes back at 6000K, whoever starts it (R9-M1; Locus does, for
-  // the night, and then sends nothing). Round 9 had Locus not start it and
-  // stop looking instead, which round 10 found five ways around.
-  property bool heldOffDown: false
   // The previous look found hyprsunset not answering: a profile's value now is
   // hyprsunset's own start (0.4.0 applies the current profile before it opens
   // its socket), not a hand.
@@ -312,21 +362,13 @@ Item {
   // While hyprsunset is down: no socket file at all (a fresh login). The
   // watch sees one appear (measured), and each check also asks, as a fallback.
   property bool sunsetSocketMissing: false
-  // The last temperature Locus set, from an earlier instance (a shell restart):
-  // $XDG_RUNTIME_DIR/locus-last. A plugin reload has Registry.lastApplied.
-  property var lastAppliedNote: null
-  // The note says none of the screen was Locus's (0): handed to a change
-  // made elsewhere.
-  property bool noteSaysNone: false
-  // The note says Locus's dimming was on screen when it was written.
-  property bool dimLeftNote: false
-  // The note says a preview was showing (a crash during it): whatever is on
-  // screen at the first look is that preview, Locus's own (R7-F1).
-  property bool previewNoteSeen: false
   // A freshly started hyprsunset (6000K) seen while Locus wants the screen
   // neutral: Omarchy's toggle may have just started it to set its own value,
   // so Locus waits a moment before clearing it.
   property real freshSeenAt: 0
+  // A tint set elsewhere, taken over at a warm-up's start, that the warm-up
+  // joins once it gets that warm (0 for none).
+  property int joinAt: 0
   property int fadeFrom: 0
   property int fadeTarget: 0
   property real fadeStart: 0
@@ -337,23 +379,24 @@ Item {
   property bool previewEnding: false
   onPreviewingChanged: {
     if (!previewing) previewEnding = false
-    // The note says a preview is on screen, at once (not after 2 s): a crash
-    // early in a preview left its tint, read as "set elsewhere" (R7-F1).
-    if (appliedFile.path !== "") appliedFile.setText(noteText())
+    // The note says a preview is on screen, at once: a crash during one left
+    // its tint, read as set elsewhere.
+    writeNote()
   }
+  onActualTempChanged: if (actualTemp !== null) screenShown = actualTemp
   // The tint being sent is one set elsewhere, given back (a preview's end):
-  // not noted as Locus's own (R3-M1).
+  // not noted as Locus's own.
   property bool applyOutside: false
   property bool applySettled: true
   property int applyAttempts: 0
   // Looks that timed out in a row (a hung hyprsunset). They count toward the
   // 1 s pace's 30-try limit but not toward re-sending a failed change, which
-  // must still happen once hyprsunset answers (R6-F1: counted as tries, a
+  // must still happen once hyprsunset answers (counted as tries, a
   // long hang stopped the re-send and Locus took its own old tint for a hand).
   property int timedOutLooks: 0
   property int queuedTarget: 0
   // The send in flight: its value, and whether it gives back a tint set
-  // elsewhere (the teardown's look accepts it, R9-N2, R10-F3).
+  // elsewhere (the teardown's look accepts it).
   property int sendingTarget: 0
   property bool sendingOutside: false
   // A look, a send or a gamma change in flight (see sunsetRequest).
@@ -404,7 +447,8 @@ Item {
     + '[ -n "$XDG_RUNTIME_DIR" ] || exit 0; d="$XDG_RUNTIME_DIR/locus"; '
     + 'cur=$(timeout 3 hyprctl getoption decoration:screen_shader -j | jq -r \'.str // ""\') || exit 0; '
     + 'case $cur in "$d"/*) ;; *) exit 0 ;; esac; '
-    + 'base=$(cat "$d/base" 2>/dev/null); '
+    + 'f="$d/base"; case ${HYPRLAND_INSTANCE_SIGNATURE:-} in ""|*[!A-Za-z0-9_]*) ;; *) f="$d/base-$HYPRLAND_INSTANCE_SIGNATURE" ;; esac; '
+    + 'base=$(cat "$f" 2>/dev/null || cat "$d/base" 2>/dev/null); '
     + 'case $base in *"]]"*|*"]"|*$\'\\n\'*) exit 0 ;; esac; '
     + 'timeout 3 hyprctl eval "hl.config({ decoration = { screen_shader = [[$base]] } })" >/dev/null'
 
@@ -496,7 +540,8 @@ Item {
   // "Off until morning" needs a schedule to know when morning is.
   readonly property bool canHoldUntilMorning: scheduled
 
-  onPausedNowChanged: tick()
+  // (A moment later, for the reason onLocationChanged gives.)
+  onPausedNowChanged: Qt.callLater(root.tick)
 
   // Omarchy's own Night Light indicator reads hyprsunset only at start and
   // after its own toggle, so while Locus drives the screen it showed the
@@ -508,7 +553,7 @@ Item {
   readonly property bool omarchyReadsOn: actualTemp !== null && actualTemp < Model.FRESH_TEMP
   // Only for Locus's own changes: one it sent, or any while it's in charge
   // (Locus off, it ran one for every press of Omarchy's toggle, which
-  // already refreshes its own, R9-FF5).
+  // already refreshes its own).
   onOmarchyReadsOnChanged: if (sentChange || inCharge()) nightLightRefresh.restart()
   // True while apply() sets the value it's sending.
   property bool sentChange: false
@@ -516,7 +561,7 @@ Item {
     id: nightLightRefresh
     interval: 2500
     // Not for a change made elsewhere (Omarchy's toggle refreshes its own;
-    // Locus off, it ran one for every press, R9-FF5).
+    // Locus off, it ran one for every press).
     onTriggered: if (root.actualTemp !== null && !root.externalHold) Quickshell.execDetached(["omarchy-shell", "-q", "nightlight", "refresh"])
   }
   onPanelOpenChanged: tick()
@@ -548,7 +593,7 @@ Item {
   // A change from one of the panel's steppers: in memory at once (shown, and
   // the schedule follows), saved once the steps stop (400 ms), when the panel
   // closes or before a switch, as the temperature's steps are. Saved per
-  // step, a wheel over a row wrote locus.json once a notch (R8 fit F3). If
+  // step, a wheel over a row wrote locus.json once a notch. If
   // the file changes meanwhile, the save puts these keys on top of it.
   property var deferredPatch: null
   function updateSettingsSoon(patch) {
@@ -576,7 +621,7 @@ Item {
     var patch = deferredPatch
     deferredPatch = null
     // Refused (the file broke meanwhile): the step goes too, back to what was
-    // last read, not kept unsaved and shown (R9 fit N5).
+    // last read, not kept unsaved and shown.
     if (patch && !updateSettings(patch)) combineLoaded()
   }
   Timer {
@@ -625,7 +670,7 @@ Item {
     var known = which === "settings" ? settingsSeenText : stateSeenText
     // Locus's own save still landing, or the text before it: nothing new
     // (every quick second change used to log an unseen change and re-attach
-    // the watcher, R8-N1).
+    // the watcher).
     var pending = which === "settings" ? settingsPendingText : statePendingText
     var disk = which === "settings" ? settingsDiskText : stateDiskText
     if (text === "" || text === known || text === pending || text === disk) return
@@ -685,8 +730,7 @@ Item {
     // A stepper's change still waiting is saved first.
     if (deferredPatch) saveDeferred()
     // A wheel or arrow-key step still waiting to be saved is saved first, as
-    // a setting only: its preview would otherwise show after the switch
-    // (R8-N2).
+    // a setting only: its preview would otherwise show after the switch.
     if (nudgedTemperature) {
       var nudged = nudgedTemperature
       nudgedTemperature = 0
@@ -703,11 +747,7 @@ Item {
     // (Its save's own check can't step the screen before the fade below
     // starts: step() runs only from a look's answer, which comes later.)
     if (!updateSettings(patch)) return false
-    // Before the first look, this is the first look's bookkeeping (it sets
-    // lastPlanOn below, so step()'s first-look branch won't run): the cleanup
-    // marker used up (R6-F3: a later restart took "turned off elsewhere" for
-    // a cleanup).
-    if (lastPlanOn === null) consumeCleanup()
+    // (Before the first look, this takes the screen over instead: an explicit act.)
     previewTimer.stop()
     previewing = false
     previewOutside = null
@@ -743,10 +783,10 @@ Item {
     } else if (externalHold || (!previewing && takeOver !== true)) {
       // Look first, so what's given back at the end is what's on screen now:
       // over a tint set elsewhere, not what a look up to a minute ago saw
-      // (R7-F2: a tint turned off since came back); and at any preview's
-      // start, a change made since the last look (R9-L1: it ended at
+      // (a tint turned off since came back); and at any preview's
+      // start, a change made since the last look (it ended at
       // neutral). A preview renewed after such a change gives back that
-      // newer one (R5-F2). Another change during it is watched for.
+      // newer one. Another change during it is watched for.
       var heldBefore = externalHold
       previewing = true
       previewEnding = false
@@ -759,9 +799,9 @@ Item {
         var text = String(reply).trim()
         var seen = /^[0-9]+$/.test(text) ? Number(text) : null
         // A look that only timed out (hyprsunset stalled, not down) says
-        // nothing about the screen (R4-F1): the tint last seen is still the
+        // nothing about the screen: the tint last seen is still the
         // one to give back. Read as neutral, the preview's end cleared it,
-        // Locus off too (R8-F1).
+        // Locus off too.
         if (seen === null && text === "" && !root.sunsetDown) seen = root.actualTemp
         // Below 1000K hyprsunset reads 1000 for Locus's own deep red.
         if (seen !== null && root.applyTarget > 0 && seen === Model.hyprsunsetKelvin(root.applyTarget)) seen = root.applyTarget
@@ -769,7 +809,7 @@ Item {
         // first to see (not what Locus last knew on screen; both neutral is
         // no change).
         // (A hold seen by a check's look answered meanwhile counts too:
-        // actualTemp is that tint then, R10-F6.)
+        // actualTemp is that tint then.)
         var foreign = heldBefore || root.externalHold || (seen !== null && seen !== root.actualTemp
           && !(seen >= Model.FRESH_TEMP && root.actualTemp !== null && root.actualTemp >= Model.FRESH_TEMP))
         // Give that back at the end. Neutral while Locus wants neutral (or
@@ -777,9 +817,6 @@ Item {
         var neutral = seen === null || (seen >= Model.FRESH_TEMP && root.currentLevel() >= Model.FRESH_TEMP)
         root.previewOutside = foreign && !neutral ? seen : null
         root.externalHold = false
-        // The note's preview flag at once: written as the preview began, it
-        // left the flag out while the hold was still on (R7-F1's crash case).
-        if (appliedFile.path !== "") appliedFile.setText(root.noteText())
         root.apply(root.previewPending, "preview")
       })
       return
@@ -819,7 +856,7 @@ Item {
   // A step of the temperature from the wheel (the bar icon's, the
   // indicator's) or the panel's arrow keys: shown at once, saved once the
   // steps stop, as the slider's are. Saved per step, a held arrow key wrote
-  // locus.json about 30 times a second (R5-FF3). 0 when none is waiting.
+  // locus.json about 30 times a second. 0 when none is waiting.
   property int nudgedTemperature: 0
   // What the next step starts from: one still waiting, else what shows.
   readonly property int stepFromTemperature: nudgedTemperature || activeTemperature
@@ -863,7 +900,7 @@ Item {
     var request = Model.locationRequest(text)
     if (!request) return "invalid"
     // A lookup still running is stopped; its empty answer isn't this one's
-    // failure (R9-L4: it said "failed" and dropped the new answer).
+    // failure (it said "failed" and dropped the new answer).
     if (geocodeProcess.running) geocodeStopped = true
     if (request.kind !== "city") {
       geocodeProcess.running = false
@@ -928,7 +965,7 @@ Item {
   // `force`: after a long sleep, or detection just turned on. Otherwise not
   // within three hours of the last lookup that answered: every plugin reload
   // (any plugin installed, updated or touched) starts a new instance, and
-  // each sent the IP lookup again (R9-FF3).
+  // each sent the IP lookup again.
   function detectLocation(force) {
     // Typed coordinates always win, so a lookup would be thrown away.
     if (!settingsLoaded || !settings.autoLocation || settings.latitude !== null || detectProcess.running) return
@@ -1044,7 +1081,7 @@ Item {
 
   // A preview's end looks first, like every other send (rule 1): a change
   // made during the preview is then seen and kept, even with no look in
-  // between (the command line's preview, the panel closed: R3-M2). The look
+  // between (the command line's preview, the panel closed). The look
   // under way, or the one after a send, does it if one is busy.
   function endPreview() {
     if (!previewing || previewEnding) return
@@ -1126,9 +1163,8 @@ Item {
     // Below 1000K hyprsunset is told 1000 whatever the step, so there a step
     // goes only when the shader moves three of its ten steps, and at the end:
     // into or out of deep red a fade sent the same 1000 about 11 times and
-    // ran the shader script, a Hyprland eval each, about 9 (round 10 fit);
-    // holding the shader to the end instead was a 2 s pause and a snap
-    // (round 11 fit). Three or four runs now.
+    // ran the shader script, a Hyprland eval each, about 9;
+    // holding the shader to the end instead was a 2 s pause and a snap. Three or four runs now.
     var kelvin = Model.mixKelvin(fadeFrom, fadeTarget, progress)
     if (kelvin !== applyTarget && (progress >= 1 || Model.hyprsunsetKelvin(kelvin) !== Model.hyprsunsetKelvin(applyTarget)
         || Math.abs(Model.extraWarmStep(kelvin) - Model.extraWarmStep(applyTarget)) >= 3)) apply(kelvin)
@@ -1255,14 +1291,9 @@ Item {
   function tick() {
     if (!settingsLoaded || !locationChecked) return
     var now = Date.now()
-    // Just reloaded (an update, a file touched): the old instance's cleanup
-    // runs detached. Look only once it has landed, so it can't undo the tint
-    // this instance puts back.
-    var sinceCleared = lastPlanOn === null ? now - Math.max(Registry.clearedAt, cleanupStamp()) : -1
-    if (sinceCleared >= 0 && (sinceCleared < 1500 || (sinceCleared < 5000 && cleanupPending()))) {
-      checkTimer.interval = sinceCleared < 1500 ? Math.max(100, 1550 - sinceCleared) : 250
-      checkTimer.restart()
-      return
+    if (!registryGiven && !registryWarned) {
+      registryWarned = true
+      console.warn("locus: Omarchy didn't hand over its plugin registry view; disabling or removing Locus won't clear the screen")
     }
     if (settings.override && now >= settings.override.until) {
       // An automatic change: applied in memory even when a file can't be saved.
@@ -1309,7 +1340,7 @@ Item {
     // Idle while hyprsunset is down, the plan still flips: step()'s
     // bookkeeping follows here (nothing on screen to change), as a look's
     // would. Left behind, the next look acted on a flip long past and undid
-    // whatever had started hyprsunset (Omarchy's toggle's 4000K, R10-F1).
+    // whatever had started hyprsunset (Omarchy's toggle's 4000K).
     if (idleDown && lastPlanOn !== null) {
       if (lastPlanOn !== plan.on) externalHold = false
       lastPlanOn = plan.on
@@ -1322,85 +1353,6 @@ Item {
     scheduleNext(now)
   }
 
-  // When a teardown last really cleared the screen (ms; 0 for none waiting):
-  // it leaves the marker file only after looking and finding Locus's own tint
-  // (R4-F3: a blind cleanup, then any neutral reading taken for it, replaced
-  // the user's "off" with the night). On disk, not only in Registry: Omarchy's
-  // `restart shell` quits the shell gracefully, so the teardown runs there too,
-  // and the next shell must know its neutral screen is that cleanup (R4-FF1).
-  // The first look uses it once (consumeCleanup). No runtime folder: Registry.
-  function cleanupStamp() {
-    if (clearedMarkerPath === "") return Registry.clearedAt
-    var stamp = parseInt(readNow(clearedMarkerPath).trim(), 10)
-    return stamp > 0 ? stamp : 0
-  }
-
-  // A cleanup still under way: the marker has its stamp but not yet "done"
-  // (written after its identity). hyprsunset 0.4.0 keeps reporting the old
-  // temperature after identity, so a slow cleanup's identity landing after
-  // the new instance's first send went unseen and the night was neutral
-  // (R5-F3): the first look waits for it, up to 5 s.
-  function cleanupPending() {
-    if (clearedMarkerPath === "") return false
-    var parts = readNow(clearedMarkerPath).trim().split(/\s+/)
-    return parseInt(parts[0], 10) > 0 && parts[1] !== "done"
-  }
-
-  function consumeCleanup() {
-    // The note's preview flag is the first look's too: used once.
-    if (previewNoteSeen) {
-      previewNoteSeen = false
-      if (appliedFile.path !== "") appliedFile.setText(noteText())
-    }
-    Registry.clearedAt = 0
-    if (clearedMarkerPath !== "" && cleanupStamp() > 0) clearedFile.setText("0\n")
-  }
-
-  FileView {
-    id: clearedFile
-    path: root.clearedMarkerPath
-    printErrors: false
-  }
-
-  // Whether the instance before this one (a reload: Registry; a shell restart:
-  // the note) had handed the screen to a change made elsewhere: its last
-  // value 0, not unknown.
-  function handedOffBefore() {
-    return Registry.lastApplied !== null ? Registry.lastApplied === 0 : noteSaysNone
-  }
-
-  // (Called from step() only, after a look that answered: reading is a number.)
-  function isOwnReading(reading, level, want) {
-    // A reload's own cleanup leaves the screen neutral; anything else isn't it
-    // (R3-L1: any reading used to pass for a minute).
-    if (reading >= Model.FRESH_TEMP && cleanupStamp() > 0) return true
-    // A preview a crash stranded: the note says one was showing (R7-F1).
-    if (previewNoteSeen && Registry.lastApplied === null) return true
-    // No note at all in this session's runtime folder: a fresh login, or an
-    // update from a version that kept none (2.0.0), whose teardown at
-    // `omarchy restart shell` cleared the night without a marker. A neutral
-    // screen then can't be told from Locus's own cleanup, so it's Locus's
-    // (R5-FF1: an update at night lost the night).
-    if (reading >= Model.FRESH_TEMP && Registry.lastApplied === null && appliedFile.path !== ""
-        && readNow(appliedFile.path).trim() === "") return true
-    if (!want && reading >= Model.FRESH_TEMP) return true
-    // Compared as hyprsunset reports them: anything below 1000K reads 1000
-    // (the deep red is a shader on top), so a level of 800K is "near" 1000
-    // (R4-F2: a shell restart at night below 1000K lost the night).
-    var shown = Model.hyprsunsetKelvin(level)
-    if (Model.nearKelvin(reading, shown, 8)) return true
-    // What Locus last set; 0 once the screen was handed to a tint set
-    // elsewhere (forgetApplied), which is then no longer Locus's.
-    var last = Registry.lastApplied !== null ? Registry.lastApplied : lastAppliedNote
-    // Between the two only for a fade cut short: a preview's value is far
-    // from the level, and a tint set elsewhere during it fell in between
-    // (R9-L2).
-    var fromPreview = Registry.lastApplied !== null && Registry.previewAtTeardown
-    if (last && (Model.nearKelvin(reading, Model.hyprsunsetKelvin(last), 8)
-        || (!fromPreview && Model.betweenKelvin(reading, Model.hyprsunsetKelvin(last), shown)))) return true
-    return want && reading === Model.currentProfileValue(profiles, Date.now())
-  }
-
   // What to send, now that hyprsunset's reading is known.
   function step() {
     if (applyBusy || queuedTarget) return
@@ -1408,54 +1360,65 @@ Item {
     var planOn = plan.on
     var want = wantOn()
     if (lastPlanOn === null) {
-      // The first look after a start or a reload. What's on screen is Locus's
-      // own when it's what Locus would show now (or a few mireds off: a fade's
-      // last step), what it last set before (Registry for a reload, the note
-      // for a shell restart; or between that and now, mid-fade), its own
-      // reload cleanup, neutral while it wants neutral, or at night a
-      // hyprsunset.conf profile's value (Locus overrides those while on).
-      // Anything else was set elsewhere and is left alone. (Judging by the
-      // 6000K line once took Locus's own early warm-up for "turned off
-      // elsewhere" and lost the night: R2-H2.)
-      lastPlanOn = planOn
-      lastWant = want
-      lastLevel = level
+      // The first look after a start or a reload: whose is what's on screen,
+      // from the note the instance before kept (Model.firstLook). Locus's own
+      // is taken over; anything set elsewhere is left alone.
+      var record = bootRecord
       // Locus's own level from the start, even when it sends nothing now: an
       // outside hold ends only when the screen comes back to it. (Left at 0,
-      // any neutral reading ended "turned off elsewhere" at the second look
-      // after a restart or reload, and the night came back: R3-H1.)
+      // any neutral reading ended "turned off elsewhere" at the second look,
+      // and the night came back.)
       ownTarget = level
-      // Locus's own dimming left on screen by a killed shell: send whatever is
-      // wanted now, once (syncGamma below), so it isn't stuck dimmed with
-      // Locus off or the night over (R3-L3). Unknown gamma only: a restarted
-      // hyprsunset has already been seen at full brightness.
-      var dimLeft = Registry.dimLeft !== null ? Registry.dimLeft : dimLeftNote
-      if (dimLeft && gammaSent === null && actualTemp !== null) dimmedByUs = true
-      var own = isOwnReading(actualTemp, level, want)
-      // A reload's cleanup is judged once: a second reload mustn't take a
-      // change made since for it (R3-L1).
-      consumeCleanup()
-      if (own) {
-        externalHold = false
+      // hyprsunset reset itself since the note (exactly 6000K): its gamma is
+      // back at 100 too. Otherwise Locus's own dimming may still be on
+      // screen: whatever is wanted is sent once (syncGamma below), so it isn't
+      // left dim with Locus off or the night over.
+      if (actualTemp === Model.FRESH_TEMP && !(record && Model.hyprsunsetKelvin(record.shown) === Model.FRESH_TEMP)) {
+        gammaSent = Model.FULL_GAMMA
+        dimmedByUs = false
+      } else if (record && record.dim && gammaSent === null) {
+        dimmedByUs = true
+      }
+      var first = previewing ? { own: true, giveBack: 0 }
+        : Model.firstLook(actualTemp, record, level, want, Model.currentProfileValue(profiles, Date.now()))
+      externalHold = !first.own
+      lastWant = want
+      lastLevel = level
+      lastPlanOn = planOn
+      if (first.giveBack > 0) {
+        // A preview over a tint set elsewhere was showing: that comes back.
+        apply(first.giveBack, "outside")
+        externalHold = true
+      } else if (first.own && !previewing) {
         // No fade the first time, or a restart at night would sweep up from nothing.
         if (inCharge()) apply(level)
         // Off, Locus still takes its own leftover tint away (a preview a crash
         // stranded, a switch-off fade cut short).
         else if (actualTemp !== null && actualTemp < Model.FRESH_TEMP) apply(Model.OFF_TEMP)
-      } else {
-        externalHold = true
-        forgetApplied()
       }
     } else if (lastPlanOn !== planOn) {
-      // The schedule's own change, or a hold's: it ends an outside hold.
+      // The schedule's own change, or a hold's: it ends an outside hold. A
+      // warm-up starting under a warmer tint set elsewhere (Omarchy's toggle
+      // at 4000K in the day) takes that tint over where it is, and the
+      // warm-up joins it once it gets that warm: clearing it to warm up again
+      // from neutral left the screen cooler than chosen for half an hour.
+      var join = externalHold && planOn && want && !previewing && actualTemp !== null
+        && actualTemp < Model.FRESH_TEMP && Model.hyprsunsetKelvin(level) > actualTemp
       lastPlanOn = planOn
       lastWant = want
-      lastLevel = level
       externalHold = false
       previewTimer.stop()
       previewing = false
       previewOutside = null
-      fadeTo(level)
+      if (join) {
+        joinAt = actualTemp
+        lastLevel = actualTemp
+        ownTarget = actualTemp
+        applyTarget = actualTemp
+      } else {
+        lastLevel = level
+        fadeTo(level)
+      }
     } else if (lastWant !== want) {
       // A paused app came or went: follow it, unless something else holds the
       // screen (pausing used to end that hold, and leaving the app re-tinted).
@@ -1468,11 +1431,17 @@ Item {
       // A fade's next step goes straight on; a bigger jump, like waking up in the
       // middle of a fade or changing a setting during one, fades over 2 seconds.
       // (Model.nextSend: the node tests' day simulations use the same call.)
-      var send = Model.nextSend(lastLevel, level, settings, location, Date.now())
-      if (send !== null) {
-        lastLevel = level
-        if (send === "fade") fadeTo(level)
-        else apply(level)
+      // Joining a tint taken over at the warm-up's start: nothing is sent
+      // while the warm-up is still cooler than it.
+      var joining = joinAt > 0 && Model.hyprsunsetKelvin(level) > joinAt
+      if (!joining) {
+        joinAt = 0
+        var send = Model.nextSend(lastLevel, level, settings, location, Date.now())
+        if (send !== null) {
+          lastLevel = level
+          if (send === "fade") fadeTo(level)
+          else apply(level)
+        }
       }
     }
     syncGamma()
@@ -1503,6 +1472,8 @@ Item {
   // `kind`: "preview" (a temperature shown for a while) or "outside" (giving
   // back a tint set elsewhere); otherwise Locus's own level (ownTarget).
   function apply(kelvin, kind) {
+    // Anything Locus sends ends a warm-up's joining of a tint it took over.
+    joinAt = 0
     if (kind !== "preview" && kind !== "outside") ownTarget = kelvin
     applyTarget = kelvin
     applyOutside = kind === "outside"
@@ -1529,66 +1500,12 @@ Item {
       // (Not when hyprsunset was down: the next reading isn't the old value
       // then, and taking it for one overwrote Omarchy's toggle starting it.)
       root.applyFailed = reply !== "ok" && !root.sunsetDown
-      if (reply === "ok") {
-        if (outside) root.forgetApplied()
-        else root.noteApplied(target)
-      }
-      // A neutral tint given back is identity too, not a faint 6000K
-      // (R11-F4).
+      if (reply === "ok") root.screenConfirmed = target
+      // A neutral tint given back is identity too, not a faint 6000K.
       if ((target === Model.OFF_TEMP || (outside && target >= Model.FRESH_TEMP)) && reply === "ok") root.sunsetRequest(["identity"], root.applyDone)
       else root.applyDone()
     })
     syncShader()
-  }
-
-  // The note's text: the temperature Locus last set (0 for none of its own),
-  // then 1 while its own dimming is on screen, then "p" while a preview shows.
-  function noteText() {
-    var kelvin = Registry.lastApplied !== null ? Registry.lastApplied : lastAppliedNote
-    // (Not once a change made elsewhere is seen during it: that's on screen.)
-    return String(kelvin || 0) + " " + (dimmedByUs ? "1" : "0") + (previewing && !externalHold ? " p" : "") + "\n"
-  }
-
-  // The screen holds a tint set elsewhere: nothing on it is Locus's to claim
-  // at the next start (0 in both notes; a missing note would fall back to the
-  // file's older value). Written at once, not after the usual 2 s.
-  function forgetApplied() {
-    appliedNote.stop()
-    if (Registry.lastApplied === 0 && lastAppliedNote === 0) return
-    Registry.lastApplied = 0
-    lastAppliedNote = 0
-    if (appliedFile.path !== "") appliedFile.setText(noteText())
-  }
-
-  // What Locus last set, for the first look after a reload (Registry, at
-  // once) or a shell restart ($XDG_RUNTIME_DIR/locus-last, written once the
-  // value has held for 2 s: at most one small tmpfs write per change).
-  function noteApplied(kelvin) {
-    Registry.lastApplied = kelvin
-    if (appliedFile.path !== "" && String(kelvin) !== String(lastAppliedNote)) appliedNote.restart()
-  }
-
-  Timer {
-    id: appliedNote
-    interval: 2000
-    onTriggered: {
-      root.lastAppliedNote = Registry.lastApplied
-      appliedFile.setText(root.noteText())
-    }
-  }
-
-  FileView {
-    id: appliedFile
-    path: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/locus-last" : ""
-    printErrors: false
-    onLoaded: {
-      var parts = String(text()).trim().split(/\s+/)
-      var kelvin = parseInt(parts[0], 10)
-      if (root.lastAppliedNote === null && kelvin >= 500 && kelvin <= 20000) root.lastAppliedNote = kelvin
-      if (parts[0] === "0") root.noteSaysNone = true
-      if (parts[1] === "1") root.dimLeftNote = true
-      if (parts[2] === "p") root.previewNoteSeen = true
-    }
   }
 
   // After a send: the next one if another came in meanwhile, else a look to
@@ -1609,6 +1526,10 @@ Item {
   // to -1), and once at start to clear a leftover. Not on every check: a run
   // costs about 80 ms and a dozen processes.
   function syncShader() {
+    // Not before the first look has decided: at a reload the deep red the
+    // instance before left is still Locus's, and taking it off first would
+    // blink it.
+    if (lastPlanOn === null) return
     // Nothing applied yet: only the start-up clear of a leftover (step -1 to 0).
     if (!applyTarget && shaderStep !== -1) return
     // Queued even at 0: the run in progress may be putting the shader on.
@@ -1622,7 +1543,7 @@ Item {
     if (step === shaderStep || step === shaderFailedStep) return
     shaderRunStep = step
     // Through bash, not by its exec bit: a copy that lost the bit (not a git
-    // clone) failed to start at every check, all day (R8 fit N7).
+    // clone) failed to start at every check, all day.
     shaderProcess.command = ["bash", shaderScript, String(step)]
     shaderProcess.running = true
   }
@@ -1648,20 +1569,18 @@ Item {
     // screen. Nothing is changed and nothing launched: what Locus last knew
     // stands, and the next look that answers decides (a hold that ended, a
     // send that failed, a preview's end). Read as "down", it once left
-    // Locus's tint on for good with the status saying "Off" (R4-F1), and
-    // forgot its dimming (R3-L2).
+    // Locus's tint on for good with the status saying "Off", and
+    // forgot its dimming.
     if (reported === null && trimmed === "" && !sunsetDown) {
       // Counted for the 1 s pace, so a long hang falls back to the usual
-      // pace after 30 (R5-F4: a look a second and a hyprctl every 5 s, for
-      // as long as it hung); not as a re-send try (R6-F1).
+      // pace after 30 (a look a second and a hyprctl every 5 s, for
+      // as long as it hung); not as a re-send try.
       timedOutLooks++
       return
     }
     timedOutLooks = 0
 
     if (reported === null) {
-      // Turned off elsewhere, then hyprsunset gone: still off (R9-M1).
-      if (externalHold && actualTemp !== null && actualTemp >= Model.FRESH_TEMP) heldOffDown = true
       actualTemp = null
       // Not running (the socket said so, or hyprctl couldn't connect): it
       // starts again at full brightness.
@@ -1694,13 +1613,8 @@ Item {
         // Off and not needed: nothing to send, but remember where things stand
         // so the next scheduled change fades instead of jumping. If this was
         // the first look, it's also the first look's bookkeeping (it skips
-        // step()): Locus's own level, and the cleanup marker used up (R5-F1:
-        // a hold never ended after such a start, and a stale marker later
-        // passed for a cleanup).
-        if (lastPlanOn === null) {
-          ownTarget = Model.OFF_TEMP
-          consumeCleanup()
-        }
+        // step()): Locus's own level (a hold never ended after such a start).
+        if (lastPlanOn === null) ownTarget = Model.OFF_TEMP
         applySettled = true
         lastPlanOn = plan.on
         lastWant = wantOn()
@@ -1711,17 +1625,25 @@ Item {
 
     // hyprsunset says 1000 for anything warmer, which the shader handles.
     // Not before anything was applied: at a start applyTarget is 0, and its
-    // 1000 made Locus's own deep red read as "set elsewhere to 0K" (R4-F2).
+    // 1000 made Locus's own deep red read as "set elsewhere to 0K".
     if (applyTarget > 0 && reported === Model.hyprsunsetKelvin(applyTarget)) reported = applyTarget
     // Whether the screen was turned off elsewhere (neutral, held), before this
-    // reading: hyprsunset going down since keeps it so (heldOffDown).
-    var wasHeldOff = externalHold && (actualTemp !== null ? actualTemp >= Model.FRESH_TEMP : heldOffDown)
+    // reading: screenShown keeps the last value through hyprsunset going down.
+    var wasHeldOff = externalHold && screenShown >= Model.FRESH_TEMP
     actualTemp = reported
-    heldOffDown = false
+    screenConfirmed = reported
     var booted = lastLookDown
     lastLookDown = false
+    if (lastPlanOn === null) {
+      // The first look after a start or reload: step() judges the screen as a
+      // whole, from the note the instance before kept (Model.firstLook),
+      // hyprsunset's resets included.
+      freshSeenAt = 0
+      step()
+      return
+    }
     // A just-started hyprsunset: 6000K, or the current profile's value when it
-    // had one to apply before opening its socket (R2-M1).
+    // had one to apply before opening its socket.
     if (reported === Model.FRESH_TEMP || (booted && reported === Model.currentProfileValue(profiles, now))) {
       // hyprsunset just restarted, or an identity profile in hyprsunset.conf
       // (Omarchy's 07:00 one) cleared it: either way, put the schedule back.
@@ -1731,8 +1653,8 @@ Item {
       dimmedByUs = false
       if (!inCharge()) {
         // Whatever tint was set elsewhere is gone too (hyprsunset restarted,
-        // or its identity profile ran): no hold left to show (R6-FF3:
-        // "Turned off elsewhere" stayed all day with Locus off).
+        // or its identity profile ran): no hold left to show ("Turned off
+        // elsewhere" stayed all day with Locus off).
         externalHold = false
         freshSeenAt = 0
         step()
@@ -1740,33 +1662,15 @@ Item {
       }
       // Turned off elsewhere, and neutral still: a restarted hyprsunset, or its
       // identity profile (Omarchy's 07:00 one), changed nothing on screen, so
-      // that "off" holds and nothing is sent (R9-M1: Locus put its night
+      // that "off" holds and nothing is sent (Locus put its night
       // back over it every winter morning).
       if (wasHeldOff && reported === Model.FRESH_TEMP && !previewing) {
         freshSeenAt = 0
         // Nothing to send, so nothing is waiting to settle: after Locus had
-        // started hyprsunset itself it looked every second till morning
-        // (R11-F1).
+        // started hyprsunset itself it looked every second till morning.
         applySettled = true
         applyAttempts = 0
         step()
-        return
-      }
-      // The first look after a reload or a shell restart, and the instance
-      // before had handed the screen to a change made elsewhere (its note
-      // says none of it is Locus's): 6000K is that "off" still, hyprsunset's
-      // own identity profile or restart since having changed nothing. Held,
-      // nothing sent (R11-F2: the night came back at a reload).
-      if (lastPlanOn === null && reported === Model.FRESH_TEMP && !previewing && handedOffBefore()) {
-        lastPlanOn = plan.on
-        lastWant = wantOn()
-        lastLevel = currentLevel()
-        ownTarget = lastLevel
-        consumeCleanup()
-        freshSeenAt = 0
-        applySettled = true
-        externalHold = true
-        syncShader()
         return
       }
       // Wanting it neutral, wait a moment: Omarchy's toggle starts hyprsunset
@@ -1782,7 +1686,7 @@ Item {
       fadeTimer.stop()
       externalHold = false
       // hyprsunset restarted: a tint a preview was shown over is gone, so
-      // nothing to give back at its end (R7-F2: it came back). A preview
+      // nothing to give back at its end (it came back). A preview
       // ending now ends here; the schedule goes back.
       previewOutside = null
       if (previewEnding) previewing = false
@@ -1823,8 +1727,7 @@ Item {
       externalHold = false
       // And what's on screen is Locus's own again: after a give-back,
       // applyTarget still held the outside tint, so the next look took the
-      // screen for a new hand, and the hold came back every other minute
-      // (R8-F2).
+      // screen for a new hand, and the hold came back every other minute.
       applyTarget = ownTarget
     } else if (reported !== applyTarget && !fadeTimer.running) {
       if (profileMove && inCharge()) {
@@ -2051,8 +1954,11 @@ Item {
     if (changed || lastPlanOn === null) tick()
   }
 
-  onLocationChanged: tick()
-  onLocationCheckedChanged: tick()
+  // A moment later, not inside the change: a settings change makes a new
+  // location, and a check run right there could change the settings again
+  // (a hold ending), re-entering this binding (Qt's "binding loop").
+  onLocationChanged: Qt.callLater(root.tick)
+  onLocationCheckedChanged: Qt.callLater(root.tick)
 
   // Both files are owner-only before anything is saved to them (the state file
   // holds coordinates). Saves replace a file but keep its permissions, and this
@@ -2153,7 +2059,7 @@ Item {
   // The time zone's name, for the fallback location: read at start, and again
   // when the clock's offset changes or after a long sleep (readZone). Omarchy
   // changes the zone live (its menu, the clock, the elsewhen panel), and it
-  // used to stay the old city's until the next login (R7-FF4).
+  // used to stay the old city's until the next login.
   // zoneLinkPath is a seam for tests/service.test.sh.
   property string zoneLinkPath: "/etc/localtime"
   property int zoneOffset: new Date().getTimezoneOffset()
@@ -2212,8 +2118,8 @@ Item {
 
   // hyprsunset (re)creates its socket when it starts: look again then. The
   // watch sees the file created even when there was none (measured
-  // 2026-11-25, at start and after a deletion); round 2 once saw it miss with
-  // no file at all, not reproduced since, so each check while down also asks
+  // 2026-11-25, at start and after a deletion); a review once saw it miss
+  // with no file at all, not reproduced since, so each check while down asks
   // again whether it exists (`reload`, no connection, no warning). Opening a
   // socket file fails with something other than "not found": it's there.
   FileView {
@@ -2263,7 +2169,7 @@ Item {
       } else if (root.shaderRunStep === 0 && root.shaderOffRetries < 5) {
         // Taking the deep red off failed (a read or a change that didn't go
         // through): tried again at the next checks, a few times, rather than
-        // left on until the next config reload (R4-F8).
+        // left on until the next config reload.
         root.shaderOffRetries++
       } else {
         root.shaderFailedStep = root.shaderRunStep
@@ -2356,7 +2262,7 @@ Item {
 
   // A config reload drops the screen shader: put it back, only while it's ours
   // or wanted. (Wanted too: after one reload the step is -1 until its re-run
-  // ends, and a second reload then was ignored, R8-F3.)
+  // ends, and a second reload then was ignored.)
   Connections {
     target: Hyprland
     enabled: root.shaderStep > 0 || root.shaderWanted > 0
@@ -2428,7 +2334,10 @@ Item {
         frontFullscreen: root.frontFullscreen,
         pauseFullscreen: root.pauseFullscreen,
         pauseApps: root.pauseApps,
-        nextCheckSeconds: Math.max(0, Math.round((root.nextCheckAt - Date.now()) / 1000))
+        nextCheckSeconds: Math.max(0, Math.round((root.nextCheckAt - Date.now()) / 1000)),
+        version: Model.VERSION,
+        installedVersion: root.installedVersion,
+        restartNeeded: root.restartNeeded
       })
     }
     // Locus on (follow the mode) or off (until turned on again); either ends any hold.
@@ -2451,7 +2360,7 @@ Item {
     function bedtimetemp(kelvin: int): void { root.setBedtimeTemperature(kelvin) }
     // Sun mode's fades follow twilight (sunset to civil dusk, civil dawn to sunrise): on or off.
     // Every on/off command takes only "on" or "off": anything else used to
-    // mean off ("ramp true" turned Gradual off, R5-F6).
+    // mean off ("ramp true" turned Gradual off).
     function twilight(value: string): string {
       if (value !== "on" && value !== "off") return "invalid"
       root.setTwilight(value === "on")
@@ -2485,7 +2394,7 @@ Item {
     function movie(): string { return root.hold("movie", 0) ? "ok" : "invalid" }
     function preview(kelvin: int): void { root.preview(kelvin) }
     // sun, custom or always ("manual" still means always). Anything else is
-    // refused: it used to fall back to the default mode (R4-F7).
+    // refused: it used to fall back to the default mode.
     function schedule(mode: string): string {
       if (["sun", "custom", "always", "manual"].indexOf(mode) === -1) return "invalid"
       root.setMode(mode)
@@ -2504,7 +2413,7 @@ Item {
       return "ok"
     }
     // Custom hours as 21:00 07:00. A time it can't read is refused: it used
-    // to reset both to the defaults (R4-F7).
+    // to reset both to the defaults.
     function hours(onTime: string, offTime: string): string {
       if (Model.parseTime(onTime) === null || Model.parseTime(offTime) === null) return "invalid"
       root.updateSettings({ onTime: onTime, offTime: offTime })
