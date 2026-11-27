@@ -1643,7 +1643,10 @@ second reset went too; a re-pointed watcher sends no load failure; a
 working connection clears "down" only where the socket watch already has)
 and two were real test gaps, closed (a refused dimming change retried; the
 deep-red switch fade shows a step between, not just the crossing and the
-end).
+end; each proved by its mutant, the dimming one failing that check alone).
+One check is timing-sensitive under load: "a five-minute warm-up is under
+way" (a 6 s window for 5 s steps) failed once beside four other runs; a
+candidate for an await before the release.
 
 **The stopping point (Claude's call under Cody's rule, 2026-11-26).** By
 the strict-review skill's rule: no critical or high issue a user could
