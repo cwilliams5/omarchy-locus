@@ -2054,6 +2054,14 @@ reproduce):
       killed or shown equivalent.
 
 ## Log
+- 2026-11-26/27: the redesign (spike on Omarchy's real shell, then built),
+  every open item, strict review rounds 12 (three safety mediums, fixed) and
+  13 (nothing above low: the stopping point), each finding fixed with a
+  test; mutation batches for the redesign and both rounds all killed or
+  equivalent. At the handoff (`redesign` at `2b18e62`, worktree
+  `~/Work/omarchy-locus-redesign`): 439 service checks, 164 node tests,
+  387 mutants; nothing pushed; installed copy still `c65e522`. Next: the
+  live test with Cody, then the release.
 - 2026-11-25/26: round 7's fit lows and R5-FF3, then strict review rounds 8
   to 11 (8, 10, 11 no critical or high; 9 one medium; 10 one fit medium),
   each fixed with tests; final mutation batch closed. Stopped patching the

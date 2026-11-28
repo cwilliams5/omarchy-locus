@@ -709,7 +709,7 @@ Plain, practical, Windows terms where they help, no hype, no emoji. See
 `branding/BRANDING.md` for the project's own voice notes (no health claims;
 temperatures as `3000K`). Commit messages say what changed and why.
 
-## Status and open ideas (2026-11-26)
+## Status and open ideas (2026-11-27)
 
 **Released and public.** v2.0.0 (tag on e590349, 2026-11-20); the history of
 how it got here is `docs/PLAN.md`. The go-public run (Cody's skill) is done;
@@ -727,32 +727,19 @@ while hyprsunset isn't running).
   is approved. Docs-only commits can wait for the next release. Every issue
   and reply is public: show Cody the exact text first.
 
-**Strict review on `release-2.0.1`** (findings, fixes and tests in
-`docs/PLAN.md`): rounds 1 and 2 on 2026-11-24; Cody's controls decision
-built (`docs/PLAN.md`, "Controls": Locus's slider and presets take over
-while Locus is on, its off switch clears an outside tint, removal and the
-command-line preview leave it); rounds 3 to 6 overnight 2026-11-24/25 and
-round 7 the next day, none of 5 to 7 with a critical or high issue. The live
-test passed on 2026-11-25 (Cody's installed copy is on `c65e522`, not main).
-Round 7's fit lows were built the same evening, then rounds 8 to 11 (8, 10
-and 11 with no critical or high, 11 nothing above low; 9 one medium). Round
-11 is the stopping point for patching (Cody's rule: no critical or high, and
-Claude comfortable); `docs/PLAN.md` round 11 has why, the redesign (a
-teardown the next instance cancels) and what the rounds cost. Cody then chose
-to do that redesign, the text-field swap, the finding-ID cleanup and the
-smaller open items before releasing 2.0.1 (one release, one verification):
-see the plan's "Where things stand".
+**Strict review for 2.0.1** (findings, fixes and tests in `docs/PLAN.md`):
+rounds 1 to 11 on `release-2.0.1` (2026-11-24 to 26); round 11 stopped the
+patching of one knot (reloads clearing the screen), which was redesigned
+(plan, "Redesign") on branch `redesign`, with every open item folded in
+(Cody: one release, one verification). Round 12, the first on the redesign,
+had three mediums, all fixed; round 13 found nothing above low and is the
+stopping point (Cody's rule: no critical or high, and Claude comfortable).
 
-**Next release: 2.0.1, on branch `release-2.0.1`** (unreleased work stays
-off main: `omarchy plugin update` ships main to every user). Since the tag:
-fb8763a, 25ff262 (marketplace review), then on the branch: the preview fix
-(a daytime preview starts hyprsunset, which came up at 6000K and Locus put
-the schedule back, undoing it), the settings rules (rule 13), the offscreen
-service test and mutation check, and the README (hyprsunset#103 fixed
-upstream; the indicators route hides the icon by command, with a warning
-not to drag it off). Version is 2.0.1 in `manifest.json`. Also the "set elsewhere" status line (below). Left: the
-review rounds' end, a live test of the final code, release notes Cody
-approves, merge, release, then the Plugin verification form.
+**Next release: 2.0.1,** on branch `redesign` (from `release-2.0.1`;
+unreleased work stays off main: `omarchy plugin update` ships main to every
+user). Version is 2.0.1 in `manifest.json` and `Model.VERSION`. Left: a live
+test of the final code with Cody, release notes he approves, the privacy
+scan, merge, tag, release, then the one Plugin verification request.
 
 **Omarchy's own Night Light** (Cody, 2026-11-24): no `shell.json` writes to
 remove it (rule 10 and the README's promise; and a disabled Locus would
