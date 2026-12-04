@@ -102,8 +102,8 @@ Item {
     // when a run that puts it on is still under way. Taken off right here,
     // not by warm-shader.sh: `omarchy plugin remove` deletes the plugin's
     // folder as soon as Locus is disabled, script included. The
-    // script's own lock first, while it's still there, so a run putting the
-    // shader on finishes before this looks. What it puts back is the shader
+    // script's lock (on the runtime folder) first, so a run putting the
+    // shader on finishes before this looks, and then the claim. What it puts back is the shader
     // that was there before Locus's (the script's `base`), refused the same
     // way when its path could end the Lua string.
     if (shaderStep > 0 || (shaderProcess.running && shaderRunStep > 0)
@@ -600,11 +600,17 @@ Item {
   readonly property string shaderScript: String(Qt.resolvedUrl("warm-shader.sh")).replace(/^file:\/\//, "")
   // The teardown's take-off of the deep red (warm-shader.sh 0's steps, inline:
   // see Component.onDestruction). Only when the shader on screen is Locus's.
-  // The script's own lock is opened at once (`omarchy plugin remove` deletes
-  // the file right after), taken after the teardown's half-second wait.
-  readonly property string shaderOffScript: 'exec 9<"$1" 2>/dev/null; sleep 0.5; '
-    + 'cf=$2; ci=$3; ' + claimCheck + 'flock -w 5 9 2>/dev/null; '
-    + '[ -n "$XDG_RUNTIME_DIR" ] || exit 0; d="$XDG_RUNTIME_DIR/locus"; '
+  // It holds the script's lock (on the runtime folder, which stays put across
+  // an update) for all of it: the half-second wait, then the lock (waiting
+  // out a run in progress, longer than that run's own 10 s deadline; not
+  // taken, it does nothing), then the claim, then the shader. So a newer
+  // instance that has claimed the screen, or whose run has put its deep red
+  // on, is never undone by an older one's teardown. ($1, the script's path,
+  // isn't used: `omarchy plugin remove` deletes it right after.)
+  readonly property string shaderOffScript: '[ -n "$XDG_RUNTIME_DIR" ] || exit 0; d="$XDG_RUNTIME_DIR/locus"; '
+    + '{ [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ]; } || exit 0; exec 9<"$d" || exit 0; sleep 0.5; '
+    + 'flock -w 12 9 || exit 0; '
+    + 'cf=$2; ci=$3; ' + claimCheck
     + 'cur=$(timeout 3 hyprctl getoption decoration:screen_shader -j | jq -r \'.str // ""\') || exit 0; '
     + 'case $cur in "$d"/*) ;; *) exit 0 ;; esac; '
     + 'f="$d/base"; case ${HYPRLAND_INSTANCE_SIGNATURE:-} in ""|*[!A-Za-z0-9_]*) ;; *) f="$d/base-$HYPRLAND_INSTANCE_SIGNATURE" ;; esac; '

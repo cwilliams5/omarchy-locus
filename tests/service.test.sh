@@ -1216,9 +1216,11 @@ ctl bedtime off >/dev/null; ctl set 2700 >/dev/null; ctl off >/dev/null; await s
 # A change made during a preview with no look before its end (the command
 # line's preview, the panel closed): kept (R3-M2).
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
-ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4000 > "$state/sunset"
-check "a change made during a preview, no look before its end: kept (R3-M2)" "$(await 'st .previewing' false 6),$(sun),$(st .externalHold)" "false,4000,true"
-echo 6500 > "$state/sunset"; qs_look; sleep 0.6
+# (A longer preview here: under load the preview can take long enough to show
+# that a 3 s one ended before the change was made.)
+t poke previewMilliseconds 6000; ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4000 > "$state/sunset"
+check "a change made during a preview, no look before its end: kept (R3-M2)" "$(await 'st .previewing' false 10),$(sun),$(st .externalHold)" "false,4000,true"
+t poke previewMilliseconds 3000; echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 # Locus off, a hyprsunset.conf profile's 4000K on screen at night, a shell
 # restart: left alone (R1-M7; a profile's value counts as Locus's own only
 # while it wants the night).
@@ -1260,6 +1262,19 @@ check "the shader script won't wrap a shader whose path hyprctl would route else
 printf '%s' "$dir/base.frag]" > "$state/shader"
 check "...nor one whose path ends in ] (it ends the string too)" "$rc,$(grep -c 'base\.frag\]\]\]' "$dir/calls.txt"),$sh4" "0,0,"
 : > "$state/shader"
+# Its own deep-red file is refused too when its path could end the Lua
+# string (a runtime folder whose path has "]]"): nothing goes to hyprctl eval.
+mkdir -p -m 700 "$dir/odd]]run"; printf '%s' "" > "$state/shader"
+XDG_RUNTIME_DIR="$dir/odd]]run" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1; rc=$?
+check "the shader script refuses its own deep red when its runtime folder's path could end the Lua string" "$rc,$(grep -c 'odd\]\]run' "$dir/calls.txt")" "1,0"
+: > "$state/shader"
+# The script's lock is its runtime folder, not its own file (an update
+# replaces the file): a copy of it run from elsewhere still waits for a run
+# holding the lock (marketplace review of 2.0.1).
+mkdir -p -m 700 "$dir/run9/locus" "$dir/copy"; cp "$dir/repo/src/warm-shader.sh" "$dir/copy/"
+( exec 9<"$dir/run9/locus"; flock 9; sleep 1.5 ) & holder=$!; sleep 0.3
+s=$(date +%s%3N); XDG_RUNTIME_DIR="$dir/run9" bash "$dir/copy/warm-shader.sh" 0 >/dev/null 2>&1; waited=$(( $(date +%s%3N) - s )); wait "$holder"
+check "the shader script's lock is its runtime folder: a copy of it (as after an update) waits for a run in progress" "$([ "$waited" -ge 900 ] && echo waited || echo "didn't wait ($waited ms)")" "waited"
 # The script's base file: read only as a regular file of ours (a FIFO there
 # would hang the read), written through a new file renamed into place (a
 # link there isn't followed).
@@ -1876,6 +1891,20 @@ rm -f "$dir/run/locus/base-$signature"; mkfifo "$dir/run/locus/base-$signature";
 check "removed in deep red with a FIFO as the remembered shader: not read, the deep red off" "$(await 'cat "$state/shader"' '' 5)" ""
 timeout 1 sh -c ': > "$1"' sh "$dir/run/locus/base-$signature" 2>/dev/null; rm -f "$dir/run/locus/base-$signature"; : > "$dir/run/locus/base-$signature"
 t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' '' 6 >/dev/null; sleep 2.5
+# The teardown holds the script's lock (the runtime folder) and reads the
+# claim only once it has it (marketplace review of 2.0.1): a newer instance
+# that claims the screen while a run holds the lock keeps its deep red.
+ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+( exec 9<"$dir/run/locus"; flock 9; sleep 2 ) & holder=$!; sleep 0.2
+t remove; sleep 0.8; printf '%s-1\n' "$(( $(date +%s%3N) + 60000 ))" > "$dir/run/locus/claim-$signature"; wait "$holder"; sleep 1.5
+check "removed in deep red while a run holds the lock, then a newer claim: the newer one's deep red isn't undone" "$(grep -c '/locus/warm-' "$state/shader")" "1"
+t load; t poke previewMilliseconds 3000; sleep 2; ctl set 800 >/dev/null; sleep 2.5
+# ...and a lock it can't get within its wait (12 s, longer than a run's own
+# deadline): it does nothing rather than go ahead without it.
+( exec 9<"$dir/run/locus"; flock 9; sleep 14 ) & holder=$!; sleep 0.2
+t remove; wait "$holder"; sleep 1
+check "...and with the lock held past its wait: it gives up, the deep red left as it is" "$(grep -c '/locus/warm-' "$state/shader")" "1"
+t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' '' 8 >/dev/null; sleep 2.5
 # Hyprland says [[EMPTY]] for a screen shader nothing has set yet: that's no
 # shader, and the deep red goes on and comes off over it.
 rm -f "$state/shader"; ctl set 800 >/dev/null

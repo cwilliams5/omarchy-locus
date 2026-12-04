@@ -14,16 +14,20 @@ set -o pipefail
 step=${1:-0}
 [[ $step =~ ^([0-9]|10)$ ]] || { echo "STEP must be 0 to 10" >&2; exit 2; }
 
-# One run at a time (a lock on this script itself, so nothing is created):
-# Locus's teardown takes the shader off while a run that puts it on may still
-# be going, and must find that run's shader to take it off.
-# (A bounded wait: Locus runs this under a deadline of its own too.)
-exec 9<"$0" && flock -w 5 9 || exit 1
-
 # Only the session's own runtime folder: never a shared one like /tmp, where
-# someone else could leave a "base" file for us to read.
+# someone else could leave a "base" file for us to read. Locus makes and
+# checks it at every start too (its note and claim live there).
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || { echo "XDG_RUNTIME_DIR isn't set" >&2; exit 1; }
 dir="$XDG_RUNTIME_DIR/locus"
+mkdir -p -m 700 "$dir" || exit 1
+[[ -d $dir && ! -L $dir && -O $dir ]] || { echo "$dir isn't ours" >&2; exit 1; }
+chmod 700 "$dir"
+
+# One run at a time, Locus's teardown included: a lock on that folder (not on
+# this script, whose file an update replaces, so an old teardown and a new
+# instance's run would each hold "the lock" on a different file). Nothing is
+# created for it. A bounded wait: Locus runs this under a deadline too.
+exec 9<"$dir" && flock -w 5 9 || exit 1
 
 current=$(hyprctl getoption decoration:screen_shader -j 2>/dev/null | jq -r '.str // ""') || exit 1
 [[ $current == "[[EMPTY]]" ]] && current=""
@@ -33,10 +37,6 @@ current=$(hyprctl getoption decoration:screen_shader -j 2>/dev/null | jq -r '.st
 if ((step == 0)) && [[ $current != "$dir/"* ]]; then
   exit 0
 fi
-
-mkdir -p -m 700 "$dir" || exit 1
-[[ -d $dir && ! -L $dir && -O $dir ]] || { echo "$dir isn't ours" >&2; exit 1; }
-chmod 700 "$dir"
 
 # The shader that was there before ours, remembered across runs, one file per
 # Hyprland session (two at once would otherwise give back each other's). The

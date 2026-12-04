@@ -237,7 +237,14 @@ quickly; only what people expect at a repo's root stays there.
    run is about 80 ms and a dozen processes). Removing Locus while it's on
    takes the shader off in the teardown itself (`shaderOffScript`, the
    script's step 0 inline: `omarchy plugin remove` deletes the plugin's
-   folder, script included, right after disabling it). The script runs with
+   folder, script included, right after disabling it). One run at a time,
+   the teardown included, by a lock on the runtime folder (not on the
+   script, whose file an update replaces: an old teardown and a new
+   instance's run then held "the lock" on two files, and the old one could
+   undo the new deep red; the marketplace's review of 2.0.1). The teardown
+   takes it after its half-second wait, gives up if it can't within 12 s
+   (longer than a run's own 10 s deadline), and reads the claim only once it
+   has it. The script runs with
    `pipefail` (a failed read once passed as "not Locus's shader" and left
    the deep red on), and a failed run taking the deep red off is retried at
    the next checks, up to 5 times; other failed steps wait for the
@@ -569,7 +576,8 @@ Quickshell 0.3.2.
   mid-check can have its check write its claim late). The deep red's `base`
   files there are read the same way (a regular file of the user's, at most
   4 KB) and written through a new file and `mv`, and `warm-shader.sh` runs
-  under `timeout 10` with a bounded wait for its lock. A failed note write is retried with the
+  under `timeout 10` with a bounded wait for its lock (the folder itself,
+  which an update doesn't replace; rule 6). A failed note write is retried with the
   FileView pointed at the file afresh (it skips a text equal to the one it
   last tried, even when that write failed).
 - **Never declare a QML property named `enabled`** (or another `Item`

@@ -2072,6 +2072,11 @@ test("the runtime folder is checked before its files are used, and the note's re
   const script = fs.readFileSync(path.join(__dirname, "..", "src", "warm-shader.sh"), "utf8")
   assert.ok(/read_base\(\) \{ \[\[ -f \$1 && ! -L \$1 && -O \$1 \]\] && head -c 4096/.test(script), "the script's bounded base read")
   assert.ok(/flock -w 5 9/.test(script) && /"\$base_file\.\$\$" && mv -f "\$base_file\.\$\$" "\$base_file"/.test(script), "the script's lock wait and base write")
+  // One lock, on the runtime folder (an update replaces the script's file),
+  // taken by the teardown before it reads the claim, and not done without it.
+  assert.ok(/exec 9<"\$dir" && flock -w 5 9 \|\| exit 1/.test(script) && !/exec 9<"\$0"/.test(script), "the script locks its runtime folder")
+  const off = service.slice(service.indexOf("readonly property string shaderOffScript"), service.indexOf("timeout 3 hyprctl eval \"hl.config", service.indexOf("readonly property string shaderOffScript")))
+  assert.ok(/exec 9<"\$d"/.test(off) && off.indexOf("flock -w 12 9 || exit 0") >= 0 && off.indexOf("flock -w 12 9 || exit 0") < off.indexOf("claimCheck"), "the teardown: the folder's lock, then the claim")
 })
 
 

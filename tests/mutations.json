@@ -3025,8 +3025,8 @@
   {
     "name": "r13-shader-teardown-no-claim",
     "file": "src/Service.qml",
-    "find": "    + 'cf=$2; ci=$3; ' + claimCheck + 'flock -w 5 9 2>/dev/null; '\n",
-    "replace": "    + 'flock -w 5 9 2>/dev/null; '\n",
+    "find": "    + 'cf=$2; ci=$3; ' + claimCheck\n",
+    "replace": "",
     "why": "a flap in deep red: the old cleanup takes the deep red off under the new instance (the reviewer's survivor)",
     "from": "round13"
   },
@@ -3285,5 +3285,37 @@
     "replace": "      return (root.frontAppListed ? \"not pausing for \" : \"pausing for \") + Model.displayName(root.frontApp)",
     "why": "pause-for-front answers what it meant to do, not what the list says now",
     "from": "fix review 2"
+  },
+  {
+    "name": "mk-script-locks-own-file",
+    "file": "src/warm-shader.sh",
+    "find": "exec 9<\"$dir\" && flock -w 5 9 || exit 1",
+    "replace": "exec 9<\"$0\" && flock -w 5 9 || exit 1",
+    "why": "the script locks its own file, which an update replaces: an old teardown and a new run don't exclude each other",
+    "from": "marketplace review 16774"
+  },
+  {
+    "name": "mk-teardown-locks-script-file",
+    "file": "src/Service.qml",
+    "find": "exec 9<\"$d\" || exit 0; sleep 0.5; ",
+    "replace": "exec 9<\"$1\" 2>/dev/null; sleep 0.5; ",
+    "why": "the teardown locks the script's file instead of the runtime folder",
+    "from": "marketplace review 16774"
+  },
+  {
+    "name": "mk-teardown-claim-before-lock",
+    "file": "src/Service.qml",
+    "find": "    + 'flock -w 12 9 || exit 0; '\n    + 'cf=$2; ci=$3; ' + claimCheck\n",
+    "replace": "    + 'cf=$2; ci=$3; ' + claimCheck\n    + 'flock -w 12 9 || exit 0; '\n",
+    "why": "the teardown reads the claim before waiting for the lock: a newer claim made meanwhile isn't seen",
+    "from": "marketplace review 16774"
+  },
+  {
+    "name": "mk-teardown-goes-on-without-lock",
+    "file": "src/Service.qml",
+    "find": "'flock -w 12 9 || exit 0; '",
+    "replace": "'flock -w 12 9 2>/dev/null; '",
+    "why": "the teardown goes ahead when it can't get the lock",
+    "from": "marketplace review 16774"
   }
 ]
