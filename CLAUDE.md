@@ -709,7 +709,7 @@ Plain, practical, Windows terms where they help, no hype, no emoji. See
 `branding/BRANDING.md` for the project's own voice notes (no health claims;
 temperatures as `3000K`). Commit messages say what changed and why.
 
-## Status and open ideas (2026-11-27)
+## Status and open ideas (2026-12-03)
 
 **Released and public.** v2.0.0 (tag on e590349, 2026-11-20); the history of
 how it got here is `docs/PLAN.md`. The go-public run (Cody's skill) is done;
@@ -737,9 +737,10 @@ stopping point (Cody's rule: no critical or high, and Claude comfortable).
 
 **Next release: 2.0.1,** on branch `redesign` (from `release-2.0.1`;
 unreleased work stays off main: `omarchy plugin update` ships main to every
-user). Version is 2.0.1 in `manifest.json` and `Model.VERSION`. Left: a live
-test of the final code with Cody, release notes he approves, the privacy
-scan, merge, tag, release, then the one Plugin verification request.
+user). Version is 2.0.1 in `manifest.json` and `Model.VERSION`. The live
+test of the final code passed on 2026-12-03 (`f0a1a4f`, installed). Left:
+release notes he approves, the privacy scan, merge, tag, release, then the
+one Plugin verification request.
 
 **Omarchy's own Night Light** (Cody, 2026-11-24): no `shell.json` writes to
 remove it (rule 10 and the README's promise; and a disabled Locus would

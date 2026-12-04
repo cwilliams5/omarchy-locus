@@ -21,6 +21,12 @@ in the same commit as the work.
 
 ## Where things stand (update this when you stop)
 
+- **2026-12-03: the live test of the final code passed** (`f0a1a4f`
+  installed, "Release 2.0.1" below). Release notes rewritten to cover
+  everything since 2.0.0 (kept outside the repo, in `~/Work/locus-review`),
+  waiting for Cody's approval. Cody has one more fix to discuss before the
+  release; then the notes, privacy scan, merge, tag, push on his OK, one
+  verification request.
 - **2026-11-27: round 13 done: the stopping point.** Neither review found a
   critical, high or medium issue; both called the reload/restart knot
   settled; every low is fixed with a test (`885a80f`, 439 service checks).
@@ -564,6 +570,24 @@ plugin design"), and thoughts on Omarchy's own Night Light.
       Omarchy's 4000K; Locus off left Omarchy's toggle alone. No crash, no
       errors in the shell log. Settings restored through IPC, both files
       byte-identical. Cody keeps 2.0.1 installed (main has R2-H1).
+- [x] Live test of the final code on Cody's machine, 2026-12-03 evening,
+      `f0a1a4f` (after round 13; Omarchy 4.5.0, Hyprland 0.56.2, hyprsunset
+      0.4.0, Quickshell 0.3.2, all unchanged since 11-25): fetched into the
+      installed copy over `c65e522`, `omarchy restart shell`. Status 2.0.1,
+      `restartNeeded` false, no QML errors. A watcher read hyprsunset's
+      temperature, identity and gamma ten times a second through each step.
+      Locus on in a real San Diego evening: hyprsunset started, 4500K (its
+      start sets the level at once, as in 2.0.0; Hyprland's own CTM
+      animation still shows Cody a two-second fade), note "4500 m 0". A
+      plugin reload (a file touched) and a graceful `omarchy restart shell`
+      while warm: a new instance each time, nothing changed on screen at all.
+      `omarchy toggle nightlight`: held as turned off elsewhere at the next
+      look (note "6500 t 0"), through a plugin reload watched for 75 s;
+      `resume` faded back to 4500K in 1.8 s, skipping 6000K. Cody: the
+      keyboard cursor and the location field (typing, Backspace,
+      Ctrl+Backspace, paste, Escape) "all worked exactly as hoped"; the saved
+      place unchanged. Restored: Locus off, Sun mode, both files
+      byte-identical; the installed copy stays on `f0a1a4f` until the release.
 - [ ] Release notes (Cody approves), privacy scan, merge to main, tag,
       `gh release create v2.0.1`
 - [ ] Marketplace "Plugin verification" request with the full SHA (Cody
