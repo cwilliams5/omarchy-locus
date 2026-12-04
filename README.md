@@ -77,7 +77,7 @@ A night light runs all day, so Locus is built to cost almost nothing:
 |---|---|---|
 | Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,600 a day with the defaults, about 1,800 with twilight fades, bedtime and dimming, about 2,900 with three-hour fades into deep red (up to about 3,100 with twilight far north) |
 | How | a new `hyprctl` process each time (about 9 ms of processor time) | a message on hyprsunset's own socket (about 0.1 ms) |
-| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint, around a preview, and after a plugin reload at night; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change; and at each start, which includes every plugin reload (Omarchy reloads all plugins when any is installed, updated or changed), a handful: the settings folder check, the time zone, the shader check |
+| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint, around a preview, and after a plugin reload at night; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change; `wl-paste` when you paste into the place field; and at each start, which includes every plugin reload (Omarchy reloads all plugins when any is installed, updated or changed), a handful: the settings folder check, the runtime folder check, the time zone, the shader check. Disabling or removing Locus runs up to three short shell commands, each done within a few seconds, that take its tint, dimming and deep red off |
 | Processor time | more than a minute a day | a few seconds a day |
 
 How it stays that small:
@@ -138,16 +138,21 @@ Quickshell shell, `jq` and `curl`, which Omarchy ships. Only for development:
 
 **What it changes:** it writes only its own two settings files,
 `~/.local/state/omarchy/settings/locus.json` and `locus-state.json` (readable
-only by you), a one-line note of what's on screen and whether it's Locus's in
-`$XDG_RUNTIME_DIR/locus-note-<session>` (so after a shell restart it takes
-over its own tint and leaves another's) and the id of the Locus running last
-in `locus-claim-<session>` (so one being turned off doesn't clear the screen
-under one just turned on; both gone at logout), and, once the
-deep-red shader has been used, its
-shader files in `$XDG_RUNTIME_DIR/locus`, which Hyprland's `screen_shader`
-setting points to until Locus takes it off. It starts `hyprsunset` when the
-screen needs a tint (it keeps running afterwards, removal included, as the one
-Omarchy's own toggle starts does; at neutral it changes nothing).
+only by you), and a few small files in its own folder, `$XDG_RUNTIME_DIR/locus`
+(readable only by you, and gone at logout): a one-line note of what's on
+screen and whether it's Locus's, `note-<session>` (so after a shell restart
+it takes over its own tint and leaves another's), the id of the Locus running
+last, `claim-<session>` (so one being turned off doesn't clear the screen
+under one just turned on), and, once the deep red has been used, its shader
+files, which Hyprland's `screen_shader` setting points to until Locus takes it
+off. Locus uses that folder only while it's a real folder of yours that no one
+else can write to, reads the note only as a regular file of yours (at most 128
+bytes), and removes a note that's a link rather than follow it. It starts
+`hyprsunset` when the screen needs a tint (it keeps running afterwards,
+removal included, as the one Omarchy's own toggle starts does; at neutral it
+changes nothing). Pasting into the place field runs `wl-paste`, stopped after
+2 seconds and 256 bytes; disabling or removing Locus runs up to three short
+shell commands that take its tint, dimming and deep red off.
 It never edits `hyprsunset.conf`, your Hyprland config or anything else of
 Omarchy's. It makes no network requests unless you turn on location detection
 or look up a city.
@@ -221,6 +226,13 @@ tint survived a suspend and resume.
   io.github.cwilliams5.locus` before removing it). Starting the shell again
   hands the screen back to Locus; once it's removed, the commands under
   Uninstall clear what's left.
+- **Telling a removal from a reload relies on Omarchy 4.5 handing each
+  plugin a view of its own registry entry** (not in Omarchy's plugin docs). If
+  a later Omarchy stops doing that, Locus can't tell them apart and leaves the
+  screen as it is when disabled or removed (it says so once in the shell's
+  log); the commands under Uninstall clear it. And turned off and on again
+  within half a second, Locus can find its own cleanup on screen and show
+  "Turned off elsewhere"; Back to schedule hands the screen back.
 - **A bare `hyprctl hyprsunset identity` isn't seen:** hyprsunset 0.4.0 keeps
   reporting the last temperature after it, and Locus reads only the
   temperature (one request a look; asking `identity get` too would double
@@ -497,6 +509,11 @@ omarchy-shell $ID offcommand "..."      # Run as it turns off
 omarchy-shell $ID runcommand on         # Run one now, to try it
 ```
 
+A command that changes a setting answers `ok`, `invalid` for input it can't
+use, and `refused` while a settings file has a problem that keeps it from
+being saved (the panel and a notification say what's wrong; a write that
+fails afterwards is rolled back and said the same way).
+
 ## Settings
 
 Your choices are saved in `~/.local/state/omarchy/settings/locus.json`, which
@@ -592,7 +609,7 @@ keys, and broken, emptied, replaced and read-only settings files.
 fixed bug, and the reviews' own one-line breaks to the core) and checks that a
 test catches each (`--confirm` runs the service test again for each catch, so
 a flaky check can't pass for one). `omarchy plugin validate .` checks the manifest. [CLAUDE.md](CLAUDE.md) explains how Locus works and the rules it
-keeps, and `docs/PLAN.md` its development history.
+keeps, and `docs/PLAN.md` what's still open and the decisions behind it.
 
 The warm screenshots are made with `media/tint.sh`, which applies hyprsunset's
 own colour matrix to a screenshot (it needs ImageMagick and Python), and the

@@ -16,14 +16,35 @@
 #   Hyprland socket exists for Quickshell to reach.
 # - Logging stand-ins for every command Locus can run come first on PATH;
 #   the test fails if any ran but the expected ones.
+# - With no bus address and its own XDG_RUNTIME_DIR, the test Quickshell finds
+#   no session bus (libdbus's fallback is that folder's `bus`, and there is
+#   none). The suite checks this itself: Quickshell isn't started while the
+#   script still has a bus address, a display or a GTK theme, and right after
+#   the first start the running process's own environment is read; either
+#   failing stops the run at once.
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d -t locus-service.XXXXXX)
 qs_pid=""
+# Kills only processes of this run: each PID given is checked against its own
+# environment, which names this run's scratch folder (HOME, XDG_RUNTIME_DIR or
+# PATH), so a recorded PID that has since been reused by another process is
+# left alone.
+kill_ours() {
+  local p
+  for p in "$@"; do
+    [ -n "$p" ] && grep -qaF -- "$dir/" "/proc/$p/environ" 2>/dev/null && kill "$p" 2>/dev/null
+  done
+  return 0
+}
 cleanup() {
-  [ -n "$qs_pid" ] && kill "$qs_pid" 2>/dev/null
-  [ -f "$dir/state/server.pid" ] && kill "$(cat "$dir/state/server.pid")" 2>/dev/null
-  [ -f "$dir/state/hyprland.pid" ] && kill "$(cat "$dir/state/hyprland.pid")" 2>/dev/null
+  kill_ours "$qs_pid"
+  [ -f "$dir/state/server.pid" ] && kill_ours "$(cat "$dir/state/server.pid")"
+  [ -f "$dir/state/hyprland.pid" ] && kill_ours "$(cat "$dir/state/hyprland.pid")"
+  # shellcheck disable=SC2046
+  kill_ours $(cat "$dir/state/fakes.pids" "$dir/state/hung.pids" 2>/dev/null)
+  # A fallback for a fake whose PID was never recorded: the pattern is this
+  # run's own scratch path, which nothing else uses.
   pkill -f "fake-hyprsunset.py $dir/" 2>/dev/null
   if [ -n "${KEEP:-}" ]; then echo "kept: $dir"; else chmod -R u+w "$dir" 2>/dev/null; rm -rf "$dir"; fi
 }
@@ -38,10 +59,9 @@ settings_dir="$home/.local/state/omarchy/settings"
 signature=locustest
 sock="$dir/run/hypr/$signature/.hyprsunset.sock"
 # The note Locus keeps of the screen for the next instance (Model.noteText).
-note="$dir/run/locus-note-$signature"
+note="$dir/run/locus/note-$signature"
 mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/.config/hypr" "$settings_dir" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run/hypr/$signature" "$state"
 chmod 700 "$dir/run"
-[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
 ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
 for f in /usr/share/omarchy/shell/Ui/*; do
   [ "$(basename "$f")" = KeyboardPanel.qml ] || ln -s "$f" "$dir/cfg/Ui/"
@@ -78,6 +98,20 @@ for c in omarchy notify-send curl; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls.txt"\n' "$c" "$dir" > "$dir/bin/$c"
   chmod +x "$dir/bin/$c"
 done
+# wl-paste: prints what "$state/clip" holds; with "$state/clipslow", its first
+# three characters at once (then "$state/clip.half") and the rest 1.5 s later; with
+# "$state/cliphang", nothing, ever (a clipboard owner that never answers),
+# from a child it forks, as the real one forks cat to read. Each run notes
+# its pid (and that child's).
+cat > "$dir/bin/wl-paste" <<EOF
+#!/bin/bash
+echo "wl-paste \$*" >> "$dir/calls.txt"
+echo \$\$ >> "$state/clip.pids"
+if [ -e "$state/cliphang" ]; then sleep 30 & echo \$! >> "$state/clip.pids"; wait; exit 0; fi
+c=\$(cat "$state/clip" 2>/dev/null)
+if [ -e "$state/clipslow" ]; then printf '%s' "\${c:0:3}"; : > "$state/clip.half"; sleep 1.5; printf '%s' "\${c:3}"; else printf '%s' "\$c"; fi
+EOF
+chmod +x "$dir/bin/wl-paste"
 # The geocoder: Paris is found; Slowtown takes two seconds (one process, so
 # stopping it ends its output at once); any other name finds nothing.
 cat > "$dir/bin/curl" <<CURL_END
@@ -85,6 +119,7 @@ cat > "$dir/bin/curl" <<CURL_END
 echo "curl \$*" >> "$dir/calls.txt"
 case "\$*" in
   *name=Slowtown*geocoding-api*) exec python3 -I -c 'import sys, time; time.sleep(2); sys.stdout.write("{\\"results\\":[]}")' ;;
+  *name=Slowparis*geocoding-api*) exec python3 -I -c 'import sys, time; time.sleep(1.5); sys.stdout.write("{\\"results\\":[{\\"name\\":\\"Paris\\",\\"latitude\\":48.85,\\"longitude\\":2.35,\\"country\\":\\"France\\"}]}")' ;;
   *name=Paris*geocoding-api*) printf '%s' '{"results":[{"name":"Paris","latitude":48.85,"longitude":2.35,"country":"France"}]}' ;;
   *geo.omarchy.org*) printf '%s' '{"latitude":48.86,"longitude":2.35,"name":"Paris"}' ;;
 esac
@@ -135,6 +170,7 @@ case "\$*" in
     [ -e "$state/nostart" ] && exit 0
     cat "$state/boot" 2>/dev/null > "$state/sunset" || true; [ -s "$state/sunset" ] || echo 6000 > "$state/sunset"; echo 100 > "$state/gamma"
     (sleep 1; exec python3 -I "$dir/repo/tests/fake-hyprsunset.py" "$sock" "$state") >/dev/null 2>&1 &
+    echo \$! >> "$state/fakes.pids"
     ;;
 esac
 exit 0
@@ -145,8 +181,9 @@ cat > "$dir/cfg/shell.qml" <<EOF
 import QtQuick
 import Quickshell
 import qs.Commons
-import "file://$dir/repo" as L
-import "file://$dir/repo/Model.js" as M
+import "file://$dir/repo/src" as L
+import "file://$dir/repo" as Root
+import "file://$dir/repo/src/Model.js" as M
 ShellRoot {
   // In a Loader, so a test can remove the service and add it back (teardown).
   Loader { id: svcLoader; sourceComponent: Component { L.Service { pluginRegistry: fakeRegistry } } }
@@ -175,7 +212,7 @@ ShellRoot {
   // A second monitor's panel.
   Loader { id: panel2; sourceComponent: Component { L.Panel { bar: fakeBar } } }
   // The icon among Omarchy's indicators (the README's optional route).
-  Loader { id: indicatorLoader; sourceComponent: Component { L.Indicator { bar: fakeBar } } }
+  Loader { id: indicatorLoader; sourceComponent: Component { Root.Indicator { bar: fakeBar } } }
   function find(item, name) {
     if (!item) return null
     if (item.objectName === name) return item
@@ -348,6 +385,9 @@ ShellRoot {
     function fieldType(text: string): string { find(panelLoader.item, "locationField").type(text); return "ok" }
     // What a paste brought back from the clipboard (wl-paste's output).
     function fieldPasted(text: string): string { find(panelLoader.item, "locationField").pasted(text); return "ok" }
+    // A real paste (wl-paste, its stand-in here), and cancelling one.
+    function fieldPaste(): string { find(panelLoader.item, "locationField").paste(false); return "ok" }
+    function fieldCancelPaste(): string { find(panelLoader.item, "locationField").cancelPaste(); return "ok" }
     function fieldKey(which: string): string {
       var f = find(panelLoader.item, "locationField")
       if (which === "enter") f.accepted()
@@ -452,6 +492,10 @@ export HYPRLAND_INSTANCE_SIGNATURE=$signature
 python3 -I "$repo/tests/fake-hyprland.py" "$dir/run/hypr/$signature" "$state" >/dev/null 2>&1 &
 for _ in $(seq 1 20); do [ -S "$dir/run/hypr/$signature/.socket2.sock" ] && break; sleep 0.1; done
 launch_qs() {
+  if [ -n "${DBUS_SESSION_BUS_ADDRESS+x}${WAYLAND_DISPLAY+x}${DISPLAY+x}${QT_QPA_PLATFORMTHEME+x}" ] || [ -e "$dir/run/bus" ]; then
+    echo "not ok - sealed: the script still has a session bus address, a display or a GTK theme, or its runtime folder a bus; Quickshell not started"
+    exit 1
+  fi
   HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
     XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
     QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
@@ -484,7 +528,7 @@ put() { printf '%s\n' "$1" > "$settings_dir/.put.tmp" && chmod 600 "$settings_di
 # and the look after it found hyprsunset down (a flaky check, R7 fit T3).
 start_sunset() { echo "${1:-6000}" > "$state/sunset"; echo 100 > "$state/gamma"; rm -f "$sock"; python3 -I "$repo/tests/fake-hyprsunset.py" "$sock" "$state" >/dev/null 2>&1 & echo $! > "$state/server.pid"; await '[ -S "$sock" ] && echo up' up 5 >/dev/null; sleep 0.1; }
 # Stopped like a killed hyprsunset: the socket file stays behind, refusing.
-stop_sunset() { [ -f "$state/server.pid" ] && kill "$(cat "$state/server.pid")" 2>/dev/null; rm -f "$state/server.pid"; echo 0 > "$state/sunset"; sleep 0.3; }
+stop_sunset() { [ -f "$state/server.pid" ] && kill_ours "$(cat "$state/server.pid")"; rm -f "$state/server.pid"; echo 0 > "$state/sunset"; sleep 0.3; }
 hm() { date -d "$1" +%H:%M; }
 # A crash and a fresh shell: Quickshell killed outright (no teardown), then started again.
 # The shell quit gracefully, as `omarchy restart shell` does (quickshell
@@ -503,11 +547,24 @@ reset_calls() { cat "$dir/calls.txt" >> "$dir/all-calls.txt" 2>/dev/null; : > "$
 for _ in $(seq 1 60); do [ -n "$(st .loaded 2>/dev/null)" ] && break; sleep 0.25; done
 sleep 1.5
 
+# Sealed: read from the running test Quickshell's own environment, not from
+# what the script meant to give it. Any failure stops the run here, rather
+# than running 25 minutes on the real session.
+qs_env() { tr '\0' '\n' < "/proc/$qs_pid/environ" 2>/dev/null | sed -n "s/^$1=//p"; }
+qs_has() { tr '\0' '\n' < "/proc/$qs_pid/environ" 2>/dev/null | grep -c "^$1=" || true; }
+check "sealed: the test Quickshell is running" "$([ -r "/proc/$qs_pid/environ" ] && tr '\0' '\n' < "/proc/$qs_pid/cmdline" | head -1)" "qs"
+check "...no session bus address, display or GTK theme in its environment" "$(for v in DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY DISPLAY QT_QPA_PLATFORMTHEME; do [ "$(qs_has "$v")" = 0 ] || printf '%s ' "$v"; done)" ""
+check "...its runtime folder is the scratch one, with no bus in it (libdbus's fallback)" "$(qs_env XDG_RUNTIME_DIR),$([ -e "$dir/run/bus" ] && echo bus || echo none)" "$dir/run,none"
+check "...its HOME and XDG folders are scratch" "$(qs_env HOME) $(qs_env XDG_CONFIG_HOME) $(qs_env XDG_STATE_HOME) $(qs_env XDG_DATA_HOME) $(qs_env XDG_CACHE_HOME)" "$home $home/.config $home/.local/state $home/.local/share $home/.cache"
+check "...and its Hyprland is the made-up one" "$(qs_env HYPRLAND_INSTANCE_SIGNATURE)" "$signature"
+[ $fail = 0 ] || { echo "not sealed: stopping before anything else runs"; exit 1; }
+
 # Broken at start-up: nothing good read, so Locus waits and saves nothing.
 cp "$settings_dir/locus.json" "$dir/broken.json"
 check "a settings file broken at start-up: not loaded, and said" "$(st .loaded),$(st '.problem | test("locus.json isn.t valid JSON. Locus waits")')" "false,true"
 check "...the panel says it too" "$(st .lineShown),$(st '.lineText | test("isn.t valid JSON")')" "true,true"
-ctl set 2000 >/dev/null; ctl twilight on >/dev/null; sleep 0.5
+replies="$(ctl set 2000),$(ctl twilight on),$(ctl hold off 30)"; sleep 0.5
+check "...commands say their change was refused, not ok" "$replies" "refused,refused,refused"
 check "...a change isn't saved over it" "$(cmp -s "$dir/broken.json" "$settings_dir/locus.json" && echo same)" "same"
 check "...and nothing is sent to hyprsunset (no defaults run)" "$(requests),$(grep -c '^hyprctl hyprsunset' "$dir/calls.txt" 2>/dev/null || true)" "0,0"
 check "...one notification says so" "$(notes)" "1"
@@ -517,7 +574,8 @@ check "fixed: loaded, the problem gone, the panel line hidden" "$(st .loaded),$(
 check "...its values are used" "$(st .temperature)" "2700"
 ctl twilight on >/dev/null; sleep 0.4
 check "a change saves, and keeps keys Locus doesn't know" "$(sfile .twilight),$(sfile ._note)" 'true,"mine"'
-check "the start-up shader check leaves no runtime folder when the shader isn't Locus's (R1-L9)" "$([ -e "$dir/run/locus" ] && echo made || echo none)" "none"
+check "Locus's runtime folder is private (700), and holds this instance's claim" "$(stat -c %a "$dir/run/locus"),$(head -c 64 "$dir/run/locus/claim-$signature" | grep -c -E '^[0-9]+-[0-9]+$')" "700,1"
+check "...and the start-up shader check makes no shader files in it when the shader isn't Locus's (R1-L9)" "$(ls -A "$dir/run/locus" | grep -v -e '^note-' -e '^claim-' | wc -l)" "0"
 
 # hyprsunset isn't running (the usual day): Locus finds it down once, then
 # only watches its socket file. No looks, no processes, even with the panel
@@ -554,7 +612,7 @@ check "...the button clears it (Locus is off)" "$(await sun 6500 4),$(st .status
 # A shell start or plugin reload finds Omarchy's 4000K with Locus off: it's
 # left alone (2.0.0 sent 6500K and identity over it).
 echo 4000 > "$state/sunset"; t unload; sleep 0.5; before=$(requests)
-mkdir -m 700 "$dir/run/locus"; : > "$dir/run/locus/base"; printf '%s' "$dir/run/locus/warm-5-1.frag" > "$state/shader"
+mkdir -p -m 700 "$dir/run/locus"; : > "$dir/run/locus/base"; printf '%s' "$dir/run/locus/warm-5-1.frag" > "$state/shader"
 t load
 check "after a reload, an outside tint is left alone (R1-M2)" "$(await "st .statusLine" "Set elsewhere to 4000K" 6),$(sun)" "Set elsewhere to 4000K,4000"
 check "...nothing sent over it" "$(since "$before" | grep -c -E '^temperature [0-9]|^identity')" "0"
@@ -611,6 +669,11 @@ check "disabled at night: the tint comes off, and the note says that neutral scr
 t load; t poke previewMilliseconds 3000
 check "...turned back on: the night comes back, not turned off elsewhere" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
 sleep 2.5
+# A claim older than this instance (a runtime check of an instance destroyed
+# mid-check, written late) doesn't stand its clearing teardown down.
+printf '1-1\n' > "$dir/run/locus/claim-$signature"; t remove
+check "removed at night with an older claim in the file: still cleared" "$(await sun 6500 5),$(cat "$state/identity")" "6500,1"
+t load; t poke previewMilliseconds 3000; await sun 2700 6 >/dev/null; sleep 2.5
 # Removed, Omarchy's toggle at 4000K while Locus is gone, added back: left alone.
 t remove; sleep 1.5; echo 4000 > "$state/sunset"
 t load; t poke previewMilliseconds 3000
@@ -638,6 +701,7 @@ hypr_front foot 0; ctl pausefullscreen off >/dev/null; t front -
 check "...and warm again after" "$(await sun 2700 4)" "2700"
 ctl pauseapp 'steam_app_*' on >/dev/null; t front steam_app_42; sleep 0.5
 check "a game paused by steam_app_*: the panel knows it's already listed" "$(st .frontAppListed),$(st .paused)" "true,true"
+check "...pause-for-front on it: still pausing (the pattern covers it), and says so" "$(ctl pausefront)" "pausing for steam_app_42"
 t front -; ctl pauseapp 'steam_app_*' off >/dev/null; await sun 2700 4 >/dev/null
 
 # A preview at night at rest ends too (it once stayed until morning, R1-M5).
@@ -1033,6 +1097,29 @@ ctl resume >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
 kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; echo 4000 > "$state/sunset"; printf '3600 m 0 w4000\n' > "$note"; relaunch_qs; qs_look
 check "killed with a send of the switch fade unanswered (the screen at the value before it): the night goes on (R2-H2)" "$(await sun 2700 6),$(st .externalHold)" "2700,false"
 sleep 2.5
+# The runtime folder's rules (the marketplace's for files in XDG_RUNTIME_DIR).
+# A note that's a link isn't followed but removed: pointed at a file saying the
+# 2500K on screen is Locus's, that 2500K is someone else's.
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; echo 2500 > "$state/sunset"; printf '2500 m 0\n' > "$dir/linked-note"
+rm -f "$note"; ln -s "$dir/linked-note" "$note"; relaunch_qs; qs_look; sleep 1
+check "a note that's a link isn't followed: the 2500K it vouches for is someone else's" "$(sun),$(st .externalHold)" "2500,true"
+check "...the link removed, what it pointed at untouched" "$([ -L "$note" ] && echo link || echo gone),$(cat "$dir/linked-note")" "gone,2500 m 0"
+ctl resume >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
+# A link in the folder's place isn't used: no files written through it, and
+# said once. One anyone else can write to is made private again.
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; mv "$dir/run/locus" "$dir/run/locus.real"; mkdir -p "$dir/elsewhere2"
+ln -s "$dir/elsewhere2" "$dir/run/locus"; relaunch_qs; qs_look; sleep 1
+check "the runtime folder replaced by a link: nothing written through it, and said" "$(ls -A "$dir/elsewhere2" | wc -l),$(grep -c "isn't a private folder" "$dir/log.txt"),$(sun)" "0,1,2700"
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm "$dir/run/locus"; mv "$dir/run/locus.real" "$dir/run/locus"; chmod 777 "$dir/run/locus"
+relaunch_qs; qs_look; sleep 1
+check "...one others can write to: made private again, and used" "$(stat -c %a "$dir/run/locus"),$(head -c 64 "$dir/run/locus/claim-$signature" | grep -c -E '^[0-9]+-[0-9]+$')" "700,1"
+# A note write that fails (the folder full, or briefly unwritable) isn't taken
+# for written: tried again until the note catches up.
+chmod 500 "$dir/run/locus"; chmod 400 "$note"; ctl set 2600 >/dev/null; await sun 2600 5 >/dev/null
+await "[ \$(grep -c \"couldn't write\" '$dir/log.txt') -ge 1 ] && echo failed" failed 4 >/dev/null; sleep 0.3
+chmod 700 "$dir/run/locus"; chmod 600 "$note"
+check "a note write that failed is tried again: the note catches up" "$(await "awk '{ print \$1, \$2 }' '$note'" "2600 m" 4)" "2600 m"
+ctl set 2700 >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
 # 2500K set elsewhere at night (30 mireds from Locus's 2700K: not "near"),
 # then a shell restart: still someone else's.
 echo 2500 > "$state/sunset"; qs_look; sleep 0.6
@@ -1088,7 +1175,8 @@ check "one look timed out, gamma still 80: Locus still knows it dimmed (R3-L2)" 
 ctl off >/dev/null; sleep 1; rm -f "$state/hang"
 check "...switched off: once hyprsunset answers, tint and dimming come off (R3-L2)" "$(await sun 6500 12),$(await gam 100 6)" "6500,100"
 rm -f "$state/nostart"
-for pid in $(cat "$state/hung.pids" 2>/dev/null); do kill "$pid" 2>/dev/null; done; : > "$state/hung.pids"
+# shellcheck disable=SC2046
+kill_ours $(cat "$state/hung.pids" 2>/dev/null); : > "$state/hung.pids"
 # Dimming left on by a killed shell: taken off at the next start when it
 # isn't wanted any more, here with Locus off (R3-L3).
 ctl on >/dev/null; check "dimmed again" "$(await sun 2700 6),$(await gam 80 5)" "2700,80"
@@ -1154,26 +1242,39 @@ check "...and theirs comes back after" "$(await 'cat "$state/shader"' "$dir/mine
 # folder that's a symlink is refused, and so is a shader path that could end
 # its Lua string (a base shader named with "]]").
 mkdir -p "$dir/elsewhere" "$dir/run2"; ln -s "$dir/elsewhere" "$dir/run2/locus"
-XDG_RUNTIME_DIR="$dir/run2" bash "$dir/repo/warm-shader.sh" 5 >/dev/null 2>&1; rc=$?
+XDG_RUNTIME_DIR="$dir/run2" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1; rc=$?
 check "the shader script refuses a runtime folder that's a symlink" "$rc,$(ls -A "$dir/elsewhere" | wc -l)" "1,0"
 mkdir -p "$dir/run3" "$dir/odd]]dir"; printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/odd]]dir/base.frag"
 printf '%s' "$dir/odd]]dir/base.frag" > "$state/shader"
-XDG_RUNTIME_DIR="$dir/run3" bash "$dir/repo/warm-shader.sh" 5 >/dev/null 2>&1
-XDG_RUNTIME_DIR="$dir/run3" bash "$dir/repo/warm-shader.sh" 0 >/dev/null 2>&1; rc=$?
-check "the shader script won't put back a base shader whose path could end its Lua string" "$rc,$(grep -c 'odd\]\]dir' "$dir/calls.txt")" "1,0"
+XDG_RUNTIME_DIR="$dir/run3" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1
+XDG_RUNTIME_DIR="$dir/run3" bash "$dir/repo/src/warm-shader.sh" 0 >/dev/null 2>&1; rc=$?
+check "the shader script won't put back a base shader whose path could end its Lua string: the deep red still comes off" "$rc,$(grep -c 'odd\]\]dir' "$dir/calls.txt"),$(cat "$state/shader")" "0,0,"
 mkdir -p "$dir/run4"; printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/base.frag]"
 printf '%s' "$dir/base.frag]" > "$state/shader"
-XDG_RUNTIME_DIR="$dir/run4" bash "$dir/repo/warm-shader.sh" 5 >/dev/null 2>&1
-XDG_RUNTIME_DIR="$dir/run4" bash "$dir/repo/warm-shader.sh" 0 >/dev/null 2>&1; rc=$?
+XDG_RUNTIME_DIR="$dir/run4" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1
+XDG_RUNTIME_DIR="$dir/run4" bash "$dir/repo/src/warm-shader.sh" 0 >/dev/null 2>&1; rc=$?; sh4=$(cat "$state/shader")
 mkdir -p "$dir/run5" "$dir/hyprpaper"; printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/hyprpaper/base.frag"
 printf '%s' "$dir/hyprpaper/base.frag" > "$state/shader"
-XDG_RUNTIME_DIR="$dir/run5" bash "$dir/repo/warm-shader.sh" 5 >/dev/null 2>&1; rc5=$?
+XDG_RUNTIME_DIR="$dir/run5" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1; rc5=$?
 check "the shader script won't wrap a shader whose path hyprctl would route elsewhere (/hyprpaper)" "$rc5,$(cat "$state/shader")" "1,$dir/hyprpaper/base.frag"
 printf '%s' "$dir/base.frag]" > "$state/shader"
-check "...nor one whose path ends in ] (it ends the string too)" "$rc,$(grep -c 'base\.frag\]\]\]' "$dir/calls.txt")" "1,0"
+check "...nor one whose path ends in ] (it ends the string too)" "$rc,$(grep -c 'base\.frag\]\]\]' "$dir/calls.txt"),$sh4" "0,0,"
 : > "$state/shader"
+# The script's base file: read only as a regular file of ours (a FIFO there
+# would hang the read), written through a new file renamed into place (a
+# link there isn't followed).
+mkdir -p -m 700 "$dir/run7/locus"; mkfifo "$dir/run7/locus/base-$signature"
+printf '%s' "$dir/run7/locus/warm-3-1.frag" > "$state/shader"
+XDG_RUNTIME_DIR="$dir/run7" timeout 5 bash "$dir/repo/src/warm-shader.sh" 0 >/dev/null 2>&1; rc=$?
+check "the shader script's base file a FIFO: not read (no hang), the deep red off" "$rc,$(cat "$state/shader")" "0,"
+timeout 1 sh -c ': > "$1"' sh "$dir/run7/locus/base-$signature" 2>/dev/null; rm -f "$dir/run7/locus/base-$signature"
+mkdir -p -m 700 "$dir/run8/locus"; printf 'untouched' > "$dir/basetarget"; ln -s "$dir/basetarget" "$dir/run8/locus/base-$signature"
+printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/user.frag"; printf '%s' "$dir/user.frag" > "$state/shader"
+XDG_RUNTIME_DIR="$dir/run8" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1
+check "...a link where it keeps the base file: replaced, not followed" "$(cat "$dir/basetarget"),$([ -L "$dir/run8/locus/base-$signature" ] && echo link || echo file),$(cat "$dir/run8/locus/base-$signature" 2>/dev/null)" "untouched,file,$dir/user.frag"
+XDG_RUNTIME_DIR="$dir/run8" bash "$dir/repo/src/warm-shader.sh" 0 >/dev/null 2>&1; : > "$state/shader"
 # Strict review round 4.
-hung_cleanup() { rm -f "$state/hang" "$state/nostart"; for pid in $(cat "$state/hung.pids" 2>/dev/null); do kill "$pid" 2>/dev/null; done; : > "$state/hung.pids"; }
+hung_cleanup() { rm -f "$state/hang" "$state/nostart"; kill_ours $(cat "$state/hung.pids" 2>/dev/null); : > "$state/hung.pids"; }
 ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; ctl set 2700 >/dev/null
 await sun 2700 6 >/dev/null; await gam 80 6 >/dev/null; sleep 2.5
 # Switching off at night while dimmed: the gamma eases with the 2 s fade, not
@@ -1365,7 +1466,7 @@ echo 6500 > "$state/sunset"; qs_look; sleep 0.6
 check "...and off again: the hold ends (R5-F1)" "$(st .externalHold),$(st .resumeShown)" "false,false"
 # A preview renewed after a change elsewhere seen during it: its end gives
 # back that change, not the preview's own value (R5-F2).
-ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4000 > "$state/sunset"; qs_look; sleep 0.5
+ctl preview 2500 >/dev/null; await sun 2500 3 >/dev/null; echo 4000 > "$state/sunset"; qs_look; await 'st .externalHold' true 3 >/dev/null
 ctl preview 2400 >/dev/null
 check "a preview renewed after a change elsewhere: it ends back at that change (R5-F2)" "$(await sun 2400 3),$(await sun 4000 8),$(st .externalHold)" "2400,4000,true"
 echo 6500 > "$state/sunset"; qs_look; sleep 0.6
@@ -1488,7 +1589,7 @@ sleep 2.5
 check "Off 1 h: neutral, held off for an hour" "$(clk hold.off),$(await sun 6500 5),$(statefile '.override.on'),$(statefile '((.override.until / 1000 - now) / 60) | round')" "ok,6500,false,60"
 check "...Back to schedule ends it" "$(clk resumeButton),$(await sun 2700 5),$(statefile .override)" "ok,2700,null"
 sleep 2.5
-check "Warm 1 h: held on for an hour" "$(clk hold.on),$(statefile '.override.on'),$(statefile '((.override.until / 1000 - now) / 60) | round')" "ok,true,60"
+check "Warm 1 h: held on for an hour" "$(clk hold.on),$(await "statefile '.override.on'" true 3),$(statefile '((.override.until / 1000 - now) / 60) | round')" "ok,true,60"
 clk resumeButton >/dev/null; sleep 0.5
 check "Movie mode: milder, and said" "$(clk hold.movie),$(await sun 5000 5),$(st '.statusLine | test("^Movie mode until ")')" "ok,5000,true"
 clk resumeButton >/dev/null; await sun 2700 5 >/dev/null; sleep 2.5
@@ -1589,6 +1690,28 @@ clk location.edit >/dev/null; sleep 0.3
 check "...opened again: the typed coordinates in it" "$(tq fieldState)" "LocationField|52.52, 13.4|false"
 tq fieldKey backspace >/dev/null; tq fieldKey escape >/dev/null; sleep 0.3
 check "...Escape closes it, nothing saved" "$(st .editingLocation),$(statefile .latitude)" "false,52.52"
+# A real paste: wl-paste (its stand-in) under its limits.
+clk location.edit >/dev/null; sleep 0.3; printf 'Lagos' > "$state/clip"; : > "$state/clip.pids"
+tq fieldPaste >/dev/null
+check "a paste runs wl-paste and adds what it gave" "$(await 'tq fieldState' 'LocationField|52.52, 13.4Lagos|false' 3),$(grep -c '^wl-paste --no-newline --type text/plain$' "$dir/calls.txt")" "LocationField|52.52, 13.4Lagos|false,1"
+tq fieldKey escape >/dev/null; sleep 0.3; clk location.edit >/dev/null; sleep 0.3
+# (GNU head -c holds a partial read back until it has all its bytes or the
+# input ends, so a cancelled paste never delivers a piece; this checks that
+# nothing of it lands, whatever the reason.)
+rm -f "$state/clip.half"; touch "$state/clipslow"; tq fieldPaste >/dev/null
+await '[ -e "$state/clip.half" ] && echo half' half 4 >/dev/null; sleep 0.5; tq fieldCancelPaste >/dev/null; sleep 1.5; rm -f "$state/clipslow"
+check "...one cancelled midway: what it had read by then is dropped" "$(tq fieldState)" "LocationField|52.52, 13.4|false"
+# The field destroyed mid-paste: Quickshell kills the outer timeout outright,
+# so it can't take its group with it. wl-paste's own deadline still ends it,
+# and the child it forked with it.
+touch "$state/cliphang"; : > "$state/clip.pids"; tq fieldPaste >/dev/null; await 'wc -l < "$state/clip.pids"' 2 3 >/dev/null
+pids=$(tr '\n' ' ' < "$state/clip.pids"); w=${pids%% *}
+outer=""; p=$w; for _ in 1 2 3 4 5; do p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); [ -n "$p" ] || break
+  tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q -- 'timeout -k 1 2 ' && { outer=$p; break; }; done
+check "...a paste that never answers: wl-paste and its child, under the outer timeout" "$(echo $pids | wc -w),$([ -n "$outer" ] && echo found)" "2,found"
+grep -qaF -- "$dir/" "/proc/$outer/environ" 2>/dev/null && kill -9 "$outer"
+check "...that timeout killed outright: wl-paste and its child still end, by wl-paste's own 2 s deadline" "$(await "for q in $pids; do kill -0 \$q 2>/dev/null && echo alive; done | grep -c alive" 0 4)" "0"
+rm -f "$state/cliphang"; kill_ours $pids; tq fieldKey escape >/dev/null; sleep 0.3
 ctl location "" >/dev/null; sleep 0.5
 # The keyboard cursor (R8-FF5): hidden until Up or Down, which shows it on
 # the slider; Left and Right then act on the row it's on, Enter presses it.
@@ -1673,9 +1796,9 @@ ctl dim off >/dev/null; ctl on >/dev/null; await sun 2700 6 >/dev/null; sleep 2.
 # user had before is put back (R7-FF2).
 printf '%s' "$dir/mine.frag" > "$state/shader"; ctl set 800 >/dev/null
 await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
-mv "$dir/repo/warm-shader.sh" "$dir/warm-shader.away"; t remove; sleep 2
+mv "$dir/repo/src/warm-shader.sh" "$dir/warm-shader.away"; t remove; sleep 2
 check "removed with its folder already gone: the deep red off, the user's own shader back (R7-FF2)" "$(cat "$state/shader"),$(sun)" "$dir/mine.frag,6500"
-mv "$dir/warm-shader.away" "$dir/repo/warm-shader.sh"; t load; t poke previewMilliseconds 3000; sleep 2
+mv "$dir/warm-shader.away" "$dir/repo/src/warm-shader.sh"; t load; t poke previewMilliseconds 3000; sleep 2
 ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' "$dir/mine.frag" 6 >/dev/null; : > "$state/shader"; sleep 2.5
 # Strict review round 8.
 logcount() { grep -c "$1" "$dir/log.txt" 2>/dev/null || true; }
@@ -1729,15 +1852,30 @@ rm -f "$state/reloadafter"; sleep 2.5
 # A copy of the plugin whose script lost its exec bit (not a git clone):
 # the deep red still goes on (R8 fit N7: it failed at every check).
 ctl set 2700 >/dev/null; await 'cat "$state/shader"' '' 6 >/dev/null; sleep 2.5
-chmod -x "$dir/repo/warm-shader.sh"; ctl set 800 >/dev/null
+chmod -x "$dir/repo/src/warm-shader.sh"; ctl set 800 >/dev/null
 check "the shader script without its exec bit: the deep red still goes on" "$(await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8)" "1"
-chmod +x "$dir/repo/warm-shader.sh"; sleep 2.5
+chmod +x "$dir/repo/src/warm-shader.sh"; sleep 2.5
 # A shader the user set over Locus's deep red stays at removal (the teardown
 # takes off only a shader in Locus's own folder).
 printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/theirs.frag"
 printf '%s' "$dir/theirs.frag" > "$state/shader"; t remove; sleep 2
 check "a shader set over Locus's deep red, then removal: that shader stays" "$(cat "$state/shader")" "$dir/theirs.frag"
 t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# Nor does the teardown put back a remembered shader whose path hyprctl would
+# send somewhere other than Hyprland (as the script refuses to remember one).
+ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+printf '%s' "$dir/hyprpaper/base.frag" > "$dir/run/locus/base-$signature"; routed=$(grep -c 'hyprpaper/base.frag' "$dir/calls.txt")
+t remove; sleep 2
+check "removed in deep red over a remembered shader hyprctl would route elsewhere: not put back, the deep red still off" "$(( $(grep -c 'hyprpaper/base.frag' "$dir/calls.txt") - routed )),$(await 'cat "$state/shader"' '' 4)" "0,"
+: > "$dir/run/locus/base-$signature"
+t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' '' 6 >/dev/null; sleep 2.5
+# Nor does it read a remembered shader that isn't a regular file (a FIFO
+# would hang it, holding the script's lock).
+ctl set 800 >/dev/null; await 'grep -c "/locus/warm-" "$state/shader" 2>/dev/null' 1 8 >/dev/null; sleep 2.5
+rm -f "$dir/run/locus/base-$signature"; mkfifo "$dir/run/locus/base-$signature"; t remove
+check "removed in deep red with a FIFO as the remembered shader: not read, the deep red off" "$(await 'cat "$state/shader"' '' 5)" ""
+timeout 1 sh -c ': > "$1"' sh "$dir/run/locus/base-$signature" 2>/dev/null; rm -f "$dir/run/locus/base-$signature"; : > "$dir/run/locus/base-$signature"
+t load; t poke previewMilliseconds 3000; sleep 2; ctl set 2700 >/dev/null; await sun 2700 6 >/dev/null; await 'cat "$state/shader"' '' 6 >/dev/null; sleep 2.5
 # Hyprland says [[EMPTY]] for a screen shader nothing has set yet: that's no
 # shader, and the deep red goes on and comes off over it.
 rm -f "$state/shader"; ctl set 800 >/dev/null
@@ -2044,8 +2182,18 @@ printf '{ "enabled": "false" }\n' > "$settings_dir/.s.tmp"; chmod 600 "$settings
 mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"; sleep 0.8
 check "\"enabled\": \"false\" (quoted) is a problem, not Locus on (R1-M4)" "$(st '.problem | test("locus-state.json has values Locus can.t use \\(enabled\\)")')" "true"
 check "...the switch is refused, and nothing is saved over the file" "$(ctl on >/dev/null; sleep 0.4; statefile .enabled)" '"false"'
+geo=$(grep -c 'name=Paris' "$dir/calls.txt"); place=$(ctl status | jq -r .place)
+check "...and the commands say so: refused, not ok (a switch, coordinates, a city, a hold)" "$(ctl on),$(ctl location '52.52, 13.40'),$(ctl location Paris),$(ctl hold off 30)" "refused,refused,refused,refused"
+check "...the city isn't looked up at all, the place unchanged, the reason in status" "$(( $(grep -c 'name=Paris' "$dir/calls.txt") - geo )),$(ctl status | jq -r .place),$(ctl status | jq -r .lookup)" "0,$place,refused"
 cp "$dir/state-good.json" "$settings_dir/.s.tmp"; mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"; sleep 0.8
-check "...fixed: the problem goes" "$(st .problem)" ""
+check "...fixed: the problem goes, and the refused place's message with it" "$(st .problem),$(ctl status | jq -r .lookup)" ","
+# A city found after a problem appeared: not saved, and said (it used to
+# report it found and close the field as if saved).
+place=$(ctl status | jq -r .place)
+check "a city lookup starts" "$(ctl location Slowparis)" "searching"
+cp "$settings_dir/locus-state.json" "$dir/state-good.json"; printf '{ "enabled": "false" }\n' > "$settings_dir/.s.tmp"; chmod 600 "$settings_dir/.s.tmp"; mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"
+check "...found after the state file broke: refused, said, the place unchanged" "$(await 'ctl status | jq -r .lookup' refused 5),$(ctl status | jq -r .place)" "refused,$place"
+cp "$dir/state-good.json" "$settings_dir/.s.tmp"; mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"; sleep 0.8
 # A state key typed into locus.json: reported, not dropped, the file left alone (R2-L6).
 jq '.enabled = false' "$settings_dir/locus.json" > "$settings_dir/.m.tmp"; chmod 600 "$settings_dir/.m.tmp"; mv "$settings_dir/.m.tmp" "$settings_dir/locus.json"
 check "a state key typed into locus.json is reported (R2-L6)" "$(await "st '.problem | test(\"belong in locus-state.json\")'" true 5)" "true"
@@ -2064,7 +2212,10 @@ ctl preview 1900 >/dev/null; sleep 0.3; ctl set 1900 >/dev/null; sleep 0.6
 check "...a refused slider change doesn't stay on screen (R1-M5)" "$(sun),$(st .previewing)" "6500,false"
 ctl twilight off >/dev/null; sleep 0.4
 check "...changes to that file are refused, nothing saved over it" "$(cmp -s "$dir/broken.json" "$settings_dir/locus.json" && echo same),$(st .temperature)" "same,2700"
-check "...a hold still works (it lives in the state file)" "$(ctl hold off 60),$(statefile '.override.on')" "ok,false"
+t front gimp
+check "...pausing for the app in front is refused too, and says so" "$(ctl pausefront)" "refused"
+t front -
+check "...a hold still works (it lives in the state file)" "$(ctl hold off 60),$(await "statefile '.override.on'" false 3)" "ok,false"
 ctl resume >/dev/null
 check "...one notification for it" "$(( $(notes) - before ))" "1"
 
@@ -2139,7 +2290,7 @@ check "the panel found the service" "$(st .panelReady)" "true"
 # hyprctl command (no dispatch, keyword or reload).
 check "nothing else ran" "$(grep -v -E -e '^hyprctl hyprsunset (temperature|identity|gamma)( [0-9]+)?$' -e '^hyprctl getoption decoration:screen_shader -j$' \
   -e '^hyprctl eval hl\.config\(\{ decoration = \{ screen_shader = \[\[[^]]*\]\] \} \}\)$' -e '^hyprctl -j getoption ' -e '^uwsm-app -- hyprsunset$' \
-  -e '^omarchy-shell -q nightlight refresh @[0-9]*$' -e '^notify-send ' \
+  -e '^omarchy-shell -q nightlight refresh @[0-9]*$' -e '^notify-send ' -e '^wl-paste --no-newline --type text/plain( --primary)?$' \
   -e '^curl -fsS --max-time 6 --max-filesize 65536 --get --data-urlencode name=.* https://geocoding-api\.open-meteo\.com/v1/search$' \
   -e '^curl -fsS --max-time 4 --max-filesize 65536 https://geo\.omarchy\.org/$' -e '^readlink -f ' <(cat "$dir/all-calls.txt" "$dir/calls.txt" 2>/dev/null))" ""
 

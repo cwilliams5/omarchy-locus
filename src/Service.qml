@@ -25,14 +25,14 @@ Item {
 
   Component.onCompleted: {
     Registry.service = root
-    // This instance is the newest: a teardown of one before it, clearing for a
-    // Locus going away, leaves the screen to this one instead.
-    if (claimPath !== "") claimFile.setText(instanceId + "\n")
-    // What the instance before left on screen, and whose (a reload: Registry,
-    // at once; a shell restart: the file). Used once, by the first look.
-    bootRecord = Model.parseNote(Registry.note !== null ? Registry.note : (notePath !== "" ? readNow(notePath) : ""))
-    screenShown = bootRecord ? bootRecord.shown : 0
-    screenConfirmed = screenShown
+    // What the instance before left on screen, and whose: after a reload
+    // Registry has it at once; after a shell restart it's the file, which the
+    // runtime check reads once it has found Locus's folder private (and where
+    // it writes this instance's claim: a teardown of one before it, clearing
+    // for a Locus going away, leaves the screen to this one instead). Used
+    // once, by the first look, which waits for that check.
+    if (Registry.note !== null) useBootNote(Registry.note)
+    startRuntimeCheck()
   }
 
   // Omarchy hands a plugin's service its own view of the plugin registry.
@@ -126,10 +126,10 @@ Item {
     // hyprctl fallback) is on screen too: the one being sent, not the next one
     // queued behind it.
     var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : ""
-    var look = 'sleep 0.5; [ -z "$5" ] || [ "$(cat "$5" 2>/dev/null)" = "$6" ] || exit 0; '
+    var look = 'sleep 0.5; cf=$5; ci=$6; ' + claimCheck
       + 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
       + 'if ! { { [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; } || { [ -n "$7" ] && [ "$t" = "$7" ]; }; }; then '
-      + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$3" ] || printf "%s t 0\\n" "$t" > "$3" ;; esac; exit 0; fi; '
+      + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$3" ] || { printf "%s t 0\\n" "$t" > "$3.$$" && mv -f "$3.$$" "$3"; } ;; esac; exit 0; fi; '
     var giveBack = record ? (recordMine && record.preview && record.outside > 0 ? record.outside : 0)
       : previewing && previewOutside !== null && !externalHold ? previewOutside : 0
     var ownTint = record ? recordMine && record.shown > 0 && record.shown !== Model.OFF_TEMP
@@ -139,7 +139,7 @@ Item {
       Registry.note = null
       // A neutral tint given back is identity too, not 6500K's faint tint.
       Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" '
-        + '&& { [ "$2" -lt 6000 ] || timeout 3 hyprctl hyprsunset identity; } && { [ -z "$3" ] || printf "%s t 0\\n" "$2" > "$3"; }',
+        + '&& { [ "$2" -lt 6000 ] || timeout 3 hyprctl hyprsunset identity; } && { [ -z "$3" ] || { printf "%s t 0\\n" "$2" > "$3.$$" && mv -f "$3.$$" "$3"; }; }',
         "sh", shown, String(giveBack), notePath, sending, claimPath, instanceId, confirmed])
     } else if (ownTint) {
       // (A fade step still on its way counts: a switch fade's queued 6500
@@ -150,7 +150,7 @@ Item {
       var refresh = (record ? record.shown : screenShown) < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh" : ""
       Quickshell.execDetached(["sh", "-c", look
         + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity '
-        + '&& { [ -z "$3" ] || printf "6500 m 0\\n" > "$3"; }' + refresh,
+        + '&& { [ -z "$3" ] || { printf "6500 m 0\\n" > "$3.$$" && mv -f "$3.$$" "$3"; }; }' + refresh,
         "sh", shown, "", notePath, sending, claimPath, instanceId, confirmed])
     }
   }
@@ -159,23 +159,98 @@ Item {
   // instance that replaces this one: kept current in Registry.note (a plugin
   // reload) and in this file (a shell restart, or a crash). Per Hyprland
   // session, as hyprsunset is.
-  readonly property string notePath: {
+  // The note and the claim live in Locus's own folder, $XDG_RUNTIME_DIR/locus
+  // (the deep red's too), and only once the runtime check has found it a real
+  // folder of this user's that no one else can write to (runtimeDir). Until
+  // then, or if it isn't, there are no files: Registry still carries the
+  // note across a reload. Per Hyprland session, as hyprsunset is.
+  readonly property string runtimeBase: {
     var runtime = Quickshell.env("XDG_RUNTIME_DIR") || ""
-    var instance = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || ""
-    return runtime === "" ? "" : runtime + "/locus-note" + (/^[A-Za-z0-9_]+$/.test(instance) ? "-" + instance : "")
+    return runtime === "" ? "" : runtime + "/locus"
   }
+  readonly property string sessionSuffix: {
+    var instance = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || ""
+    return /^[A-Za-z0-9_]+$/.test(instance) ? "-" + instance : ""
+  }
+  property string runtimeDir: ""
+  property bool runtimeChecked: false
+  readonly property string notePath: runtimeDir === "" ? "" : runtimeDir + "/note" + sessionSuffix
   // Which instance started last: each writes its id here as it starts (see
   // Component.onDestruction).
   readonly property string instanceId: Date.now() + "-" + Math.floor(Math.random() * 1000000000)
-  readonly property string claimPath: notePath === "" ? "" : notePath.replace("/locus-note", "/locus-claim")
+  readonly property string claimPath: runtimeDir === "" ? "" : runtimeDir + "/claim" + sessionSuffix
   // The teardown's wait and check, as the start of a shell command given the
   // claim's path and this instance's id as $1 and $2.
-  readonly property string claimed: 'sleep 0.5; [ -z "$1" ] || [ "$(cat "$1" 2>/dev/null)" = "$2" ] || exit 0; '
-  FileView {
-    id: claimFile
-    path: root.claimPath
-    blockWrites: true
-    printErrors: false
+  // The teardown's claim check, shared by all three of its commands, given the
+  // claim's path and this instance's id in $cf and $ci: it goes ahead only
+  // over its own claim or an older one (ids start with the time: an instance
+  // destroyed while its runtime check ran can have that check write its claim
+  // late). A newer claim, or one it can't read, stands it down.
+  readonly property string claimCheck: '[ -z "$cf" ] || { c=$(head -c 64 "$cf" 2>/dev/null); [ "$c" = "$ci" ] || [ "${c%%-*}" -lt "${ci%%-*}" ]; } 2>/dev/null || exit 0; '
+  readonly property string claimed: 'sleep 0.5; cf=$1; ci=$2; ' + claimCheck
+
+  // The runtime check, once at start: makes the folder if it isn't there,
+  // checks it's a real folder of this user's (not a link) and makes it 700,
+  // writes this instance's claim (a new file renamed into place), removes a
+  // note that's a link or someone else's (rather than follow or trust it),
+  // then prints "ok" and the note the instance before left: only a regular
+  // file of this user's, and at most 128 bytes. A folder that fails prints
+  // nothing, and Locus runs without its files. Never a blocking read in the
+  // shell, and under a deadline.
+  Process {
+    id: runtimeCheck
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.finishRuntimeCheck(text)
+    }
+  }
+  Timer {
+    id: runtimeCheckLimit
+    interval: 5000
+    onTriggered: root.finishRuntimeCheck("", true)
+  }
+  function startRuntimeCheck() {
+    if (runtimeBase === "") {
+      if (Registry.note === null) useBootNote("")
+      runtimeChecked = true
+      return
+    }
+    runtimeCheck.command = ["timeout", "3", "sh", "-c",
+      'd=$1; mkdir -p -m 700 "$d" 2>/dev/null; '
+      + '{ [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && chmod 700 "$d"; } || exit 0; '
+      + '{ printf "%s\\n" "$4" > "$d/.claim.$$" && mv -f "$d/.claim.$$" "$d/$3"; } || exit 0; '
+      + 'n="$d/$2"; if [ -L "$n" ] || { [ -e "$n" ] && [ ! -O "$n" ]; }; then rm -f "$n"; fi; '
+      + 'echo ok; if [ -f "$n" ] && [ ! -L "$n" ] && [ -O "$n" ]; then head -c 128 "$n"; fi; exit 0',
+      "sh", runtimeBase, "note" + sessionSuffix, "claim" + sessionSuffix, instanceId]
+    runtimeCheck.running = true
+    runtimeCheckLimit.start()
+  }
+  function finishRuntimeCheck(text, timedOut) {
+    if (runtimeChecked) return
+    runtimeCheckLimit.stop()
+    var out = String(text)
+    if (out.slice(0, 3) === "ok\n") {
+      runtimeDir = runtimeBase
+      if (Registry.note === null) useBootNote(out.slice(3))
+    } else {
+      console.warn("locus: " + runtimeBase + " isn't a private folder of this user's, or its check failed"
+        + (timedOut ? " (no answer)" : "") + "; running without its note and claim files")
+      if (Registry.note === null) useBootNote("")
+    }
+    runtimeChecked = true
+  }
+  function useBootNote(text) {
+    bootRecord = Model.parseNote(text)
+    // (Not over a send or preview already started meanwhile: what's on
+    // screen is then known better than the note.)
+    if (lastPlanOn !== null || applyBusy || previewing) return
+    screenShown = bootRecord ? bootRecord.shown : 0
+    screenConfirmed = screenShown
+  }
+  onRuntimeDirChanged: writeNote()
+  onRuntimeCheckedChanged: {
+    tickSoon.restart()
+    if (!settingsLoaded && settingsProblem !== "") takeOffLeftover()
   }
   // The note the instance before left (Model.parseNote), for the first look.
   property var bootRecord: null
@@ -207,6 +282,11 @@ Item {
     // without a runtime folder Registry is all there is.)
     Registry.note = text
     if (notePath === "" || text === noteWritten) return
+    if (noteFailed) {
+      noteFailed = false
+      noteFile.path = ""
+      noteFile.path = Qt.binding(function() { return root.notePath })
+    }
     noteWritten = text
     noteFile.setText(text)
   }
@@ -218,9 +298,41 @@ Item {
   FileView {
     id: noteFile
     path: root.notePath
+    preload: false
     blockWrites: true
     printErrors: false
+    onSaved: root.noteRetries = 0
+    onSaveFailed: root.noteSaveFailed()
   }
+  // A failed write isn't taken for written: tried again a second after the
+  // last failure, up to five tries of its own in a row (a moment's permission
+  // change; Quickshell 0.3.2 reports a write that fails only at commit, a full
+  // folder, as saved). Writes for a new screen (a fade's steps) don't use up
+  // those tries. The FileView remembers the text it last tried, even when that
+  // write failed, and silently skips the same text again: so after a failure
+  // the next write of any kind (writeNote, not inside the FileView's signal)
+  // points it at the file afresh first.
+  property int noteRetries: 0
+  property bool noteFailWarned: false
+  property bool noteFailed: false
+  function noteSaveFailed() {
+    noteWritten = ""
+    noteFailed = true
+    if (!noteFailWarned) {
+      noteFailWarned = true
+      console.warn("locus: couldn't write " + notePath + "; trying again")
+    }
+    if (noteRetries < 5) noteRetry.restart()
+  }
+  Timer {
+    id: noteRetry
+    interval: 1000
+    onTriggered: {
+      root.noteRetries++
+      root.writeNote()
+    }
+  }
+
 
   readonly property int minTemp: Model.MIN_TEMP
   readonly property int maxTemp: Model.MAX_TEMP
@@ -491,13 +603,13 @@ Item {
   // The script's own lock is opened at once (`omarchy plugin remove` deletes
   // the file right after), taken after the teardown's half-second wait.
   readonly property string shaderOffScript: 'exec 9<"$1" 2>/dev/null; sleep 0.5; '
-    + '[ -z "$2" ] || [ "$(cat "$2" 2>/dev/null)" = "$3" ] || exit 0; flock -w 5 9 2>/dev/null; '
+    + 'cf=$2; ci=$3; ' + claimCheck + 'flock -w 5 9 2>/dev/null; '
     + '[ -n "$XDG_RUNTIME_DIR" ] || exit 0; d="$XDG_RUNTIME_DIR/locus"; '
     + 'cur=$(timeout 3 hyprctl getoption decoration:screen_shader -j | jq -r \'.str // ""\') || exit 0; '
     + 'case $cur in "$d"/*) ;; *) exit 0 ;; esac; '
     + 'f="$d/base"; case ${HYPRLAND_INSTANCE_SIGNATURE:-} in ""|*[!A-Za-z0-9_]*) ;; *) f="$d/base-$HYPRLAND_INSTANCE_SIGNATURE" ;; esac; '
-    + 'base=$(cat "$f" 2>/dev/null || cat "$d/base" 2>/dev/null); '
-    + 'case $base in *"]]"*|*"]"|*$\'\\n\'*) exit 0 ;; esac; '
+    + 'rb() { [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && head -c 4096 -- "$1"; }; base=$(rb "$f" || rb "$d/base"); '
+    + 'case $base in *"]]"*|*"]"|*$\'\\n\'*|*"/hyprsunset"*|*"/hyprpaper"*|*"/--batch"*|*"/instances"*) base="" ;; esac; '
     + 'timeout 3 hyprctl eval "hl.config({ decoration = { screen_shader = [[$base]] } })" >/dev/null'
 
   // Late-night dimming: the gamma last set (a whole percent), or null when not
@@ -745,7 +857,7 @@ Item {
   }
 
   function setMode(value) {
-    updateSettings(Model.modePatch(settings, value))
+    return updateSettings(Model.modePatch(settings, value))
   }
 
   // Whether Locus acts on the screen at all: while it's on, a hold of its own
@@ -759,8 +871,8 @@ Item {
   // and the screen fades to match: off is the night light off, an explicit act
   // (Cody, 2026-11-25). Removing Locus is not, and leaves that tint alone.
   function setEnabled(on) {
-    if (!settingsLoaded) return
-    switchTo(Model.enablePatch(on))
+    if (!settingsLoaded) return false
+    return switchTo(Model.enablePatch(on))
   }
 
   // A hold from the panel or the command line: "off" or "on" for some minutes,
@@ -770,6 +882,14 @@ Item {
     var patch = Model.holdPatch(settings, location, Date.now(), kind, minutes)
     if (!patch) return false
     return switchTo(patch)
+  }
+
+  // A hold for the command line: "ok", notApplicable when it doesn't apply
+  // here, or "refused" when a settings file with a problem keeps it from
+  // being saved.
+  function holdReply(kind, minutes, notApplicable) {
+    if (!Model.holdPatch(settings, location, Date.now(), kind, minutes)) return settingsLoaded ? notApplicable : "refused"
+    return hold(kind, minutes) ? "ok" : "refused"
   }
 
   // Saves a change to Locus on/off or a hold, then fades to where it leaves the screen.
@@ -889,7 +1009,7 @@ Item {
     // so the screen doesn't keep a temperature that wasn't saved.
     if (!updateSettings(Model.temperaturePatch(settings, location, clamped, Date.now()))) {
       endPreview()
-      return
+      return false
     }
     // Locus on: the slider and presets take over (Cody, 2026-11-25), so a tint
     // set elsewhere ends and Locus's own level follows the preview. Locus off:
@@ -899,6 +1019,7 @@ Item {
       previewOutside = null
     }
     preview(clamped, locusOn)
+    return true
   }
 
   // A step of the temperature from the wheel (the bar icon's, the
@@ -943,7 +1064,8 @@ Item {
 
   // Coordinates, a city to look up, or empty for the automatic location.
   // "ok" when saved, "searching" while a city is looked up (lookupFinished
-  // follows), "invalid" when it can't be either.
+  // follows), "invalid" when it can't be either, "refused" when a settings
+  // file with a problem keeps it from being saved (the panel says why).
   function setLocation(text) {
     var request = Model.locationRequest(text)
     if (!request) return "invalid"
@@ -953,11 +1075,19 @@ Item {
     if (request.kind !== "city") {
       geocodeProcess.running = false
       lookupState = ""
-      if (request.kind === "clear") updateSettings({ latitude: null, longitude: null, placeName: "" })
-      else updateSettings({ latitude: request.latitude, longitude: request.longitude, placeName: "" })
-      return "ok"
+      var saved = request.kind === "clear" ? updateSettings({ latitude: null, longitude: null, placeName: "" })
+        : updateSettings({ latitude: request.latitude, longitude: request.longitude, placeName: "" })
+      if (!saved) lookupState = "refused"
+      return saved ? "ok" : "refused"
     }
     geocodeProcess.running = false
+    // A place the files can't take now isn't looked up at all.
+    refreshFromDisk()
+    if (!settingsLoaded || Model.patchBlocked({ latitude: 0, longitude: 0, placeName: "" },
+        { settings: settingsFileProblem !== "", state: stateFileProblem !== "" })) {
+      lookupState = "refused"
+      return "refused"
+    }
     lookupQuery = request.query
     lookupState = "searching"
     // The name goes to curl as an argument, never through a shell; "name="
@@ -992,22 +1122,28 @@ Item {
       return
     }
     lookupState = ""
-    updateSettings({ latitude: place.latitude, longitude: place.longitude, placeName: place.name })
+    // Found, but a problem since keeps it from being saved: said, and the
+    // field stays open, rather than closing as if it had worked.
+    if (!updateSettings({ latitude: place.latitude, longitude: place.longitude, placeName: place.name })) {
+      lookupState = "refused"
+      lookupFinished(false)
+      return
+    }
     lookupFinished(true)
   }
 
   function setRamp(enabled) {
-    updateSettings({ ramp: enabled })
+    return updateSettings({ ramp: enabled })
   }
 
   // Turning it off forgets the detected place along with the lookups.
   function setAutoLocation(enabled) {
     if (enabled) {
-      updateSettings({ autoLocation: true })
+      if (!updateSettings({ autoLocation: true })) return false
       detectLocation(true)
-    } else {
-      updateSettings({ autoLocation: false, detected: null })
+      return true
     }
+    return updateSettings({ autoLocation: false, detected: null })
   }
 
   // `force`: after a long sleep, or detection just turned on. Otherwise not
@@ -1036,7 +1172,7 @@ Item {
   function setTime(key, text) {
     var patch = {}
     patch[key] = text
-    updateSettings(patch)
+    return updateSettings(patch)
   }
 
   // onTime, offTime or bedtimeAt.
@@ -1049,11 +1185,11 @@ Item {
   }
 
   function setBedtime(enabled) {
-    updateSettings({ bedtime: enabled === true })
+    return updateSettings({ bedtime: enabled === true })
   }
 
   function setBedtimeTemperature(kelvin) {
-    updateSettings({ bedtimeTemperature: Model.clampTemp(kelvin) })
+    return updateSettings({ bedtimeTemperature: Model.clampTemp(kelvin) })
   }
 
   function stepBedtimeTemperature(deltaKelvin) {
@@ -1062,7 +1198,7 @@ Item {
 
   // How much later bedtime is when the night starts on a Friday or Saturday.
   function setWeekendDelay(minutes) {
-    updateSettings({ weekendDelay: Number(minutes) })
+    return updateSettings({ weekendDelay: Number(minutes) })
   }
 
   function stepWeekendDelay(deltaMinutes) {
@@ -1070,16 +1206,16 @@ Item {
   }
 
   function setTwilight(enabled) {
-    updateSettings({ twilight: enabled === true })
+    return updateSettings({ twilight: enabled === true })
   }
 
   function setDim(enabled) {
-    updateSettings({ dim: enabled === true })
+    return updateSettings({ dim: enabled === true })
   }
 
   // How bright the screen gets at its dimmest, 50 to 100 percent.
   function setDimPercent(percent) {
-    updateSettings({ dimPercent: Number(percent) })
+    return updateSettings({ dimPercent: Number(percent) })
   }
 
   function stepDimPercent(delta) {
@@ -1088,7 +1224,7 @@ Item {
 
   // Minutes before sunset that Sun mode turns on; negative is after it.
   function setSunsetOffset(minutes) {
-    updateSettings({ sunsetOffset: Number(minutes) })
+    return updateSettings({ sunsetOffset: Number(minutes) })
   }
 
   function stepSunsetOffset(deltaMinutes) {
@@ -1097,7 +1233,7 @@ Item {
 
   // Warm-up and clear-down lengths in minutes; 0 switches at once.
   function setFades(inMinutes, outMinutes) {
-    updateSettings({ fadeIn: Number(inMinutes), fadeOut: Number(outMinutes) })
+    return updateSettings({ fadeIn: Number(inMinutes), fadeOut: Number(outMinutes) })
   }
 
   function stepFade(key, deltaMinutes) {
@@ -1107,14 +1243,13 @@ Item {
   }
 
   function setPauseFullscreen(enabled) {
-    updateSettings({ pauseFullscreen: enabled === true })
+    return updateSettings({ pauseFullscreen: enabled === true })
   }
 
   // True when saved; false for a name that can't be a window class.
   function setPausedApp(appClass, enabled) {
     if (Model.cleanAppName(appClass) === null) return false
-    updateSettings({ pauseApps: Model.withPausedApp(settings, appClass, enabled) })
-    return true
+    return updateSettings({ pauseApps: Model.withPausedApp(settings, appClass, enabled) })
   }
 
   function toggleFrontApp() {
@@ -1344,7 +1479,7 @@ Item {
   }
 
   function tick() {
-    if (!settingsLoaded || !locationChecked) return
+    if (!settingsLoaded || !locationChecked || !runtimeChecked) return
     var now = Date.now()
     if (!registryGiven && !registryWarned) {
       registryWarned = true
@@ -1602,7 +1737,7 @@ Item {
     shaderRunStep = step
     // Through bash, not by its exec bit: a copy that lost the bit (not a git
     // clone) failed to start at every check, all day.
-    shaderProcess.command = ["bash", shaderScript, String(step)]
+    shaderProcess.command = ["timeout", "10", "bash", shaderScript, String(step)]
     shaderProcess.running = true
   }
 
@@ -1949,6 +2084,8 @@ Item {
     if (settingsProblem === "") {
       notifiedProblem = ""
       problemNotice.stop()
+      // A place refused for it can be saved now: the message goes.
+      if (lookupState === "refused") lookupState = ""
     } else {
       problemNotice.restart()
       if (!settingsLoaded) takeOffLeftover()
@@ -1963,7 +2100,7 @@ Item {
   property bool leftoverChecked: false
   function takeOffLeftover() {
     var record = bootRecord
-    if (leftoverChecked || settingsLoaded || !record || !record.mine) return
+    if (leftoverChecked || settingsLoaded || !runtimeChecked || !record || !record.mine) return
     var tinted = record.shown > 0 && record.shown !== Model.OFF_TEMP
     if (!tinted && !record.dim) return
     leftoverChecked = true
@@ -1980,7 +2117,7 @@ Item {
       })
       if (record.shown > 0 && record.shown < 1000 && !shaderProcess.running) {
         root.shaderRunStep = 0
-        shaderProcess.command = ["bash", root.shaderScript, "0"]
+        shaderProcess.command = ["timeout", "10", "bash", root.shaderScript, "0"]
         shaderProcess.running = true
       }
       // What's on screen now is Locus's neutral: so the first look, once the
@@ -2464,34 +2601,37 @@ Item {
       })
     }
     // Locus on (follow the mode) or off (until turned on again); either ends any hold.
-    function on(): void { root.setEnabled(true) }
-    function off(): void { root.setEnabled(false) }
-    function toggle(): void { root.setEnabled(!root.locusOn) }
-    function set(kelvin: int): void { root.setTemperature(kelvin) }
+    // Every command that changes a setting answers "ok" when it's taken, and
+    // "refused" when a settings file with a problem keeps it from being saved
+    // (the panel and a notification say why); "invalid" for input it can't use.
+    // (A write that then fails is rolled back and said, as for the panel.)
+    function on(): string { return root.setEnabled(true) ? "ok" : "refused" }
+    function off(): string { return root.setEnabled(false) ? "ok" : "refused" }
+    function toggle(): string { return root.setEnabled(!root.locusOn) ? "ok" : "refused" }
+    function set(kelvin: int): string { return root.setTemperature(kelvin) ? "ok" : "refused" }
     // Save a preset's temperature: mild, night, warm or candle.
-    function preset(name: string): string { return root.setPreset(name) ? "ok" : "invalid" }
+    function preset(name: string): string {
+      var kelvin = Model.presetKelvin(name)
+      if (kelvin === null) return "invalid"
+      return root.setTemperature(kelvin) ? "ok" : "refused"
+    }
     // A warmer level later in the night: on, off, or its time (22:30).
     function bedtime(value: string): string {
-      if (value === "on" || value === "off") {
-        root.setBedtime(value === "on")
-        return "ok"
-      }
+      if (value === "on" || value === "off") return root.setBedtime(value === "on") ? "ok" : "refused"
       if (Model.parseTime(value) === null) return "invalid"
-      root.setTime("bedtimeAt", value)
-      return "ok"
+      return root.setTime("bedtimeAt", value) ? "ok" : "refused"
     }
-    function bedtimetemp(kelvin: int): void { root.setBedtimeTemperature(kelvin) }
+    function bedtimetemp(kelvin: int): string { return root.setBedtimeTemperature(kelvin) ? "ok" : "refused" }
     // Sun mode's fades follow twilight (sunset to civil dusk, civil dawn to sunrise): on or off.
     // Every on/off command takes only "on" or "off": anything else used to
     // mean off ("ramp true" turned Gradual off).
     function twilight(value: string): string {
       if (value !== "on" && value !== "off") return "invalid"
-      root.setTwilight(value === "on")
-      return "ok"
+      return root.setTwilight(value === "on") ? "ok" : "refused"
     }
     // Shell commands run as the schedule turns on and off; "" for none.
-    function oncommand(command: string): void { root.updateSettings({ onCommand: command }) }
-    function offcommand(command: string): void { root.updateSettings({ offCommand: command }) }
+    function oncommand(command: string): string { return root.updateSettings({ onCommand: command }) ? "ok" : "refused" }
+    function offcommand(command: string): string { return root.updateSettings({ offCommand: command }) ? "ok" : "refused" }
     // Run one now, to try it: on or off.
     function runcommand(which: string): string {
       var command = which === "on" ? root.settings.onCommand : which === "off" ? root.settings.offCommand : ""
@@ -2501,73 +2641,67 @@ Item {
     }
     // Dimmer late at night: on, off, or the time it starts (23:30).
     function dim(value: string): string {
-      if (value === "on" || value === "off") {
-        root.setDim(value === "on")
-        return "ok"
-      }
+      if (value === "on" || value === "off") return root.setDim(value === "on") ? "ok" : "refused"
       if (Model.parseTime(value) === null) return "invalid"
-      root.setTime("dimFrom", value)
-      return "ok"
+      return root.setTime("dimFrom", value) ? "ok" : "refused"
     }
     // How bright at the dimmest, 50 to 100 percent.
-    function dimlevel(percent: int): void { root.setDimPercent(percent) }
+    function dimlevel(percent: int): string { return root.setDimPercent(percent) ? "ok" : "refused" }
     // Minutes later on Friday and Saturday nights, 0 to 180.
-    function weekend(minutes: int): void { root.setWeekendDelay(minutes) }
+    function weekend(minutes: int): string { return root.setWeekendDelay(minutes) ? "ok" : "refused" }
     // Milder (5000K) for two and a half hours, then back to the schedule.
-    function movie(): string { return root.hold("movie", 0) ? "ok" : "invalid" }
+    function movie(): string { return root.holdReply("movie", 0, "invalid") }
     function preview(kelvin: int): void { root.preview(kelvin) }
     // sun, custom or always ("manual" still means always). Anything else is
     // refused: it used to fall back to the default mode.
     function schedule(mode: string): string {
       if (["sun", "custom", "always", "manual"].indexOf(mode) === -1) return "invalid"
-      root.setMode(mode)
-      return "ok"
+      return root.setMode(mode) ? "ok" : "refused"
     }
     // "52.52, 13.40", a city (looked up once; see status), or "" for automatic.
     function location(place: string): string { return root.setLocation(place) }
     function ramp(value: string): string {
       if (value !== "on" && value !== "off") return "invalid"
-      root.setRamp(value === "on")
-      return "ok"
+      return root.setRamp(value === "on") ? "ok" : "refused"
     }
     function autolocation(value: string): string {
       if (value !== "on" && value !== "off") return "invalid"
-      root.setAutoLocation(value === "on")
-      return "ok"
+      return root.setAutoLocation(value === "on") ? "ok" : "refused"
     }
     // Custom hours as 21:00 07:00. A time it can't read is refused: it used
     // to reset both to the defaults.
     function hours(onTime: string, offTime: string): string {
       if (Model.parseTime(onTime) === null || Model.parseTime(offTime) === null) return "invalid"
-      root.updateSettings({ onTime: onTime, offTime: offTime })
-      return "ok"
+      return root.updateSettings({ onTime: onTime, offTime: offTime }) ? "ok" : "refused"
     }
     // Minutes before sunset that Sun mode turns on; negative is after sunset.
-    function offset(minutes: int): void { root.setSunsetOffset(minutes) }
+    function offset(minutes: int): string { return root.setSunsetOffset(minutes) ? "ok" : "refused" }
     // Warm-up and clear-down lengths, in minutes.
-    function fade(warmUp: int, clearDown: int): void { root.setFades(warmUp, clearDown) }
+    function fade(warmUp: int, clearDown: int): string { return root.setFades(warmUp, clearDown) ? "ok" : "refused" }
     function pausefullscreen(value: string): string {
       if (value !== "on" && value !== "off") return "invalid"
-      root.setPauseFullscreen(value === "on")
-      return "ok"
+      return root.setPauseFullscreen(value === "on") ? "ok" : "refused"
     }
     // An app class to keep neutral for, or a prefix ending in *: on or off.
     function pauseapp(appClass: string, value: string): string {
       if (value !== "on" && value !== "off") return "invalid"
-      return root.setPausedApp(appClass, value === "on") ? "ok" : "invalid"
+      if (Model.cleanAppName(appClass) === null) return "invalid"
+      return root.setPausedApp(appClass, value === "on") ? "ok" : "refused"
     }
     // Off or on for some minutes, then back to the schedule: hold off 60.
     function hold(kind: string, minutes: int): string {
-      return root.hold(kind, minutes) ? "ok" : "invalid"
+      return root.holdReply(kind, minutes, "invalid")
     }
     // Off for the rest of the night (tonight, if it's daytime).
-    function morning(): string { return root.hold("morning", 0) ? "ok" : "needs Locus on, in Sun or Custom mode" }
+    function morning(): string { return root.holdReply("morning", 0, "needs Locus on, in Sun or Custom mode") }
     // End any hold and follow the schedule again.
-    function resume(): void { root.hold("clear", 0) }
+    function resume(): string { return root.holdReply("clear", 0, "ok") }
     // Pause for the app in front, or stop pausing for it.
     function pausefront(): string {
       if (!root.frontAppPausable) return "no app in front"
-      root.toggleFrontApp()
+      if (!root.setPausedApp(root.frontApp, !root.frontAppListed)) return "refused"
+      // What the list says now (a pattern like steam_app_* still covers an app
+      // whose own name came off it).
       return (root.frontAppListed ? "pausing for " : "not pausing for ") + Model.displayName(root.frontApp)
     }
   }

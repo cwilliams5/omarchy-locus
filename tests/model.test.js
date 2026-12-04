@@ -4,7 +4,7 @@
 const assert = require("assert")
 const fs = require("fs")
 const path = require("path")
-const Model = require(path.join(__dirname, "..", "Model.js"))
+const Model = require(path.join(__dirname, "..", "src", "Model.js"))
 
 const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime()
 const place = { latitude: 40.71, longitude: -74.01, source: "custom", label: "" } // New York, for TZ above
@@ -68,7 +68,7 @@ test("only real fullscreen (Hyprland's bit 2) counts, never maximized (rule 4)",
 test("the midnight sun never tints, even with Start before sunset (R2-M2)", () => {
   const { execFileSync } = require("child_process")
   const code = `
-    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "src", "Model.js"))})
     const place = { latitude: 69.65, longitude: 18.96 }
     let warm = 0
     for (const offset of [0, 60, 180]) {
@@ -85,7 +85,7 @@ test("the polar night stays warm all day: no fades at its noon, twilight or not 
   // noon, and the fades there cleared the screen to about 6300K every noon.
   const { execFileSync } = require("child_process")
   const code = `
-    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "src", "Model.js"))})
     const out = []
     for (const [lat, lon, month, day] of [[69.65, 18.96, 11, 21], [78.22, 15.65, 11, 1]]) {
       for (const twilight of [false, true]) {
@@ -107,7 +107,7 @@ test("the polar night stays warm all day: no fades at its noon, twilight or not 
 test("Start after sunset in the far north: no gap in the polar night, no start at solar midnight (R4-F4)", () => {
   const { execFileSync } = require("child_process")
   const code = `
-    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "src", "Model.js"))})
     const out = []
     for (const [lat, lon] of [[69.65, 18.96], [78.22, 15.65]]) for (const off of [-30, -120]) {
       const s = Model.normalizeSettings({ mode: "sun", enabled: true, sunsetOffset: off })
@@ -164,7 +164,7 @@ test("during the night, the panel's twilight warm-up is tonight's: dusk minus to
 test("custom hours starting in the spring-forward gap: the night is the part that exists, not the whole day (R5-F5)", () => {
   const { execFileSync } = require("child_process")
   const code = `
-    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "src", "Model.js"))})
     const s = Model.normalizeSettings({ mode: "custom", enabled: true, onTime: "02:30", offTime: "03:15", ramp: false })
     let warm = 0
     for (let t = new Date(2026, 2, 8, 0, 0).getTime(); t < new Date(2026, 2, 8, 23, 0).getTime(); t += 600000)
@@ -177,7 +177,7 @@ test("custom hours starting in the spring-forward gap: the night is the part tha
 
 test("local times at clock changes in UTC+13 and +13:45 too (R7-F3: Auckland, Chatham)", () => {
   const { execFileSync } = require("child_process")
-  const run = (zone, code) => execFileSync(process.execPath, ["-e", `const M = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))}); ${code}`],
+  const run = (zone, code) => execFileSync(process.execPath, ["-e", `const M = require(${JSON.stringify(path.join(__dirname, "..", "src", "Model.js"))}); ${code}`],
     { env: Object.assign({}, process.env, { TZ: zone }), encoding: "utf8" }).trim()
   // Auckland, 5 April 2026: 03:00 goes back to 02:00; 02:30 first happens at 13:30 UTC (the day before).
   assert.strictEqual(run("Pacific/Auckland", "console.log(M.localAt(Date.UTC(2026, 3, 4, 12), 0, 150) === Date.UTC(2026, 3, 4, 13, 30))"), "true")
@@ -192,7 +192,7 @@ test("custom hours through the autumn clock change: one off, one on (R2-L5)", ()
   // came round twice and turned the night back on in between.
   const { execFileSync } = require("child_process")
   const code = `
-    const Model = require(${JSON.stringify(path.join(__dirname, "..", "Model.js"))})
+    const Model = require(${JSON.stringify(path.join(__dirname, "..", "src", "Model.js"))})
     const s = Model.normalizeSettings({ mode: "custom", onTime: "21:00", offTime: "01:30", ramp: false })
     let flips = [], last = null, commands = []
     for (let t = Date.UTC(2026, 10, 1, 2); t < Date.UTC(2026, 10, 1, 12); t += 60000) {
@@ -2036,16 +2036,42 @@ test("no native text inputs anywhere (Qt 6.12 reads the clipboard into them by i
   // QTBUG-149610 / omarchy#15083: an editable TextInput/TextField reads offered
   // clipboard text on every copy, unbounded; the marketplace blocks them. The
   // location field is LocationField.qml, a string drawn as plain Text.
-  for (const file of fs.readdirSync(path.join(__dirname, "..")).filter((f) => f.endsWith(".qml"))) {
+  const qmlFiles = [".", "src"].flatMap((d) => fs.readdirSync(path.join(__dirname, "..", d)).filter((f) => f.endsWith(".qml")).map((f) => path.join(d, f)))
+  assert.ok(qmlFiles.includes("Indicator.qml") && qmlFiles.includes(path.join("src", "LocationField.qml")) && qmlFiles.includes(path.join("src", "Panel.qml")), "found the QML files, root and src/")
+  for (const file of qmlFiles) {
     const qml = fs.readFileSync(path.join(__dirname, "..", file), "utf8").split("\n")
     // Anywhere on a line, not only at its start (contentItem: TextInput { ...).
     qml.forEach((line, i) => assert.ok(!/\b(TextField|TextInput|TextEdit|TextArea)\s*\{/.test(line.replace(/\/\/.*$/, "")),
       file + ":" + (i + 1) + ": a native text input"))
   }
-  const field = fs.readFileSync(path.join(__dirname, "..", "LocationField.qml"), "utf8")
+  const field = fs.readFileSync(path.join(__dirname, "..", "src", "LocationField.qml"), "utf8")
   // Its paste: bounded in time and size, its process group killed at the end.
   assert.ok(/"timeout", "-k", "1", "2"/.test(field) && /head -c ' \+ \(pasteMaxBytes \+ 1\)/.test(field)
     && /kill -KILL -- "-\$PPID"/.test(field), "the paste's limits")
+  // And a deadline on wl-paste itself, which holds if the outer timeout is
+  // killed outright (the field destroyed mid-paste).
+  // (Not --foreground: wl-paste forks cat to read, and only a group of its
+  // own takes both.)
+  assert.ok(/'timeout -s KILL 2 wl-paste /.test(field), "wl-paste's own deadline, on its whole group")
+})
+
+test("the runtime folder is checked before its files are used, and the note's read is bounded", () => {
+  // The marketplace reviewer's bar for files under XDG_RUNTIME_DIR: a private
+  // folder (this user's, not a link, nobody else can write), a bounded read of
+  // a regular file only, and no write that follows a link.
+  const service = fs.readFileSync(path.join(__dirname, "..", "src", "Service.qml"), "utf8")
+  assert.ok(/\[ -d "\$d" \] && \[ ! -L "\$d" \] && \[ -O "\$d" \] && chmod 700 "\$d"/.test(service), "the folder's checks")
+  assert.ok(/\[ -f "\$n" \] && \[ ! -L "\$n" \] && \[ -O "\$n" \]; then head -c 128 "\$n"/.test(service), "the note's bounded read")
+  assert.ok(!/readNow\(notePath\)/.test(service), "no blocking read of the note")
+  // Every teardown write of the note goes through a new file renamed into place.
+  const writes = service.match(/> "\$3[^"]*"/g) || []
+  assert.ok(writes.length >= 3 && writes.every((w) => w === '> "$3.$$"'), "the teardown's note writes: " + writes.join(" "))
+  // The deep red's base files too, and its script under a deadline.
+  assert.strictEqual((service.match(/\["timeout", "10", "bash", (root\.)?shaderScript/g) || []).length, 2, "the shader script runs under a deadline")
+  assert.ok(/rb\(\) \{ \[ -f "\$1" \] && \[ ! -L "\$1" \] && \[ -O "\$1" \] && head -c 4096/.test(service), "the teardown's bounded base read")
+  const script = fs.readFileSync(path.join(__dirname, "..", "src", "warm-shader.sh"), "utf8")
+  assert.ok(/read_base\(\) \{ \[\[ -f \$1 && ! -L \$1 && -O \$1 \]\] && head -c 4096/.test(script), "the script's bounded base read")
+  assert.ok(/flock -w 5 9/.test(script) && /"\$base_file\.\$\$" && mv -f "\$base_file\.\$\$" "\$base_file"/.test(script), "the script's lock wait and base write")
 })
 
 

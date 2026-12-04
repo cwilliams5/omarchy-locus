@@ -65,30 +65,34 @@ hyprsunset will switch by itself.
 ## Layout
 
 ```
-manifest.json      plugin id io.github.cwilliams5.locus; service + bar widget
-Model.js           all the logic that can be tested: sun times, schedules,
+manifest.json      plugin id io.github.cwilliams5.locus; service + bar widget (entry points in src/)
+Indicator.qml      optional: the icon among Omarchy's indicators instead. Stays at the
+                   root: users who followed the README point their shell.json at it
+src/Model.js       all the logic that can be tested: sun times, schedules,
                    fades, what's due next, pausing, settings, hyprsunset.conf
-Service.qml        the one part that talks to hyprsunset: checks, decides,
+src/Service.qml    the one part that talks to hyprsunset: checks, decides,
                    sends, holds, pausing, the IPC commands
-Panel.qml          the bar icon and its panel (with a keyboard cursor, as Omarchy's panels have)
-LocationField.qml  the panel's location field: not a native text input (see the platform facts)
-Status.js          the status line and tooltip text, shared by Panel.qml and Indicator.qml
-ArcIcon.qml        the Locus mark drawn in QML, for the bar icon and the panel header
-Indicator.qml      optional: the icon among Omarchy's indicators instead
-Registry.js        hands the service to widgets under replacement bars
-warm-shader.sh     the screen shader for temperatures below 1000K
-i18n/en.json       the panel's strings (Omarchy picks the language)
+src/Panel.qml      the bar icon and its panel (with a keyboard cursor, as Omarchy's panels have)
+src/LocationField.qml  the panel's location field: not a native text input (see the platform facts)
+src/Status.js      the status line and tooltip text, shared by Panel.qml and Indicator.qml
+src/ArcIcon.qml    the Locus mark drawn in QML, for the bar icon and the panel header
+src/Registry.js    hands the service to widgets under replacement bars
+src/warm-shader.sh the screen shader for temperatures below 1000K
+src/i18n/en.json   the panel's strings (Omarchy picks the language)
 tests/run          every test (`tests/run quick`: node only)
 tests/model.test.js  node tests for Model.js
 tests/service.test.sh  the real Service.qml and Panel.qml offscreen, on scratch
                    files and stand-in commands (settings files, previews)
 tests/mutate.js    plants tests/mutations.json one at a time; each must fail a test
-docs/PLAN.md       the development plan and its status list
+docs/PLAN.md       what's open, decisions not to reopen, accepted limits
 branding/          the name, logo and palette (BRANDING.md, build.py)
 media/             README images; tint.sh applies hyprsunset's matrix to a screenshot
 icon.svg           the app tile
 preview.png        the marketplace listing card (a smaller copy of media/hero.png)
 ```
+
+The code moved into `src/` for 2.0.1 so the GitHub page reaches the README
+quickly; only what people expect at a repo's root stays there.
 
 ## Rules that must not be broken (and why)
 
@@ -112,16 +116,19 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      apart by Omarchy's registry view (`pluginRegistry`; see the platform
      facts); without one it can't, and leaves the screen. A clearing
      teardown waits half a second and clears only if no newer instance has
-     claimed the screen (each writes its id to
-     `$XDG_RUNTIME_DIR/locus-claim-<instance>` as it starts): disabled and
+     claimed the screen (each writes its id to `claim-<session>` in Locus's
+     runtime folder as it starts): disabled and
      enabled again at once, the new one takes the screen over instead of
      finding the old one's cleanup on it. The running
      instance keeps a note of the screen (`Model.noteText`: what's on it,
      whose, Locus's dimming, a preview and the tint it was shown over, and
      while a send is out, the send in flight and the value before it, the
      two the screen can show) in
-     `Registry.note` and `$XDG_RUNTIME_DIR/locus-note-<Hyprland instance>`,
-     written at once, from its first look on. The next instance's first look
+     `Registry.note` and `$XDG_RUNTIME_DIR/locus/note-<Hyprland instance>`,
+     written at once, from its first look on (a failed write is retried). A
+     new instance reads it through the runtime check (see the platform
+     facts, "Files under XDG_RUNTIME_DIR"), and its first look waits for
+     that. The next instance's first look
      judges the screen against that note in one pure function,
      `Model.firstLook`, node tested rule by rule: the screen as the note says,
      a fade between that and Locus's level, Locus's level itself, or neutral
@@ -132,7 +139,7 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      cleared the screen) makes a neutral screen blank. 2.0.1's development
      had each reload clear the screen and the next instance tell that
      cleanup from a hand turning the tint off; nine review rounds kept finding
-     ways that broke, and this replaced it (`docs/PLAN.md`, "Redesign");
+     ways that broke, and this replaced it (the plan's Decisions);
    - **hyprsunset's own resets:** exactly 6000K is a restart or its identity
      profile (Omarchy's at 07:00). Nothing deliberate sends 6000K: Omarchy's
      toggle and Locus switch off at 6500K and identity, and Locus never sends
@@ -175,8 +182,8 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
      from neutral left the screen cooler than chosen for half an hour. A
      night cooler than the tint takes the screen back at the flip, as before.
    The one exception: Locus's own two-second switch fade (`fadeTimer`) sends
-   without looking. The strict-review rounds' findings behind each line are in
-   `docs/PLAN.md`.
+   without looking. The strict-review findings behind each line are in git:
+   the commits, and `docs/PLAN.md`'s history up to the 2.0.1 release.
 2. **Never sleep longer than `Model.CHECK_MS` (60 s), and don't poll faster
    than needed.** (One exception: while hyprsunset isn't running and no tint
    is needed, the socket file's watch replaces the looks; see the platform
@@ -290,7 +297,10 @@ preview.png        the marketplace listing card (a smaller copy of media/hero.pn
     watcher missed (a replaced symlink) is never saved over (one exception:
     the teardown's last-moment write of a step still waiting, which can't
     look or re-read from there). A failed save
-    rolls memory back to the file and says so until a save works. An empty
+    rolls memory back to the file and says so until a save works. A refused
+    change is never reported as done: commands answer `refused`, and a place
+    the files can't take isn't looked up, or is said and kept open when it
+    was found. An empty
     read while running (deleted and recreated, or an editor saving in place)
     waits half a second and looks again before filling the file from memory:
     filling it at once replaced the file under an editor, whose write then
@@ -529,14 +539,39 @@ Quickshell 0.3.2.
   anyway, so Locus has none: `LocationField.qml` keeps its text in a string,
   drawn as plain Text, and pastes only on Ctrl+V, Shift+Insert or a
   middle-click, through `wl-paste` under `timeout` (2 s, at most 256 bytes,
-  timeout's process group killed at the end), the pattern the reviewer
-  accepted for Legato. A node test fails on any native text input in the
-  plugin. What it gives up against a native field, fine for a city or a pair
+  timeout's process group killed at the end), with a deadline on `wl-paste`
+  itself too (`timeout -s KILL 2`, a process group of its own: Quickshell
+  kills the outer `timeout` outright when the field is destroyed mid-paste,
+  and that group kill never comes; and `wl-paste` 2.3.0 forks `cat` to do
+  the reading, which `--foreground` would leave holding the pipe) and a
+  cancelled paste's output dropped (each paste is a process of its own). That's the reviewer's bar for a paste (Legato's
+  sign-in field, whose paste is run by its service instead). A node test
+  fails on any native text input in the plugin. What it gives up against a native field, fine for a city or a pair
   of coordinates: it edits only at the end (typing, Backspace, Ctrl+Backspace
   for a word, select-all to type over), with no caret to move, no copy, cut
   or undo, and no dead keys, compose or input method (a `FocusScope` gets no
   composed text: an accented name typed with a dead key loses its accent;
   pasting it works).
+- **Files under `XDG_RUNTIME_DIR`: the marketplace reviewer's bar** (a Medium
+  for another plugin, #16243, 2026-12): only in a private folder (the
+  user's, not a link, nobody else can write), read only as a bounded
+  regular file, never by a blocking read in the shell, and no write that
+  follows a link. Locus's runtime check (`startRuntimeCheck`, one short
+  process under `timeout` at each start) makes and checks
+  `$XDG_RUNTIME_DIR/locus` (also the deep red's folder; `warm-shader.sh` checks
+  it the same way), tightens it to 700, writes the claim through a new file
+  renamed into place, removes a note that's a link or someone else's, and
+  prints the note (at most 128 bytes). Until it answers nothing ticks; a
+  folder that fails it means no files (Registry still carries the note across
+  a reload). The teardown's note writes go through a new file and `mv`, and
+  its reads of the claim are `head -c 64`; it goes ahead only over its own
+  claim or an older one (ids start with the time: an instance destroyed
+  mid-check can have its check write its claim late). The deep red's `base`
+  files there are read the same way (a regular file of the user's, at most
+  4 KB) and written through a new file and `mv`, and `warm-shader.sh` runs
+  under `timeout 10` with a bounded wait for its lock. A failed note write is retried with the
+  FileView pointed at the file afresh (it skips a text equal to the one it
+  last tried, even when that write failed).
 - **Never declare a QML property named `enabled`** (or another `Item`
   property) on a component: it hides the built-in one, and Omarchy's bar
   (`Util.itemContainsPoint`) reads `item.enabled` up the parent chain to
@@ -624,15 +659,35 @@ Quickshell 0.3.2.
     or key events reach them offscreen), the indicator is loaded, and a shell
     restart is a real `kill -9` and relaunch. It fails if any of the logged
     stand-ins (`hyprctl`, `uwsm-app`, `omarchy`, `omarchy-shell`,
-    `notify-send`, `curl`, `readlink`) ran in a way it doesn't expect, over
+    `notify-send`, `curl`, `readlink`, `wl-paste`) ran in a way it doesn't expect, over
     the whole run (`reset_calls` keeps what each count-check clears); other
     commands (`sh`, `bash`, `jq`, `timeout`) run unlogged. No display, session bus or GTK theme
     reaches it (unset for the whole script: the IPC client finds the test
-    shell by display). It runs on New York's clock (`TZ`), and checks both
+    shell by display). **How it's sealed, and how it proves it:** with no bus
+    address and its own `XDG_RUNTIME_DIR`, the test Quickshell finds no
+    session bus (libdbus and GDBus fall back to that folder's `bus`, which
+    doesn't exist), no Wayland socket and no Hyprland. Unsetting the bus
+    address alone would not be a seal: in the real runtime folder that
+    fallback is the real bus. `launch_qs` refuses to start Quickshell while
+    the script still has a bus address, a display or a GTK theme, and right
+    after the first start the suite reads the running process's own
+    environment (`/proc/<pid>/environ`: none of those, the scratch runtime
+    folder with no `bus` in it, scratch HOME and XDG folders, the made-up
+    Hyprland); either failing stops the run at once, before 25 minutes on
+    the real session. Processes are stopped by the PIDs the run recorded,
+    each checked against its own environment first (`kill_ours`: a PID from
+    25 minutes ago may be someone else's now), with a scratch-path `pkill`
+    as a fallback. Nothing of the user's is linked in (Omarchy's theme isn't
+    needed: the panel runs on Omarchy's default colours). The mutants
+    `seal-*` break each seal and must be caught. A check that reads a
+    settings file right after a change must `await` it: saves go through
+    Qt's safe write (written, flushed, renamed), and with `TMPDIR` on disk
+    (the maintainer's, since 2026-12) the file lands milliseconds later, so
+    two checks that read at once failed every run. It runs on New York's clock (`TZ`), and checks both
     daylight-saving changes inside the shell's own engine (QV4 builds local
     times differently from node).
   - **Mutation check:** `node tests/mutate.js --all --jobs 4` (each mutant
-    a full service run, about 25 minutes, so about 40 hours for all 370-odd:
+    a full service run, about 25 minutes, so about 40 hours for all 413:
     run batches, as each round's own; a run that hits the 45-minute limit is
     TIMEOUT, undecided; `--confirm` runs the service test again for each
     mutant it killed and confirms the kill only when one of the same checks
@@ -657,11 +712,18 @@ Quickshell 0.3.2.
     is down (the watch itself fires first), the IP lookup's 3-hour pace (the
     stand-in never answers), the 24-hour strip's minute timer, the location
     field's real key presses (its `type`, `erase`, Enter and Escape are
-    called), its paste through `wl-paste` (no clipboard offscreen; the
-    limits are checked in its source by a node test, and the command was run
-    by hand against a stand-in that floods and forks), the mouse hiding the
+    called), a real clipboard behind `wl-paste` (its stand-in prints what a
+    test gives it, slowly or never; the limits are also checked in the
+    source by a node test, and the command was run by hand against a
+    stand-in that floods and forks), the mouse hiding the
     keyboard cursor (no pointer offscreen),
-    the indicator's peek hold (no bar to hold offscreen), a working
+    the indicator's peek hold (no bar to hold offscreen), a paste's output
+    dropped when it ends just as it's cancelled (a cancelled paste delivers
+    nothing anyway: GNU `head -c` holds a partial read back, so that mutant
+    is equivalent), the runtime
+    check's note not overwriting a send or preview already started (it
+    answers in milliseconds, before anything can start), its "no answer"
+    fallback after 5 s (the check's own `timeout 3` ends first), a working
     connection clearing "down" when the socket watch hasn't (the watch fires
     first), which monitor's
     panel the indicator opens (offscreen no panel has a window, so every
@@ -711,52 +773,34 @@ temperatures as `3000K`). Commit messages say what changed and why.
 
 ## Status and open ideas (2026-12-03)
 
-**Released and public.** v2.0.0 (tag on e590349, 2026-11-20); the history of
-how it got here is `docs/PLAN.md`. The go-public run (Cody's skill) is done;
-its trial log is kept outside the repo.
+**Released and public:** v2.0.1 (2026-12-03), after v2.0.0 (2026-11-20).
+What's open and the decisions not to reopen are in `docs/PLAN.md`; how it
+got here is git history. The go-public run (Cody's skill) is done; its trial
+log is kept outside the repo.
 
 **Marketplace: listed 2026-11-22** (omacom/omarchy-plugin-marketplace#15493,
 closed approved-and-verified at 25ff262; category Appearance; tags bar,
 hyprland, quickshell). The reviewer (HANCORE-linux) reads every file and
-cites file:line. Round 1 found a Medium (coordinates in
-degrees/minutes/seconds sent to the geocoder) and a Low (Sundown's import
-passing through the synced file): fixed in fb8763a. Then 25ff262 (quiet
-while hyprsunset isn't running).
-- Any commit after 25ff262 shows as "Update unverified" on the listing until
-  a "Plugin verification" request (the issue form, full 40-character SHA)
-  is approved. Docs-only commits can wait for the next release. Every issue
-  and reply is public: show Cody the exact text first.
+cites file:line. 2.0.1's "Plugin verification" request was filed with the
+release (search the marketplace's issues for `[Verify]: Locus`).
+- Any commit after the verified one shows as "Update unverified" on the
+  listing until a "Plugin verification" request (the issue form, full
+  40-character SHA) is approved. Docs-only commits wait for the next release.
+  Every issue and reply is public: show Cody the exact text first.
 
-**Strict review for 2.0.1** (findings, fixes and tests in `docs/PLAN.md`):
-rounds 1 to 11 on `release-2.0.1` (2026-11-24 to 26); round 11 stopped the
-patching of one knot (reloads clearing the screen), which was redesigned
-(plan, "Redesign") on branch `redesign`, with every open item folded in
-(Cody: one release, one verification). Round 12, the first on the redesign,
-had three mediums, all fixed; round 13 found nothing above low and is the
-stopping point (Cody's rule: no critical or high, and Claude comfortable).
-
-**Next release: 2.0.1,** on branch `redesign` (from `release-2.0.1`;
-unreleased work stays off main: `omarchy plugin update` ships main to every
-user). Version is 2.0.1 in `manifest.json` and `Model.VERSION`. The live
-test of the final code passed on 2026-12-03 (`f0a1a4f`, installed). Left:
-release notes he approves, the privacy scan, merge, tag, release, then the
-one Plugin verification request.
-
-**Omarchy's own Night Light** (Cody, 2026-11-24): no `shell.json` writes to
-remove it (rule 10 and the README's promise; and a disabled Locus would
-leave no night light). Instead, while something outside Locus holds the
-temperature (`externalHold`, usually Omarchy's toggle), the status line says
-so ("Set elsewhere to 4000K until 6:42 PM", "Turned off elsewhere until
-6:30 AM"; `Service.elsewhere`, `Status.line`) instead of what Locus would
-show, and Back to schedule (`hold("clear")`) shows to hand the screen back.
-In 2.0.1.
+**2.0.1** went through thirteen strict-review rounds (2026-11-24 to 27): the
+first eleven patched one knot (reloads clearing the screen) until it was
+redesigned (the plan's Decisions), with every open item folded in (Cody: one
+release, one verification); rounds 12 and 13 reviewed the redesign, the last
+finding nothing above low (Cody's rule: no critical or high, and Claude
+comfortable). The live test of the final code passed on 2026-12-03; then the
+test suite's seal became something it checks itself, the code moved into
+`src/`, and the four findings a "predict the reviewer" check expected were
+fixed (the runtime folder, the paste's own deadline, refusals reported, the
+README's processes and limits). Nothing further is planned.
 
 **Upstream:** hyprwm/hyprsunset#103 fixed 2026-11-24 (7d75ea3), unreleased;
 see the platform fact for what to do when it arrives.
-
-**Decided, don't re-open without Cody:** no daytime tint (B8); none of the
-heavier features (screen effects, ambient light sensor, calls, per-monitor,
-smart bulbs); the header switch is Locus on/off (B11).
 
 ## Distribution
 

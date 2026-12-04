@@ -1106,6 +1106,7 @@ Panel {
             text: !root.serviceReady ? "" : root.locationInvalid ? strings.t("location.invalid")
               : root.service.lookupState === "searching" ? strings.t("location.searching")
               : root.service.lookupState === "notfound" ? strings.t("location.notFound").arg(root.service.lookupQuery)
+              : root.service.lookupState === "refused" ? strings.t("location.refused")
               : strings.t("location.failed")
             color: Qt.darker(root.bar.foreground, 1.4)
             font.family: root.bar.fontFamily

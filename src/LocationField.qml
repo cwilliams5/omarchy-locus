@@ -11,9 +11,10 @@ import qs.Ui
 // plugin marketplace blocks them for that). This field never touches the
 // clipboard on its own: its text is a QML string, drawn as plain Text. A
 // paste (Ctrl+V, Shift+Insert, or a middle-click for the primary selection)
-// runs wl-paste under a 2-second limit, at most 256 bytes, and its whole
-// process group is killed when it ends, times out or is cancelled. Typing,
-// Backspace, losing focus or closing cancel a paste still under way.
+// runs wl-paste under a 2-second limit of its own, at most 256 bytes, and
+// its whole process group is killed when it ends, times out or is cancelled.
+// Typing, Backspace, losing focus or closing cancel a paste still under way,
+// and a cancelled paste's output is dropped, whatever it had read by then.
 //
 // It looks like the shell's TextField: the same fill, border and padding.
 FocusScope {
@@ -68,22 +69,47 @@ FocusScope {
     edited()
   }
 
+  // The paste under way (a process made for it), or null. Each paste has its
+  // own, so a cancelled one's output can't be taken for the next one's. (A
+  // cancelled paste has none in practice: head -c holds a partial read until
+  // it has all its bytes or the input ends, and it's killed first. What this
+  // covers is a paste ending just as it's cancelled.)
+  property var pasteRun: null
+
   function cancelPaste() {
-    if (paster.running) paster.running = false
+    var run = pasteRun
+    pasteRun = null
+    if (run) run.running = false
   }
 
   function paste(primary) {
     cancelPaste()
     if (!enabled) return
-    // timeout makes its own process group (unless --foreground): the kill
-    // of that group at the end (its id is timeout's pid, the shell's parent),
-    // and timeout's own on its limit or when stopped (SIGTERM), take wl-paste
-    // and anything it forked with them. One byte over the limit tells a long
-    // clipboard apart.
-    paster.command = ["timeout", "-k", "1", "2", "sh", "-c",
-      'wl-paste --no-newline --type text/plain "$@" 2>/dev/null | head -c ' + (pasteMaxBytes + 1) + '; kill -KILL -- "-$PPID" 2>/dev/null',
-      "sh"].concat(primary ? ["--primary"] : [])
-    paster.running = true
+    // The outer timeout makes its own process group (no --foreground): the
+    // kill of that group at the end (its id is the outer timeout's pid, the
+    // shell's parent), and the timeout's own on its limit or when stopped
+    // (SIGTERM), take the shell and head with them. wl-paste has a deadline
+    // of its own: the inner timeout makes a group of its own too, and kills
+    // it whole at 2 s, wl-paste and the `cat` it forks to do the reading.
+    // That holds even if the outer timeout is killed outright (this field
+    // destroyed mid-paste, when Quickshell kills the process it started):
+    // once wl-paste's group is gone, head sees the end and the shell's
+    // group kill follows. One byte over the limit tells a long clipboard
+    // apart.
+    var run = pasteProcess.createObject(root, { command: ["timeout", "-k", "1", "2", "sh", "-c",
+      'timeout -s KILL 2 wl-paste --no-newline --type text/plain "$@" 2>/dev/null | head -c ' + (pasteMaxBytes + 1)
+        + '; kill -KILL -- "-$PPID" 2>/dev/null',
+      "sh"].concat(primary ? ["--primary"] : []) })
+    if (!run) return
+    run.stdout.streamFinished.connect(function() {
+      if (root.pasteRun === run) {
+        root.pasteRun = null
+        root.pasted(run.stdout.text)
+      }
+      run.destroy()
+    })
+    pasteRun = run
+    run.running = true
   }
 
   // UTF-8 bytes, as wl-paste was capped: a character count let a long
@@ -110,11 +136,10 @@ FocusScope {
   onEnabledChanged: if (!enabled) cancelPaste()
   Component.onDestruction: cancelPaste()
 
-  Process {
-    id: paster
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.pasted(text)
+  Component {
+    id: pasteProcess
+    Process {
+      stdout: StdioCollector { waitForEnd: true }
     }
   }
 

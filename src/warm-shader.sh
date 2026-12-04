@@ -17,7 +17,8 @@ step=${1:-0}
 # One run at a time (a lock on this script itself, so nothing is created):
 # Locus's teardown takes the shader off while a run that puts it on may still
 # be going, and must find that run's shader to take it off.
-exec 9<"$0" && flock 9 || exit 1
+# (A bounded wait: Locus runs this under a deadline of its own too.)
+exec 9<"$0" && flock -w 5 9 || exit 1
 
 # Only the session's own runtime folder: never a shared one like /tmp, where
 # someone else could leave a "base" file for us to read.
@@ -40,10 +41,13 @@ chmod 700 "$dir"
 # The shader that was there before ours, remembered across runs, one file per
 # Hyprland session (two at once would otherwise give back each other's). The
 # single file an older version kept is read when there's no session's own.
+# Read only as a regular file of ours, and at most 4 KB (a path), never
+# following a link; written through a new file renamed into place.
+read_base() { [[ -f $1 && ! -L $1 && -O $1 ]] && head -c 4096 -- "$1"; }
 base_file="$dir/base"
 [[ ${HYPRLAND_INSTANCE_SIGNATURE:-} =~ ^[A-Za-z0-9_]+$ ]] && base_file="$dir/base-$HYPRLAND_INSTANCE_SIGNATURE"
 if [[ $current == "$dir/"* ]]; then
-  base=$(cat "$base_file" 2>/dev/null || cat "$dir/base" 2>/dev/null)
+  base=$(read_base "$base_file" || read_base "$dir/base")
 else
   base=$current
   # hyprctl sends a request containing one of these to something other than
@@ -52,7 +56,7 @@ else
   case $base in *"/hyprsunset"* | *"/hyprpaper"* | *"/--batch"* | *"/instances"*)
     echo "refusing a shader path hyprctl would send elsewhere" >&2; exit 1 ;;
   esac
-  printf '%s' "$base" >"$base_file"
+  { printf '%s' "$base" >"$base_file.$$" && mv -f "$base_file.$$" "$base_file"; } || exit 1
 fi
 
 set_shader() {
@@ -69,6 +73,9 @@ set_shader() {
 }
 
 if ((step == 0)); then
+  # A remembered shader whose path can't go in the Lua string safely: none is
+  # put back, rather than leave the deep red on (as Locus's teardown does).
+  case $base in *']]'* | *']' | *$'\n'*) base="" ;; esac
   set_shader "$base"
   exit
 fi

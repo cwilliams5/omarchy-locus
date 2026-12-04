@@ -2,8 +2,8 @@ import QtQuick
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import "Registry.js" as Registry
-import "Status.js" as Status
+import "src/Registry.js" as Registry
+import "src/Status.js" as Status
 import qs.Ui
 
 // Optional: the night light icon as one of Omarchy's indicators instead of its
@@ -35,7 +35,7 @@ BarIndicator {
       .replace(/[\u202f\u2009\u00a0]/g, " ")
   }
 
-  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("src/i18n") }
 
   // Services can finish loading after the bar, and looking one up isn't a
   // binding, so keep asking until it answers: quickly at first, then every

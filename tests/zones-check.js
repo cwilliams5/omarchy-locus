@@ -5,7 +5,7 @@
 // mismatches. Usage: TZ=Zone node tests/zones-check.js lat lon
 "use strict"
 const path = require("path")
-const Model = require(path.join(__dirname, "..", "Model.js"))
+const Model = require(path.join(__dirname, "..", "src", "Model.js"))
 const lat = Number(process.argv[2]), lon = Number(process.argv[3])
 
 // Low-precision almanac formulae (not NOAA's, which Model.js uses).
