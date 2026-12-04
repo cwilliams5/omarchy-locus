@@ -12,7 +12,7 @@ var MAX_TEMP = 5500
 // update the shell keeps running the old code until it restarts (a plugin
 // reload reuses what it compiled), while Omarchy hands the service the new
 // manifest: the two differing means a restart is due.
-var VERSION = "2.0.1"
+var VERSION = "2.0.2"
 var OFF_TEMP = 6500 // Reported while off, matching omarchy-toggle-nightlight
 var FRESH_TEMP = 6000 // hyprsunset's default: reported right after it starts, and after an identity profile or one with no temperature
 var DAY_MS = 86400000

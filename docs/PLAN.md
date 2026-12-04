@@ -8,7 +8,11 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
 
 ## Where things stand (2026-12-03)
 
-- **2.0.1 released** (tag `v2.0.1`). Thirteen strict-review rounds (rounds
+- **2.0.2 released** (tag `v2.0.2`, 2026-12-04): 2.0.1 plus the fix for
+  the Medium the marketplace's maintainer found in its review (#16774): the
+  deep red's teardown and script now share one lock on the runtime folder,
+  and the teardown reads the claim only once it holds it.
+- **2.0.1 released** (tag `v2.0.1`, 2026-12-03). Thirteen strict-review rounds (rounds
   12 and 13, on the redesign, ended with nothing above low), every finding
   fixed with a test and every planted mutant caught or shown equivalent; the
   live test of the final code passed on Cody's machine; the test suite's
@@ -18,14 +22,14 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
   folder, a deadline on the paste's reader itself, refused changes reported
   as refused, the README's processes and limits).
 - **Marketplace:** listed 2026-11-22 (omacom/omarchy-plugin-marketplace#15493),
-  verified at `25ff262`; 2.0.1's "Plugin verification" request was filed
-  with the release. Until it's approved the listing shows "Update
+  verified at `25ff262`; the "Plugin verification" request (#16774), filed
+  with 2.0.1, now targets 2.0.2. Until it's approved the listing shows "Update
   unverified".
 - Nothing else is planned (Cody, 2026-12-03).
 
 ## Open
 
-- [ ] **2.0.1's verification:** approved, or its findings fixed through the
+- [ ] **The verification (#16774, now 2.0.2):** approved, or its findings fixed through the
       go-public skill's review loop (`omarchy.md`, section 4): reproduce,
       fix with a test, push only the fix, a reply Cody approves.
 - [ ] The Locus row in the dotfiles' customizations doc; remove the local

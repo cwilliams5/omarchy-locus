@@ -781,7 +781,9 @@ temperatures as `3000K`). Commit messages say what changed and why.
 
 ## Status and open ideas (2026-12-03)
 
-**Released and public:** v2.0.1 (2026-12-03), after v2.0.0 (2026-11-20).
+**Released and public:** v2.0.2 (2026-12-04), after v2.0.1 (2026-12-03) and
+v2.0.0 (2026-11-20). 2.0.2 is 2.0.1 plus one fix from the marketplace's
+review (the deep red's lock, rule 6).
 What's open and the decisions not to reopen are in `docs/PLAN.md`; how it
 got here is git history. The go-public run (Cody's skill) is done; its trial
 log is kept outside the repo.
@@ -789,8 +791,9 @@ log is kept outside the repo.
 **Marketplace: listed 2026-11-22** (omacom/omarchy-plugin-marketplace#15493,
 closed approved-and-verified at 25ff262; category Appearance; tags bar,
 hyprland, quickshell). The reviewer (HANCORE-linux) reads every file and
-cites file:line. 2.0.1's "Plugin verification" request was filed with the
-release (search the marketplace's issues for `[Verify]: Locus`).
+cites file:line. The "Plugin verification" request for 2.0.1 is #16774: the
+maintainer's review found one Medium (the deep red's lock), fixed in 2.0.2,
+and the request's target commit moved to 2.0.2.
 - Any commit after the verified one shows as "Update unverified" on the
   listing until a "Plugin verification" request (the issue form, full
   40-character SHA) is approved. Docs-only commits wait for the next release.
