@@ -795,12 +795,18 @@ Plain, practical, Windows terms where they help, no hype, no emoji. See
 `branding/BRANDING.md` for the project's own voice notes (no health claims;
 temperatures as `3000K`). Commit messages say what changed and why.
 
-## Status and open ideas (2026-12-03)
+## Status and open ideas (2026-12-04)
 
-**Released and public:** v2.0.3 (2026-12-04), after v2.0.2, v2.0.1
-(2026-12-03) and v2.0.0 (2026-11-20). 2.0.2 and 2.0.3 are 2.0.1 plus the two
-fixes from the marketplace's review: the deep red's lock (rule 6), and the
-sunset and sunrise commands made this machine's alone (rule 7).
+**Released and public:** v2.0.4 (2026-12-04), after v2.0.3 and v2.0.2
+(2026-12-04), v2.0.1 (2026-12-03) and v2.0.0 (2026-11-20). 2.0.2 and 2.0.3
+fixed the marketplace review's first two findings (the deep red's lock, rule
+6; commands taken from the synced file). 2.0.4 answers its third (Sundown's
+import could copy commands in) and, at Cody's request, everything a
+whole-plugin "predict the reviewer" check found, in one release: commands
+and the import removed (rule 7), location detection set on each computer,
+the city and IP lookups hardened, the location field's key repeat and paste,
+the pause list, the teardown's tint and dimming under the folder lock (rule
+1), and the lows; what it left is in the plan's "Accepted".
 What's open and the decisions not to reopen are in `docs/PLAN.md`; how it
 got here is git history. The go-public run (Cody's skill) is done; its trial
 log is kept outside the repo.
@@ -810,8 +816,10 @@ closed approved-and-verified at 25ff262; category Appearance; tags bar,
 hyprland, quickshell). The reviewer (HANCORE-linux) reads every file and
 cites file:line. The "Plugin verification" request for 2.0.1 is #16774: the
 maintainer's review found a Medium at each of 2.0.1 (the deep red's lock,
-fixed in 2.0.2) and 2.0.2 (commands taken from the synced file, fixed in
-2.0.3); the request's target commit moved with each.
+fixed in 2.0.2), 2.0.2 (commands taken from the synced file, fixed in
+2.0.3) and 2.0.3 (Sundown's import copying commands, fixed in 2.0.4 by
+removing commands and the import); the request's target commit moved with
+each.
 - Any commit after the verified one shows as "Update unverified" on the
   listing until a "Plugin verification" request (the issue form, full
   40-character SHA) is approved. Docs-only commits wait for the next release.

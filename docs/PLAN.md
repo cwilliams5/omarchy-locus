@@ -6,23 +6,19 @@ thirteen strict-review rounds of 2.0.1 with their findings, fixes and tests)
 is in git: `git log`, and this file's own history (`git log -p -- docs/PLAN.md`
 up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
 
-## Where things stand (2026-12-03)
+## Where things stand (2026-12-04)
 
-- **2.0.4 in progress (2026-12-04), on the local branch `review-16774-3`, not
-  pushed.** The maintainer's third Medium (#16774, at 2.0.3: Sundown's import
-  could copy commands in) and a whole-plugin "predict the reviewer" sweep
-  (Cody: one release for all of it). Done: Sundown import removed; commands
-  at sunset and sunrise removed; curl hardened (`-q`, https only, no
-  redirects) with the city on stdin and a process per lookup; key repeat and
-  the paste's group kill in the location field; the pause list; location
-  detection per computer. Left: the teardown's tint and dimming under the
-  folder lock (dimming reset only if it's Locus's), the Lows (setup skips
-  symlinks, the wrapped shader bounded and old deep-red files pruned, README
-  texts, the test's mktemp guard, the indicator route's limits), README
-  known limits for the dropped sweep items (#5 settings files read whole,
-  #11 a failed commit reported as saved, #12 a hand edit in the instant
-  before a save), then 2.0.4, a full snapshot run, Cody's OK on the notes and
-  the reply, and the release.
+- **2.0.4 released** (tag `v2.0.4`, 2026-12-04): the maintainer's third
+  Medium (#16774, at 2.0.3: Sundown's import could copy commands in) and a
+  whole-plugin "predict the reviewer" sweep, in one release (Cody): Sundown's
+  import and the commands at sunset and sunrise removed; location detection
+  set on each computer; curl hardened (`-q`, https only, no redirects) with
+  the city on stdin and a process per lookup; key repeat and the paste's
+  group kill in the location field; the pause list; the teardown's tint and
+  dimming under the folder lock, the dimming reset only if it's Locus's; the
+  lows (setup skips symlinks, the wrapped shader bounded, old deep-red files
+  pruned, README texts, the indicator route's limits). Three sweep findings
+  kept as they are (Accepted: the settings files' rare edges).
 
 - **2.0.3 released** (tag `v2.0.3`, 2026-12-04): the maintainer's second
   Medium (#16774, at 2.0.2): sunset and sunrise commands lived in the synced
@@ -43,13 +39,13 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
   as refused, the README's processes and limits).
 - **Marketplace:** listed 2026-11-22 (omacom/omarchy-plugin-marketplace#15493),
   verified at `25ff262`; the "Plugin verification" request (#16774), filed
-  with 2.0.1, now targets 2.0.3. Until it's approved the listing shows "Update
+  with 2.0.1, now targets 2.0.4. Until it's approved the listing shows "Update
   unverified".
 - Nothing else is planned (Cody, 2026-12-03).
 
 ## Open
 
-- [ ] **The verification (#16774, now 2.0.3):** approved, or its findings fixed through the
+- [ ] **The verification (#16774, now 2.0.4):** approved, or its findings fixed through the
       go-public skill's review loop (`omarchy.md`, section 4): reproduce,
       fix with a test, push only the fix, a reply Cody approves.
 - [ ] The Locus row in the dotfiles' customizations doc; remove the local
@@ -96,6 +92,14 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
   instance had to recognize that cleanup.
 - **One release for all of 2.0.1's work,** and one marketplace verification
   (2026-11-26); it stays 2.0.1 although it adds small features (2026-12-03).
+- **Locus runs no commands of the user's** (2026-12-04): the commands at
+  sunset and sunrise were removed in 2.0.4. Each fix of how one could reach
+  a computer without being set there exposed another way (the synced file,
+  Sundown's import, a copied state file); don't bring them back.
+- **Nothing is imported from Sundown** (2026-12-04), for the same reason.
+- **Location detection is each computer's choice** (2026-12-04): a state
+  key; one found in `locus.json` isn't used, is said once a session, and is
+  dropped at the next save.
 - **The tests ship with the plugin** (the installed copy is a git clone);
   the marketplace's baseline passed with them.
 

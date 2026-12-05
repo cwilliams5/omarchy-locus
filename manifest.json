@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.cwilliams5.locus",
   "name": "Locus",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "author": "Cody Williams",
   "description": "A night light that follows the sun or your own hours: gradual warming and clearing, a temperature slider, and pausing for apps that need true colour.",
   "kinds": [
