@@ -931,10 +931,11 @@ check "a command left from 2.0.3: said once, as no longer run" "$(await "echo \$
 ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
 ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
 check "...never run at the schedule's edges" "$([ -e "$dir/removed.txt" ] && echo ran || echo never)" "never"
+# (A reload while it's still in the file: once dropped, there's nothing to say.)
+t unload; sleep 0.3; t load; t poke previewMilliseconds 3000; sleep 2
+check "...said once a session, not again at a reload (still in the file)" "$(( $(notes) - notes0 )),$(statefile '.onCommand | length > 0')" "1,true"
 ctl hold on 30 >/dev/null; await "statefile '.override.on'" true 3 >/dev/null; ctl resume >/dev/null; await "statefile .override" null 3 >/dev/null
 check "...dropped from the file at the next save" "$(statefile .onCommand),$(statefile .offCommand)" "null,null"
-t unload; sleep 0.3; t load; t poke previewMilliseconds 3000; sleep 2
-check "...and said once a session, not again at a reload" "$(( $(notes) - notes0 ))" "1"
 check "the command-line commands for them are gone" "$(ctl oncommand x 2>&1 | grep -c -i -e 'ok' || true)" "0"
 
 # Rule 2's cost: Locus sleeps until something is due and wakes just after it,
