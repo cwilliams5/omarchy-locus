@@ -6,9 +6,9 @@ thirteen strict-review rounds of 2.0.1 with their findings, fixes and tests)
 is in git: `git log`, and this file's own history (`git log -p -- docs/PLAN.md`
 up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
 
-## Where things stand (2026-12-04)
+## Where things stand (2026-12-05)
 
-- **2.0.4 released** (tag `v2.0.4`, 2026-12-04): the maintainer's third
+- **2.0.4 released** (tag `v2.0.4`, 2026-12-05): the maintainer's third
   Medium (#16774, at 2.0.3: Sundown's import could copy commands in) and a
   whole-plugin "predict the reviewer" sweep, in one release (Cody): Sundown's
   import and the commands at sunset and sunrise removed; location detection

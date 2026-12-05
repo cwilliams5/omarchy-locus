@@ -795,9 +795,9 @@ Plain, practical, Windows terms where they help, no hype, no emoji. See
 `branding/BRANDING.md` for the project's own voice notes (no health claims;
 temperatures as `3000K`). Commit messages say what changed and why.
 
-## Status and open ideas (2026-12-04)
+## Status and open ideas (2026-12-05)
 
-**Released and public:** v2.0.4 (2026-12-04), after v2.0.3 and v2.0.2
+**Released and public:** v2.0.4 (2026-12-05), after v2.0.3 and v2.0.2
 (2026-12-04), v2.0.1 (2026-12-03) and v2.0.0 (2026-11-20). 2.0.2 and 2.0.3
 fixed the marketplace review's first two findings (the deep red's lock, rule
 6; commands taken from the synced file). 2.0.4 answers its third (Sundown's
