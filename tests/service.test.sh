@@ -112,15 +112,22 @@ c=\$(cat "$state/clip" 2>/dev/null)
 if [ -e "$state/clipslow" ]; then printf '%s' "\${c:0:3}"; : > "$state/clip.half"; sleep 1.5; printf '%s' "\${c:3}"; else printf '%s' "\$c"; fi
 EOF
 chmod +x "$dir/bin/wl-paste"
-# The geocoder: Paris is found; Slowtown takes two seconds (one process, so
-# stopping it ends its output at once); any other name finds nothing.
+# The geocoder: the city's name comes on stdin (name@-), logged after "<<<";
+# Paris is found; Slowtown takes two seconds (one process, so stopping it ends
+# its output at once); Slowparis finds Paris after 1.5 s; any other name finds
+# nothing.
 cat > "$dir/bin/curl" <<CURL_END
 #!/bin/sh
-echo "curl \$*" >> "$dir/calls.txt"
+q=""
+case "\$*" in *"name@-"*) q=\$(cat) ;; esac
+echo "curl \$*\${q:+ <<<\$q}" >> "$dir/calls.txt"
 case "\$*" in
-  *name=Slowtown*geocoding-api*) exec python3 -I -c 'import sys, time; time.sleep(2); sys.stdout.write("{\\"results\\":[]}")' ;;
-  *name=Slowparis*geocoding-api*) exec python3 -I -c 'import sys, time; time.sleep(1.5); sys.stdout.write("{\\"results\\":[{\\"name\\":\\"Paris\\",\\"latitude\\":48.85,\\"longitude\\":2.35,\\"country\\":\\"France\\"}]}")' ;;
-  *name=Paris*geocoding-api*) printf '%s' '{"results":[{"name":"Paris","latitude":48.85,"longitude":2.35,"country":"France"}]}' ;;
+  *geocoding-api*)
+    case "\$q" in
+      Slowtown) exec python3 -I -c 'import sys, time; time.sleep(2); sys.stdout.write("{\\"results\\":[]}")' ;;
+      Slowparis) exec python3 -I -c 'import sys, time; time.sleep(1.5); sys.stdout.write("{\\"results\\":[{\\"name\\":\\"Paris\\",\\"latitude\\":48.85,\\"longitude\\":2.35,\\"country\\":\\"France\\"}]}")' ;;
+      Paris) printf '%s' '{"results":[{"name":"Paris","latitude":48.85,"longitude":2.35,"country":"France"}]}' ;;
+    esac ;;
   *geo.omarchy.org*) printf '%s' '{"latitude":48.86,"longitude":2.35,"name":"Paris"}' ;;
 esac
 exit 0
@@ -2198,8 +2205,19 @@ check "...and again after a long sleep (somewhere new, maybe)" "$(( $(grep -c 'g
 lookups=$(grep -c 'geo.omarchy.org' "$dir/calls.txt"); t unload; sleep 0.5; t load; t poke previewMilliseconds 3000; sleep 2
 check "...but not at a plugin reload within three hours of one that answered (R9-FF3)" "$(( $(grep -c 'geo.omarchy.org' "$dir/calls.txt") - lookups ))" "0"
 ctl autolocation off >/dev/null; ctl location "@/etc/passwd" >/dev/null; sleep 1
-check "a city typed as @/path goes to curl as text (no file read)" "$(grep -c -- '--data-urlencode name=@/etc/passwd' "$dir/calls.txt")" "1"
+check "a city typed as @/path goes to curl as text on stdin (no file read)" "$(grep -c -- '--data-urlencode name@- .*<<<@/etc/passwd$' "$dir/calls.txt")" "1"
+check "the typed city is never in curl's command line (other accounts can read that)" "$(grep '^curl ' "$dir/calls.txt" | sed 's/ <<<.*//' | grep -c -e 'passwd' -e 'name=')" "0"
+check "curl reads no config file of the user's, https only, no redirects" "$(grep '^curl ' "$dir/calls.txt" | grep -v -c '^curl -q -fsS --proto =https --proto-redir =https --max-redirs 0 ')" "0"
 ctl location "" >/dev/null
+# Each lookup has its own process: a stopped one's answer, here Paris found
+# after 1.5 s, isn't taken for the next one's (a name that finds nothing).
+place=$(ctl status | jq -r .place); ctl location Slowparis >/dev/null; sleep 0.3; ctl location Nowhere >/dev/null
+check "a stopped lookup's late answer isn't taken for the next one's" "$(await 'ctl status | jq -r .lookup' notfound 4),$(sleep 1.6; ctl status | jq -r .place)" "notfound,$place"
+# The same city asked again while it's being looked up (Enter pressed again,
+# or held): not asked again.
+n=$(grep -c '<<<Slowtown$' "$dir/calls.txt"); ctl location Slowtown >/dev/null; ctl location Slowtown >/dev/null; ctl location Slowtown >/dev/null; sleep 0.3
+check "...the same city asked again while it's looked up: asked once" "$(( $(grep -c '<<<Slowtown$' "$dir/calls.txt") - n ))" "1"
+await 'ctl status | jq -r .lookup' notfound 4 >/dev/null; ctl location "" >/dev/null
 
 # A city looked up while an earlier lookup still runs: the new one's answer
 # is saved, no "failed" (R9-L4: the stopped one's empty answer was taken for it).
@@ -2221,9 +2239,9 @@ printf '{ "enabled": "false" }\n' > "$settings_dir/.s.tmp"; chmod 600 "$settings
 mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"; sleep 0.8
 check "\"enabled\": \"false\" (quoted) is a problem, not Locus on (R1-M4)" "$(st '.problem | test("locus-state.json has values Locus can.t use \\(enabled\\)")')" "true"
 check "...the switch is refused, and nothing is saved over the file" "$(ctl on >/dev/null; sleep 0.4; statefile .enabled)" '"false"'
-geo=$(grep -c 'name=Paris' "$dir/calls.txt"); place=$(ctl status | jq -r .place)
+geo=$(grep -c '<<<Paris$' "$dir/calls.txt"); place=$(ctl status | jq -r .place)
 check "...and the commands say so: refused, not ok (a switch, coordinates, a city, a hold)" "$(ctl on),$(ctl location '52.52, 13.40'),$(ctl location Paris),$(ctl hold off 30)" "refused,refused,refused,refused"
-check "...the city isn't looked up at all, the place unchanged, the reason in status" "$(( $(grep -c 'name=Paris' "$dir/calls.txt") - geo )),$(ctl status | jq -r .place),$(ctl status | jq -r .lookup)" "0,$place,refused"
+check "...the city isn't looked up at all, the place unchanged, the reason in status" "$(( $(grep -c '<<<Paris$' "$dir/calls.txt") - geo )),$(ctl status | jq -r .place),$(ctl status | jq -r .lookup)" "0,$place,refused"
 cp "$dir/state-good.json" "$settings_dir/.s.tmp"; mv "$settings_dir/.s.tmp" "$settings_dir/locus-state.json"; sleep 0.8
 check "...fixed: the problem goes, and the refused place's message with it" "$(st .problem),$(ctl status | jq -r .lookup)" ","
 # A city found after a problem appeared: not saved, and said (it used to
@@ -2346,8 +2364,8 @@ check "the panel found the service" "$(st .panelReady)" "true"
 check "nothing else ran" "$(grep -v -E -e '^hyprctl hyprsunset (temperature|identity|gamma)( [0-9]+)?$' -e '^hyprctl getoption decoration:screen_shader -j$' \
   -e '^hyprctl eval hl\.config\(\{ decoration = \{ screen_shader = \[\[[^]]*\]\] \} \}\)$' -e '^hyprctl -j getoption ' -e '^uwsm-app -- hyprsunset$' \
   -e '^omarchy-shell -q nightlight refresh @[0-9]*$' -e '^notify-send ' -e '^wl-paste --no-newline --type text/plain( --primary)?$' \
-  -e '^curl -fsS --max-time 6 --max-filesize 65536 --get --data-urlencode name=.* https://geocoding-api\.open-meteo\.com/v1/search$' \
-  -e '^curl -fsS --max-time 4 --max-filesize 65536 https://geo\.omarchy\.org/$' -e '^readlink -f ' <(cat "$dir/all-calls.txt" "$dir/calls.txt" 2>/dev/null))" ""
+  -e '^curl -q -fsS --proto =https --proto-redir =https --max-redirs 0 --max-time 6 --max-filesize 65536 --get --data-urlencode name@- --data count=1 --data language=en --data format=json https://geocoding-api\.open-meteo\.com/v1/search( <<<.*)?$' \
+  -e '^curl -q -fsS --proto =https --proto-redir =https --max-redirs 0 --max-time 4 --max-filesize 65536 https://geo\.omarchy\.org/$' -e '^readlink -f ' <(cat "$dir/all-calls.txt" "$dir/calls.txt" 2>/dev/null))" ""
 
 [ $fail = 0 ] || { echo "--- shell log (last 40 lines)"; tail -40 "$dir/log.txt"; }
 exit $fail

@@ -1066,18 +1066,18 @@ Item {
   function setLocation(text) {
     var request = Model.locationRequest(text)
     if (!request) return "invalid"
-    // A lookup still running is stopped; its empty answer isn't this one's
-    // failure (it said "failed" and dropped the new answer).
-    if (geocodeProcess.running) geocodeStopped = true
     if (request.kind !== "city") {
-      geocodeProcess.running = false
+      stopLookup()
       lookupState = ""
       var saved = request.kind === "clear" ? updateSettings({ latitude: null, longitude: null, placeName: "" })
         : updateSettings({ latitude: request.latitude, longitude: request.longitude, placeName: "" })
       if (!saved) lookupState = "refused"
       return saved ? "ok" : "refused"
     }
-    geocodeProcess.running = false
+    // The same city already being looked up (Enter pressed again, or held):
+    // left to answer, not asked again.
+    if (geocodeRun && lookupState === "searching" && lookupQuery === request.query) return "searching"
+    stopLookup()
     // A place the files can't take now isn't looked up at all.
     refreshFromDisk()
     if (!settingsLoaded || Model.patchBlocked({ latitude: 0, longitude: 0, placeName: "" },
@@ -1087,25 +1087,50 @@ Item {
     }
     lookupQuery = request.query
     lookupState = "searching"
-    // The name goes to curl as an argument, never through a shell; "name="
-    // keeps --data-urlencode from reading a file for a name starting with @.
-    geocodeProcess.command = ["curl", "-fsS", "--max-time", "6", "--max-filesize", "65536", "--get",
-      "--data-urlencode", "name=" + request.query,
-      "--data", "count=1", "--data", "language=en", "--data", "format=json",
-      "https://geocoding-api.open-meteo.com/v1/search"]
-    geocodeProcess.running = true
+    // curl reads no config file of the user's (-q, first: a ~/.curlrc could add
+    // redirects or a proxy), only https, no redirects. The name goes in on
+    // stdin, never in the command line (which other accounts can read), and
+    // as text (name@- reads it, whatever it starts with); stdin is closed once
+    // it's written.
+    var query = request.query
+    var run = geocodeProcessComponent.createObject(root, {
+      command: ["curl", "-q", "-fsS", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0",
+        "--max-time", "6", "--max-filesize", "65536", "--get", "--data-urlencode", "name@-",
+        "--data", "count=1", "--data", "language=en", "--data", "format=json",
+        "https://geocoding-api.open-meteo.com/v1/search"],
+      stdinEnabled: true })
+    if (!run) {
+      lookupState = "failed"
+      return "searching"
+    }
+    run.started.connect(function() {
+      run.write(query)
+      run.stdinEnabled = false
+    })
+    run.stdout.streamFinished.connect(function() {
+      if (root.geocodeRun === run) {
+        root.geocodeRun = null
+        root.handleGeocode(run.stdout.text)
+      }
+      run.destroy()
+    })
+    geocodeRun = run
+    run.running = true
     return "searching"
   }
 
-  property bool geocodeStopped: false
+  // The city lookup under way (a process made for it), or null. Each lookup has
+  // its own, so a stopped one's answer, empty or not, is never taken for the
+  // next one's.
+  property var geocodeRun: null
+  function stopLookup() {
+    var run = geocodeRun
+    geocodeRun = null
+    if (run) run.running = false
+  }
+
   // Empty means the request failed (offline, or an error from the service).
   function handleGeocode(text) {
-    // A stopped lookup ends with nothing (curl killed): that's not this one's
-    // answer. Any real answer clears the mark too.
-    if (geocodeStopped) {
-      geocodeStopped = false
-      if (String(text).trim() === "") return
-    }
     if (lookupState !== "searching") return
     if (String(text).trim() === "") {
       lookupState = "failed"
@@ -2463,18 +2488,19 @@ Item {
   // or the next location in line, is used until it answers.
   Process {
     id: detectProcess
-    command: ["curl", "-fsS", "--max-time", "4", "--max-filesize", "65536", "https://geo.omarchy.org/"]
+    // No config file of the user's (-q), only https, no redirects.
+    command: ["curl", "-q", "-fsS", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0",
+      "--max-time", "4", "--max-filesize", "65536", "https://geo.omarchy.org/"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.handleDetected(text)
     }
   }
 
-  Process {
-    id: geocodeProcess
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.handleGeocode(text)
+  Component {
+    id: geocodeProcessComponent
+    Process {
+      stdout: StdioCollector { waitForEnd: true }
     }
   }
 
