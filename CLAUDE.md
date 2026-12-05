@@ -256,7 +256,7 @@ quickly; only what people expect at a repo's root stays there.
    git and a hold never rewrites the tracked file. **Commands are this
    machine's alone** (`Model.COMMAND_KEYS`; the marketplace's review of
    2.0.2): never taken from `locus.json`, which people sync and share, nor
-   from a state file Locus didn't write (Sundown's import), so a synced,
+   from a state file Locus didn't write (an older single file), so a synced,
    copied or imported file can't add a command that runs by itself. Found
    there, one is kept in that file as it is, never run or moved, and said
    once a session (`ignoredCommands` in `status`). Every key has one home (`Model.SETTING_KEYS` /
@@ -420,10 +420,11 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   start, after a long sleep, and when the clock's offset changes (Omarchy
   changes the zone live); a same-offset move waits for a sleep.
 - Settings load from two files (`Model.combineSettings`) and save back split
-  (`Model.splitSettings`). The first time Locus runs with no settings, it
-  copies Sundown's `heliotrope.json` once (owner-only); a settings file that
-  still holds state (that import, or the single file from before the split)
-  is split into the two files once.
+  (`Model.splitSettings`). Nothing is imported: Sundown's `heliotrope.json`
+  was brought over until 2.0.4, and the marketplace's review found two ways in
+  a row it could carry a command in, so Cody dropped it (2026-12-04). A
+  settings file that still holds state (the single file from before the
+  split) is split into the two files once.
 
 ## Platform facts this depends on (re-check after updates)
 

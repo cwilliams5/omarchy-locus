@@ -1878,8 +1878,8 @@ test("commands come only from a state file Locus wrote: never from locus.json or
   assert.deepStrictEqual([both.settings.onCommand, both.ignoredCommands, both.misplaced], ["mine", ["onCommand"], []])
   // Empty ones (every save of an older version wrote "") are nothing to say.
   assert.deepStrictEqual(Model.combineSettings({ onCommand: "", offCommand: "" }, {}).ignoredCommands, [])
-  // Sundown's import is copied into the state file at the first run, settings
-  // and all: its commands aren't this machine's choice either.
+  // A state file holding settings isn't one Locus wrote (an older single
+  // file): its commands aren't this machine's choice either.
   const imported = Model.combineSettings(null, { mode: "sun", temperature: 3000, onCommand: "x", latitude: 1, longitude: 2 })
   assert.deepStrictEqual([imported.settings.onCommand, imported.ignoredCommands, imported.migrate], ["", ["onCommand"], true])
   assert.deepStrictEqual([imported.settings.temperature, imported.settings.latitude], [3000, 1], "the rest still imported")
@@ -2081,6 +2081,13 @@ test("no native text inputs anywhere (Qt 6.12 reads the clipboard into them by i
   // (Not --foreground: wl-paste forks cat to read, and only a group of its
   // own takes both.)
   assert.ok(/'timeout -s KILL 2 wl-paste /.test(field), "wl-paste's own deadline, on its whole group")
+})
+
+test("Sundown's file isn't read at all (its import was dropped in 2.0.4)", () => {
+  const service = fs.readFileSync(path.join(__dirname, "..", "src", "Service.qml"), "utf8")
+  assert.ok(!/heliotrope/.test(service), "no reference to Sundown's file")
+  const setup = service.slice(service.indexOf("id: settingsSetup"), service.indexOf("onExited", service.indexOf("id: settingsSetup")))
+  assert.ok(!/cp |jq /.test(setup), "the setup only makes the two files")
 })
 
 test("the runtime folder is checked before its files are used, and the note's read is bounded", () => {

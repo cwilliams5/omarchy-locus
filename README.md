@@ -117,10 +117,10 @@ dimming and deep red come off the screen. Your settings stay; put the icon
 back (`omarchy plugin enable io.github.cwilliams5.locus`) and Locus carries on
 as it was.
 
-**Coming from Sundown** (Heliotrope in the marketplace)? Locus brings its
-settings over the first time it runs. Then remove it
+**Coming from Sundown** (Heliotrope in the marketplace)? Remove it
 (`omarchy plugin remove io.github.williamjohndavisiii.heliotrope`): with both
-on, the two night lights fight over the one hyprsunset.
+on, the two night lights fight over the one hyprsunset. Locus doesn't bring
+Sundown's settings over (it did until 2.0.4): set it up once in its panel.
 
 Then, optionally:
 
@@ -560,14 +560,7 @@ Locus is on (`enabled`), any hold (`override`), the city or coordinates you
 entered, the detected location, and the commands to run at sunset and sunrise
 (`onCommand`, `offCommand`, set with `oncommand` and `offcommand`: this
 computer's alone). Locus keeps both files readable only by
-your account. If you used Sundown, Locus copies its settings
-(`heliotrope.json`) once, the first time it runs, into the private
-`locus-state.json`, and sorts them into the two files from there, so Sundown's
-coordinates never pass through the file you sync (any commands in that file
-aren't taken: set them with `oncommand` and `offcommand`). Then remove Sundown (listed
-as Heliotrope): `omarchy plugin remove io.github.williamjohndavisiii.heliotrope`.
-Both would drive the same hyprsunset, each taking the other's changes for
-changes made elsewhere.
+your account.
 
 ## Show it with Omarchy's indicators
 

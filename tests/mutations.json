@@ -823,14 +823,6 @@
     "from": "round1"
   },
   {
-    "name": "import-not-one-time",
-    "file": "src/Service.qml",
-    "find": "root.importAllowed ? root.sundownSettingsPath : \"\"",
-    "replace": "root.sundownSettingsPath",
-    "why": "Sundown's old settings come back after a reset (R1-L7)",
-    "from": "round1"
-  },
-  {
     "name": "startup-shader-clear-skipped",
     "file": "src/Service.qml",
     "find": "    if (!applyTarget && shaderStep !== -1) return",

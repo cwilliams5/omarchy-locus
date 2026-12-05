@@ -2324,6 +2324,22 @@ check "a settings file Locus can't read is said (R1-L8)" "$(await "st '.problem 
 t unload; rmdir "$settings_dir/locus.json"; cp "$dir/readable.json" "$settings_dir/locus.json"; chmod 600 "$settings_dir/locus.json"; t load
 check "...readable again: the problem goes" "$(await 'st .problem' '' 6),$(st .loaded)" ",true"
 
+# Sundown's file isn't read at all, even at a first run with no settings (its
+# import was dropped in 2.0.4: the marketplace's review found it could carry a
+# command in); here it holds state fields and commands.
+cp "$settings_dir/locus.json" "$dir/keep-settings.json"; cp "$settings_dir/locus-state.json" "$dir/keep-state.json"
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$settings_dir/locus.json" "$settings_dir/locus-state.json" "$dir/imported.txt"
+printf '{ "enabled": true, "latitude": 1.5, "longitude": 2.5, "onCommand": "echo imported >> %s/imported.txt", "offCommand": "echo imported >> %s/imported.txt" }\n' "$dir" "$dir" > "$settings_dir/heliotrope.json"
+relaunch_qs; qs_look; sleep 0.5
+check "Sundown's file at a first run: nothing of it comes over" "$(statefile .latitude),$(statefile '.onCommand // ""'),$(ctl status | jq -r .onCommand)" 'null,"",'
+ctl schedule custom >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
+ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
+check "...and nothing of it runs at the schedule's edges" "$([ -e "$dir/imported.txt" ] && echo ran || echo never)" "never"
+kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$settings_dir/heliotrope.json"
+cp "$dir/keep-settings.json" "$settings_dir/.k.tmp"; chmod 600 "$settings_dir/.k.tmp"; mv "$settings_dir/.k.tmp" "$settings_dir/locus.json"
+cp "$dir/keep-state.json" "$settings_dir/.k.tmp"; chmod 600 "$settings_dir/.k.tmp"; mv "$settings_dir/.k.tmp" "$settings_dir/locus-state.json"
+relaunch_qs; sleep 1
+
 check "no connection to hyprsunset left open (the real one serves one client at a time)" "$(cat "$state/leftopen.txt" 2>/dev/null | wc -l)" "0"
 errors=$(grep -aE 'ReferenceError|TypeError|is not defined|Cannot assign|unavailable|Failed to load|Unable to assign|Invalid write|Error:' "$dir/log.txt" | grep -v qmlscanner || true)
 check "no QML errors" "$errors" ""

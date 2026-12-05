@@ -345,9 +345,6 @@ Item {
   // private, so they never reach the dotfiles, and a hold never rewrites this.
   readonly property string settingsPath: settingsDirectory + "/locus.json"
   readonly property string statePath: settingsDirectory + "/locus-state.json"
-  // Sundown, which Locus was forked from, kept its settings here. Read once, the
-  // first time Locus runs, so switching over keeps them.
-  readonly property string sundownSettingsPath: settingsDirectory + "/heliotrope.json"
 
   // A city typed into the panel is looked up once (Open-Meteo's geocoding),
   // never in the background: "searching", "notfound" or "failed" while the
@@ -437,9 +434,6 @@ Item {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   property bool directoryReady: false
   property bool settingsSecured: false
-  // Sundown's settings are copied only on the first setup run of a session,
-  // never when a deleted file is made again (it brought old coordinates back).
-  property bool importAllowed: true
 
   property var weather: null
   property string zone: ""
@@ -2175,7 +2169,7 @@ Item {
     if (settingsHalfLoaded && stateHalfLoaded) combineLoaded()
   }
 
-  // Commands found in locus.json (or in Sundown's import) aren't run: they
+  // Commands found in locus.json aren't run: they
   // must be set on this machine (Model.COMMAND_KEYS). Said in the log and once
   // in a notification per shell session, and in status.
   property var ignoredCommands: []
@@ -2206,7 +2200,6 @@ Item {
     writtenSettingsJson = JSON.stringify(parts.settings)
     writtenStateJson = JSON.stringify(parts.state)
     settingsLoaded = true
-    importAllowed = false
     var writeSettings = settingsHalfEmpty || result.migrate
     var writeState = stateHalfEmpty || result.migrate
     settingsHalfEmpty = false
@@ -2230,15 +2223,15 @@ Item {
 
   // Both files are owner-only before anything is saved to them (the state file
   // holds coordinates). Saves replace a file but keep its permissions, and this
-  // also tightens a file made by an earlier version. With no settings yet,
-  // Sundown's are copied over once, permissions and all, into the private state
-  // file (so its coordinates never pass through the synced one), and split on load.
+  // also tightens a file made by an earlier version. (Nothing is imported:
+  // Sundown's settings were brought over until 2.0.4, and the marketplace's
+  // review found each way of doing it could carry a command in.)
   Process {
     id: settingsSetup
     running: true
     command: ["sh", "-c",
-      "mkdir -p \"$1\" && { [ -e \"$2\" ] || [ -e \"$4\" ] || [ ! -f \"$3\" ] || cp -p \"$3\" \"$4\"; } && touch \"$2\" \"$4\" && chmod 600 \"$2\" \"$4\"",
-      "locus", root.settingsDirectory, root.settingsPath, root.importAllowed ? root.sundownSettingsPath : "", root.statePath]
+      "mkdir -p \"$1\" && touch \"$2\" \"$3\" && chmod 600 \"$2\" \"$3\"",
+      "locus", root.settingsDirectory, root.settingsPath, root.statePath]
     onExited: function(exitCode) {
       root.settingsSecured = exitCode === 0
       if (!root.settingsSecured)

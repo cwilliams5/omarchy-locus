@@ -114,8 +114,8 @@ var STATE_KEYS = ["enabled", "override", "rampSkipUntil", "latitude", "longitude
 // The commands run at the schedule's edges are this machine's alone: in the
 // state file (never synced), set only through Locus's own commands. They're
 // never taken from locus.json, a file people sync and share, nor from a state
-// file Locus didn't write (Sundown's import is copied into it at the first
-// run), so a synced, copied or imported file can't add a command that runs by
+// file Locus didn't write (an older version's single file), so a synced,
+// copied or imported file can't add a command that runs by
 // itself (the marketplace's review of 2.0.2). Found there, they're kept as
 // they are in that file, never run or moved, and said once.
 var COMMAND_KEYS = ["onCommand", "offCommand"]
@@ -235,7 +235,7 @@ function patchBlocked(patch, blocked) {
 
 // The combined settings from the two files' parsed contents. Each key is read
 // from its own file only. A settings file that still holds state (the single
-// file from before the split, or Sundown's imported one) lends it to the state
+// file from before the split) lends it to the state
 // where the state file has none, and asks to be split once (migrate).
 function combineSettings(settingsRaw, stateRaw) {
   var chosen = pickKeys(settingsRaw, SETTING_KEYS)
@@ -266,8 +266,8 @@ function combineSettings(settingsRaw, stateRaw) {
   // one), so its coordinates never pass through the file people sync. Taken
   // as the settings, then split. Otherwise each key is read only from its home.
   var strayChoices = pickKeys(stateRaw, SETTING_KEYS)
-  // A state file with settings in it isn't one Locus wrote (Sundown's import,
-  // or an older single file): its commands aren't this machine's choice.
+  // A state file with settings in it isn't one Locus wrote (an older single
+  // file): its commands aren't this machine's choice.
   if (Object.keys(strayChoices).length > 0) {
     COMMAND_KEYS.forEach(function(key) {
       if (!Object.prototype.hasOwnProperty.call(state, key)) return
