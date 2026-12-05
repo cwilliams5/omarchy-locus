@@ -904,7 +904,24 @@ ctl oncommand "echo on >> $dir/edges.txt" >/dev/null; ctl offcommand "echo off >
 ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
 ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
 check "the on and off commands each ran once, on their edges" "$(tr '\n' ' ' < "$dir/edges.txt" 2>/dev/null)" "on off "
+check "...they're this machine's: in the state file, not in locus.json (marketplace review of 2.0.2)" "$(statefile .onCommand),$(sfile .onCommand)" "\"echo on >> $dir/edges.txt\",null"
 ctl oncommand "" >/dev/null; ctl offcommand "" >/dev/null
+# A command in locus.json (synced, copied or shared) is never taken: not run
+# at the schedule's edges, not moved to the state file, kept in locus.json as
+# it is, and said once a session (marketplace review of 2.0.2).
+notes0=$(notes); rm -f "$dir/synced.txt"
+jq --arg c "echo synced >> $dir/synced.txt" '.onCommand = $c | .offCommand = $c' "$settings_dir/locus.json" > "$settings_dir/.c.tmp"
+chmod 600 "$settings_dir/.c.tmp"; mv "$settings_dir/.c.tmp" "$settings_dir/locus.json"
+check "a command in locus.json isn't taken: in status, and said once" "$(await 'ctl status | jq -c .ignoredCommands' '["onCommand","offCommand"]' 4),$(await "echo \$(( \$(notes) - $notes0 ))" 1 4)" '["onCommand","offCommand"],1'
+ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
+ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
+check "...never run at the schedule's edges, nor moved to the state file" "$([ -e "$dir/synced.txt" ] && echo ran || echo never),$(statefile .onCommand)" 'never,""'
+ctl twilight on >/dev/null; await "sfile .twilight" true 3 >/dev/null; ctl twilight off >/dev/null; await "sfile .twilight" false 3 >/dev/null
+check "...kept in locus.json as it was when Locus saves it" "$(sfile .onCommand)" "\"echo synced >> $dir/synced.txt\""
+t unload; sleep 0.3; t load; t poke previewMilliseconds 3000; sleep 2
+check "...said once a session: not again at a plugin reload" "$(( $(notes) - notes0 ))" "1"
+jq 'del(.onCommand, .offCommand)' "$settings_dir/locus.json" > "$settings_dir/.c.tmp"; chmod 600 "$settings_dir/.c.tmp"; mv "$settings_dir/.c.tmp" "$settings_dir/locus.json"
+check "...taken out of locus.json: nothing to say" "$(await 'ctl status | jq -c .ignoredCommands' '[]' 4)" "[]"
 
 # Rule 2's cost: Locus sleeps until something is due and wakes just after it,
 # not just before (two looks for every fade step and edge, R2-wakes-early).

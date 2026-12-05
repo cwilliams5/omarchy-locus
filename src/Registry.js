@@ -16,3 +16,7 @@ var note = null
 // When the last IP lookup that answered came back (ms; 0 for none): a plugin
 // reload doesn't send it again within three hours.
 var detectedAt = 0
+
+// Whether this shell session has said that commands found in locus.json (or
+// an import) aren't run: once, not at every reload.
+var commandsNoticed = false

@@ -438,6 +438,14 @@ Locus is off, nothing runs. If the computer was asleep at sunset, the command
 runs when it wakes; if it slept through the whole night, nothing runs.
 Restarting the shell doesn't run either. Set one to `""` to stop it.
 
+They belong to the computer you set them on: they're kept in the private
+`locus-state.json` (see [Settings](#settings)), never in `locus.json`, so
+syncing or sharing your settings never brings a command along. A command
+found in `locus.json` (put there by hand, by an older version, or in a file
+someone gave you) isn't run or moved: Locus leaves it in the file, says so
+once in a notification, and lists it under `ignoredCommands` in `status`.
+Set it again on this machine with the commands above if you want it.
+
 ## Location
 
 Sun mode uses the first of these it finds:
@@ -517,9 +525,9 @@ fails afterwards is rolled back and said the same way).
 ## Settings
 
 Your choices are saved in `~/.local/state/omarchy/settings/locus.json`, which
-is safe to back up or keep in your dotfiles. It can hold commands to run at
-sunset and sunrise (`onCommand`, `offCommand`), so check those before using a
-`locus.json` someone else gave you. The panel and the commands above
+is safe to back up or keep in your dotfiles: it holds no commands (those stay
+on each computer, in `locus-state.json`), and Locus never runs one found in
+it. The panel and the commands above
 change it, and you can edit it by hand. If a hand edit leaves it unreadable (a
 stray comma) or gives a value Locus can't use (`"enabled": "false"` in quotes,
 a time it can't read), Locus keeps the settings it last read, saves nothing
@@ -545,16 +553,18 @@ notification, naming the keys. Keys it doesn't know are kept when it saves.
 | `pauseFullscreen` | `false` | Neutral while an app is in real fullscreen |
 | `pauseApps` | `[]` | App classes to pause for (up to 32; a trailing `*` matches a prefix) |
 | `autoLocation` | `false` | Detect location from your IP address |
-| `onCommand`, `offCommand` | `""` | Commands to run as the schedule turns on and off |
 
 Things that change by themselves, or are private, go in `locus-state.json`
 beside it instead, so syncing your settings never syncs your location: whether
 Locus is on (`enabled`), any hold (`override`), the city or coordinates you
-entered, and the detected location. Locus keeps both files readable only by
+entered, the detected location, and the commands to run at sunset and sunrise
+(`onCommand`, `offCommand`, set with `oncommand` and `offcommand`: this
+computer's alone). Locus keeps both files readable only by
 your account. If you used Sundown, Locus copies its settings
 (`heliotrope.json`) once, the first time it runs, into the private
 `locus-state.json`, and sorts them into the two files from there, so Sundown's
-coordinates never pass through the file you sync. Then remove Sundown (listed
+coordinates never pass through the file you sync (any commands in that file
+aren't taken: set them with `oncommand` and `offcommand`). Then remove Sundown (listed
 as Heliotrope): `omarchy plugin remove io.github.williamjohndavisiii.heliotrope`.
 Both would drive the same hyprsunset, each taking the other's changes for
 changes made elsewhere.

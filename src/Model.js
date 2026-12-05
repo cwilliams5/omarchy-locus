@@ -108,8 +108,17 @@ function defaultSettings() {
 var SETTING_KEYS = ["mode", "temperature", "onTime", "offTime", "ramp", "fadeIn", "fadeOut",
                     "sunsetOffset", "pauseFullscreen", "pauseApps", "autoLocation",
                     "bedtime", "bedtimeAt", "bedtimeTemperature", "weekendDelay",
-                    "dim", "dimFrom", "dimPercent", "twilight", "onCommand", "offCommand"]
-var STATE_KEYS = ["enabled", "override", "rampSkipUntil", "latitude", "longitude", "placeName", "detected"]
+                    "dim", "dimFrom", "dimPercent", "twilight"]
+var STATE_KEYS = ["enabled", "override", "rampSkipUntil", "latitude", "longitude", "placeName", "detected",
+                  "onCommand", "offCommand"]
+// The commands run at the schedule's edges are this machine's alone: in the
+// state file (never synced), set only through Locus's own commands. They're
+// never taken from locus.json, a file people sync and share, nor from a state
+// file Locus didn't write (Sundown's import is copied into it at the first
+// run), so a synced, copied or imported file can't add a command that runs by
+// itself (the marketplace's review of 2.0.2). Found there, they're kept as
+// they are in that file, never run or moved, and said once.
+var COMMAND_KEYS = ["onCommand", "offCommand"]
 
 function pickKeys(object, keys) {
   var out = {}
@@ -198,12 +207,15 @@ function invalidKeys(raw) {
 // the user's), kept as they are. Not the ones it migrates away from, and never
 // __proto__, which can't be copied onto a plain object safely.
 var RETIRED_KEYS = ["manualOn"]
-function unknownKeys(raw) {
+function unknownKeys(raw, keepCommands) {
   var out = {}
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out
   for (var key in raw) {
     if (!Object.prototype.hasOwnProperty.call(raw, key) || key === "__proto__") continue
-    if (SETTING_KEYS.indexOf(key) !== -1 || STATE_KEYS.indexOf(key) !== -1 || RETIRED_KEYS.indexOf(key) !== -1) continue
+    // (Commands in the settings file aren't used, but they're kept in it as
+    // they are: Locus doesn't delete what someone typed.)
+    var command = keepCommands === true && COMMAND_KEYS.indexOf(key) !== -1
+    if (!command && (SETTING_KEYS.indexOf(key) !== -1 || STATE_KEYS.indexOf(key) !== -1 || RETIRED_KEYS.indexOf(key) !== -1)) continue
     out[key] = raw[key]
   }
   return out
@@ -230,6 +242,14 @@ function combineSettings(settingsRaw, stateRaw) {
   var state = pickKeys(stateRaw, STATE_KEYS)
   var stray = pickKeys(settingsRaw, STATE_KEYS)
   var migrate = false
+  // Commands in the settings file: never used or moved to the state file, and
+  // not a misplaced key either; only said (ignoredCommands).
+  var ignoredCommands = []
+  COMMAND_KEYS.forEach(function(key) {
+    if (!Object.prototype.hasOwnProperty.call(stray, key)) return
+    if (cleanCommand(stray[key]) !== "") ignoredCommands.push(key)
+    delete stray[key]
+  })
   // A state key in the settings file the state file also has: typed into the
   // wrong file by hand. Reported (Service.qml), never silently dropped.
   var misplaced = []
@@ -246,6 +266,15 @@ function combineSettings(settingsRaw, stateRaw) {
   // one), so its coordinates never pass through the file people sync. Taken
   // as the settings, then split. Otherwise each key is read only from its home.
   var strayChoices = pickKeys(stateRaw, SETTING_KEYS)
+  // A state file with settings in it isn't one Locus wrote (Sundown's import,
+  // or an older single file): its commands aren't this machine's choice.
+  if (Object.keys(strayChoices).length > 0) {
+    COMMAND_KEYS.forEach(function(key) {
+      if (!Object.prototype.hasOwnProperty.call(state, key)) return
+      if (cleanCommand(state[key]) !== "" && ignoredCommands.indexOf(key) === -1) ignoredCommands.push(key)
+      delete state[key]
+    })
+  }
   if (Object.keys(chosen).length === 0 && Object.keys(strayChoices).length > 0) {
     chosen = strayChoices
     migrate = true
@@ -263,7 +292,8 @@ function combineSettings(settingsRaw, stateRaw) {
   var merged = {}
   for (var s in state) merged[s] = state[s]
   for (var c in chosen) merged[c] = chosen[c]
-  return { settings: normalizeSettings(merged), migrate: migrate && misplaced.length === 0, misplaced: misplaced }
+  return { settings: normalizeSettings(merged), migrate: migrate && misplaced.length === 0, misplaced: misplaced,
+    ignoredCommands: ignoredCommands }
 }
 
 function legacyValue(first, second, key) {
@@ -1621,6 +1651,7 @@ if (typeof module !== "undefined") {
     PAUSE_APPS_MAX: PAUSE_APPS_MAX,
     APP_NAME_MAX: APP_NAME_MAX,
     SETTING_KEYS: SETTING_KEYS,
+    COMMAND_KEYS: COMMAND_KEYS,
     STATE_KEYS: STATE_KEYS,
     splitSettings: splitSettings,
     combineSettings: combineSettings,

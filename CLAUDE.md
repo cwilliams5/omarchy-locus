@@ -251,9 +251,15 @@ quickly; only what people expect at a repo's root stays there.
    step to change.
 7. **Two files, each written only when its half changed.** Settings (Cody's
    choices) in `locus.json`, tracked by his dotfiles; state (holds, Locus
-   on/off, typed and detected coordinates) in `locus-state.json`,
-   never tracked, so location never reaches git and a hold never rewrites the
-   tracked file. Every key has one home (`Model.SETTING_KEYS` /
+   on/off, typed and detected coordinates, and the sunset and sunrise
+   commands) in `locus-state.json`, never tracked, so location never reaches
+   git and a hold never rewrites the tracked file. **Commands are this
+   machine's alone** (`Model.COMMAND_KEYS`; the marketplace's review of
+   2.0.2): never taken from `locus.json`, which people sync and share, nor
+   from a state file Locus didn't write (Sundown's import), so a synced,
+   copied or imported file can't add a command that runs by itself. Found
+   there, one is kept in that file as it is, never run or moved, and said
+   once a session (`ignoredCommands` in `status`). Every key has one home (`Model.SETTING_KEYS` /
    `STATE_KEYS`; a test fails if a new setting has none). Both files are mode
    600. Only the service writes them (`updateSettings` -> `saveHalves`).
    Change settings through the panel or the IPC commands; hand edits are

@@ -66,6 +66,8 @@
   "problem.badValues": "%1 has values Locus can't use (%2)",
   "problem.unreadable": "%1 can't be read",
   "problem.misplaced": "%1 has keys that belong in locus-state.json (%2)",
+  "commands.ignoredTitle": "Locus didn't take commands from a shared file",
+  "commands.ignored": "%1 in locus.json (or an import) won't run: that file may be synced or shared. Set them on this machine with omarchy-shell io.github.cwilliams5.locus.control oncommand / offcommand.",
   "problem.notSaved": "%1. Changes to it aren't saved until it's fixed.",
   "problem.waits": "%1. Locus waits until it's fixed.",
   "problem.saveFailed": "%1 couldn't be saved (is it, or its folder, read-only?)",

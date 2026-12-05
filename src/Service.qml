@@ -1999,7 +1999,7 @@ Item {
       settingsEmptyPending = false
       settingsDiskText = text
       settingsRaw = read.values
-      settingsExtra = Model.unknownKeys(read.values)
+      settingsExtra = Model.unknownKeys(read.values, true)
       settingsHalfEmpty = read.empty
       settingsHalfLoaded = true
     } else {
@@ -2175,6 +2175,19 @@ Item {
     if (settingsHalfLoaded && stateHalfLoaded) combineLoaded()
   }
 
+  // Commands found in locus.json (or in Sundown's import) aren't run: they
+  // must be set on this machine (Model.COMMAND_KEYS). Said in the log and once
+  // in a notification per shell session, and in status.
+  property var ignoredCommands: []
+  function noteIgnoredCommands(keys) {
+    ignoredCommands = keys
+    if (keys.length === 0 || Registry.commandsNoticed) return
+    Registry.commandsNoticed = true
+    console.warn("locus: not running " + keys.join(" and ") + " from a settings file Locus didn't write itself; set them on this machine with oncommand/offcommand")
+    Quickshell.execDetached(["notify-send", "-a", "Locus", strings.t("commands.ignoredTitle"),
+      strings.t("commands.ignored").arg(keys.join(", "))])
+  }
+
   function combineLoaded() {
     // A file read empty was just created by settingsSetup. Once running, fill
     // it from memory (it was deleted), so nothing already chosen is lost.
@@ -2182,6 +2195,7 @@ Item {
     var fromSettings = settingsHalfEmpty && settingsLoaded ? memory.settings : settingsRaw
     var fromState = stateHalfEmpty && settingsLoaded ? memory.state : stateRaw
     var result = Model.combineSettings(fromSettings, fromState)
+    noteIgnoredCommands(result.ignoredCommands)
     if (result.misplaced.length > 0) {
       settingsFileProblem = "misplaced"
       settingsFileKeys = result.misplaced
@@ -2592,6 +2606,7 @@ Item {
         fadeOutNow: root.fadeOutNow,
         onCommand: root.settings.onCommand,
         offCommand: root.settings.offCommand,
+        ignoredCommands: root.ignoredCommands,
         sunsetOffset: root.sunsetOffset,
         fadeIn: root.fadeIn,
         fadeOut: root.fadeOut,

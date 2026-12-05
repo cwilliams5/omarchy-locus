@@ -58,7 +58,7 @@
   {
     "name": "unknown-keys-dropped",
     "file": "src/Service.qml",
-    "find": "      settingsExtra = Model.unknownKeys(read.values)",
+    "find": "      settingsExtra = Model.unknownKeys(read.values, true)",
     "replace": "      settingsExtra = ({})",
     "why": "a save drops keys Locus doesn't know"
   },
@@ -3317,5 +3317,53 @@
     "replace": "'flock -w 12 9 2>/dev/null; '",
     "why": "the teardown goes ahead when it can't get the lock",
     "from": "marketplace review 16774"
+  },
+  {
+    "name": "cmd-synced-used",
+    "file": "src/Model.js",
+    "find": "  var chosen = pickKeys(settingsRaw, SETTING_KEYS)\n",
+    "replace": "  var chosen = pickKeys(settingsRaw, SETTING_KEYS.concat(COMMAND_KEYS))\n",
+    "why": "a command in locus.json (synced or shared) is taken and runs on the schedule",
+    "from": "marketplace review 16774 (2)"
+  },
+  {
+    "name": "cmd-synced-moved",
+    "file": "src/Model.js",
+    "find": "    if (cleanCommand(stray[key]) !== \"\") ignoredCommands.push(key)\n    delete stray[key]\n",
+    "replace": "    if (cleanCommand(stray[key]) !== \"\") ignoredCommands.push(key)\n",
+    "why": "a command in locus.json is moved into the state file (or reported as misplaced)",
+    "from": "marketplace review 16774 (2)"
+  },
+  {
+    "name": "cmd-import-kept",
+    "file": "src/Model.js",
+    "find": "      if (cleanCommand(state[key]) !== \"\" && ignoredCommands.indexOf(key) === -1) ignoredCommands.push(key)\n      delete state[key]\n",
+    "replace": "      if (cleanCommand(state[key]) !== \"\" && ignoredCommands.indexOf(key) === -1) ignoredCommands.push(key)\n",
+    "why": "Sundown's import (copied into the state file) brings its commands along",
+    "from": "marketplace review 16774 (2)"
+  },
+  {
+    "name": "cmd-dropped-from-file",
+    "file": "src/Service.qml",
+    "find": "      settingsExtra = Model.unknownKeys(read.values, true)",
+    "replace": "      settingsExtra = Model.unknownKeys(read.values)",
+    "why": "a command in locus.json is deleted from it at the next save",
+    "from": "marketplace review 16774 (2)"
+  },
+  {
+    "name": "cmd-said-every-reload",
+    "file": "src/Service.qml",
+    "find": "    if (keys.length === 0 || Registry.commandsNoticed) return\n",
+    "replace": "    if (keys.length === 0) return\n",
+    "why": "the ignored command's notification comes at every reload",
+    "from": "marketplace review 16774 (2)"
+  },
+  {
+    "name": "cmd-not-said",
+    "file": "src/Service.qml",
+    "find": "    if (keys.length === 0 || Registry.commandsNoticed) return\n",
+    "replace": "    return\n",
+    "why": "an ignored command isn't said",
+    "from": "marketplace review 16774 (2)"
   }
 ]
