@@ -3423,19 +3423,11 @@
     "from": "2.0.4 sweep"
   },
   {
-    "name": "shader-old-not-pruned",
+    "name": "shader-deletes-others",
     "file": "src/warm-shader.sh",
-    "find": "find \"$dir\" -maxdepth 1 -type f -name 'warm-*.frag' ! -name \"${out##*/}\" -mtime +0 -delete 2>/dev/null\n",
-    "replace": "",
-    "why": "old deep-red files pile up in the runtime folder",
-    "from": "2.0.4 sweep"
-  },
-  {
-    "name": "shader-prune-recent",
-    "file": "src/warm-shader.sh",
-    "find": "! -name \"${out##*/}\" -mtime +0 -delete",
-    "replace": "! -name \"${out##*/}\" -delete",
-    "why": "the prune takes deep-red files still in use (another session's)",
-    "from": "2.0.4 sweep"
+    "find": "# They're small, and the runtime folder is emptied at logout.\nset_shader \"$out\"\n",
+    "replace": "# They're small, and the runtime folder is emptied at logout.\nset_shader \"$out\" && find \"$dir\" -maxdepth 1 -type f -name 'warm-*.frag' ! -name \"${out##*/}\" -mtime +0 -delete\n",
+    "why": "setting the deep red deletes an old deep-red file another session may still show (marketplace review of 2.0.4)",
+    "from": "marketplace review 16774 (4)"
   }
 ]

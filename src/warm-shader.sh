@@ -135,8 +135,7 @@ fi
 
 cmp -s "$tmp" "$out" || mv -f "$tmp" "$out"
 
-set_shader "$out" || exit 1
-# Its files pile up, one per step and base shader: those of Locus's unused for
-# a day go (another session's still in use is made again at its next run).
-find "$dir" -maxdepth 1 -type f -name 'warm-*.frag' ! -name "${out##*/}" -mtime +0 -delete 2>/dev/null
-exit 0
+# Nothing generated here is ever deleted: another Hyprland session's screen
+# shader may be one of these files, and an unchanged one keeps its old date.
+# They're small, and the runtime folder is emptied at logout.
+set_shader "$out"

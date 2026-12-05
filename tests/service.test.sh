@@ -1321,8 +1321,10 @@ XDG_RUNTIME_DIR="$dir/run8" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&
 check "...a link where it keeps the base file: replaced, not followed" "$(cat "$dir/basetarget"),$([ -L "$dir/run8/locus/base-$signature" ] && echo link || echo file),$(cat "$dir/run8/locus/base-$signature" 2>/dev/null)" "untouched,file,$dir/user.frag"
 XDG_RUNTIME_DIR="$dir/run8" bash "$dir/repo/src/warm-shader.sh" 0 >/dev/null 2>&1; : > "$state/shader"
 # The user's shader it wraps: only a regular file (a FIFO would hang the
-# read) of at most 64 KB, else left as it is; and Locus's own deep-red files
-# unused for a day are pruned as a new one is set (2.0.4 sweep).
+# read) of at most 64 KB, else left as it is (2.0.4 sweep). And no deep-red
+# file is ever deleted, an old one included: another session's screen shader
+# may be one, and an unchanged one keeps its date (marketplace review of
+# 2.0.4: its cleanup could delete one in use).
 mkdir -p -m 700 "$dir/run10/locus"; mkfifo "$dir/user.fifo"; printf '%s' "$dir/user.fifo" > "$state/shader"
 XDG_RUNTIME_DIR="$dir/run10" timeout 5 bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1; rc=$?
 check "the shader script won't wrap a user's shader that isn't a regular file (a FIFO): no hang, theirs left" "$rc,$(cat "$state/shader")" "1,$dir/user.fifo"
@@ -1333,7 +1335,7 @@ XDG_RUNTIME_DIR="$dir/run10" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>
 check "...nor one over 64 KB" "$rc,$(cat "$state/shader")" "1,$dir/big.frag"
 : > "$state/shader"; touch -d '2 days ago' "$dir/run10/locus/warm-7-1.frag"; touch "$dir/run10/locus/warm-8-2.frag"
 XDG_RUNTIME_DIR="$dir/run10" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1
-check "...and setting its deep red prunes its own files unused for a day, not newer ones" "$([ -e "$dir/run10/locus/warm-7-1.frag" ] && echo kept || echo pruned),$([ -e "$dir/run10/locus/warm-8-2.frag" ] && echo kept || echo pruned),$(ls "$dir/run10/locus" | grep -c '^warm-5-')" "pruned,kept,1"
+check "...and setting its deep red deletes no other deep-red file, old or new (another session's may be in use)" "$([ -e "$dir/run10/locus/warm-7-1.frag" ] && echo kept || echo deleted),$([ -e "$dir/run10/locus/warm-8-2.frag" ] && echo kept || echo deleted),$(ls "$dir/run10/locus" | grep -c '^warm-5-')" "kept,kept,1"
 XDG_RUNTIME_DIR="$dir/run10" bash "$dir/repo/src/warm-shader.sh" 0 >/dev/null 2>&1; : > "$state/shader"
 # Strict review round 4.
 hung_cleanup() { rm -f "$state/hang" "$state/nostart"; kill_ours $(cat "$state/hung.pids" 2>/dev/null); : > "$state/hung.pids"; }

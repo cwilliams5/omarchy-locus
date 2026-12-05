@@ -589,7 +589,10 @@ Quickshell 0.3.2.
   files there are read the same way (a regular file of the user's, at most
   4 KB) and written through a new file and `mv`, and `warm-shader.sh` runs
   under `timeout 10` with a bounded wait for its lock (the folder itself,
-  which an update doesn't replace; rule 6). A failed note write is retried with the
+  which an update doesn't replace; rule 6). Its generated `warm-*.frag` files
+  are never deleted: another Hyprland session's screen shader may be one, and
+  an unchanged file keeps its old date (2.0.4's cleanup of files unused for a
+  day was the review's fourth Medium). A failed note write is retried with the
   FileView pointed at the file afresh (it skips a text equal to the one it
   last tried, even when that write failed).
 - **Never declare a QML property named `enabled`** (or another `Item`
@@ -797,8 +800,10 @@ temperatures as `3000K`). Commit messages say what changed and why.
 
 ## Status and open ideas (2026-12-05)
 
-**Released and public:** v2.0.4 (2026-12-05), after v2.0.3 and v2.0.2
-(2026-12-04), v2.0.1 (2026-12-03) and v2.0.0 (2026-11-20). 2.0.2 and 2.0.3
+**Released and public:** v2.0.5 (2026-12-05), after v2.0.4 (2026-12-05),
+v2.0.3 and v2.0.2 (2026-12-04), v2.0.1 (2026-12-03) and v2.0.0 (2026-11-20).
+2.0.5 removes 2.0.4's cleanup of old deep-red files (the review's fourth
+finding). 2.0.2 and 2.0.3
 fixed the marketplace review's first two findings (the deep red's lock, rule
 6; commands taken from the synced file). 2.0.4 answers its third (Sundown's
 import could copy commands in) and, at Cody's request, everything a
@@ -817,9 +822,10 @@ hyprland, quickshell). The reviewer (HANCORE-linux) reads every file and
 cites file:line. The "Plugin verification" request for 2.0.1 is #16774: the
 maintainer's review found a Medium at each of 2.0.1 (the deep red's lock,
 fixed in 2.0.2), 2.0.2 (commands taken from the synced file, fixed in
-2.0.3) and 2.0.3 (Sundown's import copying commands, fixed in 2.0.4 by
-removing commands and the import); the request's target commit moved with
-each.
+2.0.3), 2.0.3 (Sundown's import copying commands, fixed in 2.0.4 by
+removing commands and the import) and 2.0.4 (its new cleanup of old deep-red
+files could delete another session's shader, fixed in 2.0.5 by removing
+it); the request's target commit moved with each.
 - Any commit after the verified one shows as "Update unverified" on the
   listing until a "Plugin verification" request (the issue form, full
   40-character SHA) is approved. Docs-only commits wait for the next release.

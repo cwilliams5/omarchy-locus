@@ -8,6 +8,10 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
 
 ## Where things stand (2026-12-05)
 
+- **2.0.5 released** (tag `v2.0.5`, 2026-12-05): the maintainer's fourth
+  Medium (#16774, at 2.0.4): the new cleanup of deep-red files unused for a
+  day could delete one another Hyprland session still showed (an unchanged
+  file keeps its date). Removed; nothing generated is deleted.
 - **2.0.4 released** (tag `v2.0.4`, 2026-12-05): the maintainer's third
   Medium (#16774, at 2.0.3: Sundown's import could copy commands in) and a
   whole-plugin "predict the reviewer" sweep, in one release (Cody): Sundown's
@@ -17,7 +21,8 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
   group kill in the location field; the pause list; the teardown's tint and
   dimming under the folder lock, the dimming reset only if it's Locus's; the
   lows (setup skips symlinks, the wrapped shader bounded, old deep-red files
-  pruned, README texts, the indicator route's limits). Three sweep findings
+  pruned (removed again in 2.0.5), README texts, the indicator route's
+  limits). Three sweep findings
   kept as they are (Accepted: the settings files' rare edges).
 
 - **2.0.3 released** (tag `v2.0.3`, 2026-12-04): the maintainer's second
@@ -39,13 +44,13 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
   as refused, the README's processes and limits).
 - **Marketplace:** listed 2026-11-22 (omacom/omarchy-plugin-marketplace#15493),
   verified at `25ff262`; the "Plugin verification" request (#16774), filed
-  with 2.0.1, now targets 2.0.4. Until it's approved the listing shows "Update
+  with 2.0.1, now targets 2.0.5. Until it's approved the listing shows "Update
   unverified".
 - Nothing else is planned (Cody, 2026-12-03).
 
 ## Open
 
-- [ ] **The verification (#16774, now 2.0.4):** approved, or its findings fixed through the
+- [ ] **The verification (#16774, now 2.0.5):** approved, or its findings fixed through the
       go-public skill's review loop (`omarchy.md`, section 4): reproduce,
       fix with a test, push only the fix, a reply Cody approves.
 - [ ] The Locus row in the dotfiles' customizations doc; remove the local
@@ -97,6 +102,9 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
   a computer without being set there exposed another way (the synced file,
   Sundown's import, a copied state file); don't bring them back.
 - **Nothing is imported from Sundown** (2026-12-04), for the same reason.
+- **Generated deep-red files are never deleted** (2026-12-05): another
+  session's screen shader may be one. They're small and the runtime folder
+  is emptied at logout.
 - **Location detection is each computer's choice** (2026-12-04): a state
   key; one found in `locus.json` isn't used, is said once a session, and is
   dropped at the next save.
