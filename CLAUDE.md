@@ -119,7 +119,13 @@ quickly; only what people expect at a repo's root stays there.
      claimed the screen (each writes its id to `claim-<session>` in Locus's
      runtime folder as it starts): disabled and
      enabled again at once, the new one takes the screen over instead of
-     finding the old one's cleanup on it. The running
+     finding the old one's cleanup on it. Each of the teardown's commands
+     takes the runtime folder's lock before it reads the claim (the deep
+     red's lock, rule 6), and a starting instance takes it before writing
+     its claim, so one enabled again while a cleanup runs waits for it and
+     reads the note it leaves. The teardown takes the dimming off only
+     while hyprsunset still reads Locus's own value (the last it set, or one
+     on its way; unknown, as before). The running
      instance keeps a note of the screen (`Model.noteText`: what's on it,
      whose, Locus's dimming, a preview and the tint it was shown over, and
      while a send is out, the send in flight and the value before it, the
@@ -133,8 +139,6 @@ quickly; only what people expect at a repo's root stays there.
      `Model.firstLook`, node tested rule by rule: the screen as the note says,
      a fade between that and Locus's level, Locus's level itself, or neutral
      while Locus wants neutral is taken over; anything else was set elsewhere.
-     (One door is left: Locus enabled again in the half second while a
-     clearing teardown runs, after its check, finds that cleanup.)
      No note at all (a fresh login, the update from 2.0.0, whose teardown
      cleared the screen) makes a neutral screen blank. 2.0.1's development
      had each reload clear the screen and the next instance tell that
@@ -574,7 +578,9 @@ Quickshell 0.3.2.
   `$XDG_RUNTIME_DIR/locus` (also the deep red's folder; `warm-shader.sh` checks
   it the same way), tightens it to 700, writes the claim through a new file
   renamed into place, removes a note that's a link or someone else's, and
-  prints the note (at most 128 bytes). Until it answers nothing ticks; a
+  prints the note (at most 128 bytes), all under the folder's lock (waiting
+  out a teardown or a deep-red run, at most 15 s, then going ahead). Until it
+  answers nothing ticks; a
   folder that fails it means no files (Registry still carries the note across
   a reload). The teardown's note writes go through a new file and `mv`, and
   its reads of the claim are `head -c 64`; it goes ahead only over its own
@@ -740,7 +746,8 @@ Quickshell 0.3.2.
     is equivalent), the runtime
     check's note not overwriting a send or preview already started (it
     answers in milliseconds, before anything can start), its "no answer"
-    fallback after 5 s (the check's own `timeout 3` ends first), a working
+    fallback after 25 s (the check's own `timeout 20` ends first), its going
+    ahead without the folder's lock after 15 s, a working
     connection clearing "down" when the socket watch hasn't (the watch fires
     first), which monitor's
     panel the indicator opens (offscreen no panel has a window, so every

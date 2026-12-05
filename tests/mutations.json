@@ -137,8 +137,8 @@
   {
     "name": "S-teardown-gamma-gone",
     "file": "src/Service.qml",
-    "find": "      Quickshell.execDetached([\"sh\", \"-c\", claimed + 'timeout 3 hyprctl hyprsunset gamma 100', \"sh\", claimPath, instanceId])",
-    "replace": "      Quickshell.execDetached([\"true\"])",
+    "find": "        + 'timeout 3 hyprctl hyprsunset gamma 100',\n",
+    "replace": "        + 'true',\n",
     "why": "removal at night leaves the screen dim",
     "from": "review1-safety"
   },
@@ -1801,8 +1801,8 @@
   {
     "name": "R7-giveback-without-look",
     "file": "src/Service.qml",
-    "find": "Quickshell.execDetached([\"sh\", \"-c\", look + 'timeout 3 hyprctl hyprsunset temperature \"$2\"",
-    "replace": "Quickshell.execDetached([\"sh\", \"-c\", 'timeout 3 hyprctl hyprsunset temperature \"$2\"",
+    "find": "Quickshell.execDetached([\"bash\", \"-c\", look + 'timeout 3 hyprctl hyprsunset temperature \"$2\"",
+    "replace": "Quickshell.execDetached([\"bash\", \"-c\", 'timeout 3 hyprctl hyprsunset temperature \"$2\"",
     "why": "the teardown's give-back of a preview's outside tint sends blind (R4-F5's give-back half)",
     "from": "review7-safety"
   },
@@ -2505,7 +2505,7 @@
   {
     "name": "redesign-removal-no-refresh",
     "file": "src/Service.qml",
-    "find": "      var refresh = (record ? record.shown : screenShown) < Model.FRESH_TEMP ? \"; omarchy-shell -q nightlight refresh\" : \"\"\n",
+    "find": "      var refresh = (record ? record.shown : screenShown) < Model.FRESH_TEMP ? \"; omarchy-shell -q nightlight refresh 9<&-\" : \"\"\n",
     "replace": "      var refresh = \"\"\n",
     "why": "removal at night leaves Omarchy's Night Light icon lit (R4-FF3)",
     "from": "redesign"
@@ -3001,8 +3001,8 @@
   {
     "name": "r13-gamma-teardown-no-claim",
     "file": "src/Service.qml",
-    "find": "  readonly property string claimed: 'sleep 0.5; cf=$1; ci=$2; ' + claimCheck\n",
-    "replace": "  readonly property string claimed: 'sleep 0.5; '\n",
+    "find": "teardownLock + 'cf=$1; ci=$2; ' + claimCheck\n        + 'if [ -n \"$3$4\" ]",
+    "replace": "teardownLock + 'cf=$1; ci=$2; '\n        + 'if [ -n \"$3$4\" ]",
     "why": "a flap dimmed: the old cleanup takes the dimming off under the new instance (the reviewer's survivor)",
     "from": "round13"
   },
@@ -3341,5 +3341,61 @@
     "replace": "",
     "why": "adding to a full pause list answers ok though nothing was added",
     "from": "whole-plugin sweep"
+  },
+  {
+    "name": "teardown-gamma-no-lock",
+    "file": "src/Service.qml",
+    "find": "Quickshell.execDetached([\"bash\", \"-c\", teardownLock + 'cf=$1; ci=$2; ' + claimCheck",
+    "replace": "Quickshell.execDetached([\"bash\", \"-c\", 'sleep 0.5; cf=$1; ci=$2; ' + claimCheck",
+    "why": "the dimming's teardown reads the claim without the folder's lock: a newer instance's dimming taken off under it",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "teardown-tint-no-lock",
+    "file": "src/Service.qml",
+    "find": "    var look = teardownLock + 'cf=$5; ci=$6; ' + claimCheck",
+    "replace": "    var look = 'sleep 0.5; cf=$5; ci=$6; ' + claimCheck",
+    "why": "the tint's teardown reads the claim without the folder's lock: a newer instance's tint cleared under it",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "teardown-lock-not-waited",
+    "file": "src/Service.qml",
+    "find": "    + 'then sleep 0.5; flock -w 12 9 || exit 0; else sleep 0.5; fi; '\n",
+    "replace": "    + 'then sleep 0.5; else sleep 0.5; fi; '\n",
+    "why": "the teardown's tint and dimming don't wait for the folder's lock",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "teardown-gamma-not-own",
+    "file": "src/Service.qml",
+    "find": "        + '[ \"$g\" = \"$3\" ] || [ \"$g\" = \"$4\" ] || exit 0; fi; '\n",
+    "replace": "        + 'fi; '\n",
+    "why": "removal resets another tool's gamma set since Locus's dimming",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "teardown-gamma-in-flight-not-own",
+    "file": "src/Service.qml",
+    "find": "        + '[ \"$g\" = \"$3\" ] || [ \"$g\" = \"$4\" ] || exit 0; fi; '\n",
+    "replace": "        + '[ \"$g\" = \"$4\" ] || exit 0; fi; '\n",
+    "why": "a dimming change still on its way isn't taken for Locus's own: removal leaves it dim (R10-F3)",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "teardown-gamma-decimals",
+    "file": "src/Service.qml",
+    "find": "g=$(LC_ALL=C printf \"%.0f\" \"$g\") || exit 0; ",
+    "replace": "",
+    "why": "hyprsunset's gamma answered with decimals isn't recognized as Locus's: removal leaves it dim",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "runtime-check-no-lock",
+    "file": "src/Service.qml",
+    "find": "      + 'exec 9<\"$d\" || exit 0; flock -w 15 9 || true; '\n",
+    "replace": "",
+    "why": "a starting instance writes its claim and reads the note while a teardown still runs",
+    "from": "2.0.4 sweep"
   }
 ]

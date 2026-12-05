@@ -129,8 +129,7 @@ Found in review and left, each for the reason given.
   has); a plugin folder deleted by hand reloads, so the tint stays until a
   reset or the next login; a disable within about 150 ms of an unrelated
   plugin reload is taken for the reload; a reload during a warm-up's joining
-  goes back to the warm-up's level; Locus enabled again inside the half
-  second a clearing teardown waits, after its check, finds that cleanup.
+  goes back to the warm-up's level.
 - **Disabled or removed in the milliseconds before a new Locus's runtime
   check answers** (right after a shell start), the teardown has no claim to
   check and no note to write, and after a restart doesn't yet know the

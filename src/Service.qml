@@ -90,13 +90,26 @@ Item {
     // or a profile switch leaves unknown.
     // Every hyprctl here under `timeout`: it waits forever on a hung hyprsunset.
     // (Also one sent but not answered yet.)
-    // Each of them first waits half a second, and does nothing if a newer
-    // instance has claimed the screen meanwhile (disabled and enabled again
-    // at once: Omarchy reads shell.json empty while an editor saves it in
-    // place). That instance takes the screen over from the note instead of
-    // finding this cleanup on it.
+    // Each of them first waits half a second, takes the runtime folder's lock
+    // (teardownLock), and does nothing if a newer instance has claimed the
+    // screen meanwhile (disabled and enabled again at once: Omarchy reads
+    // shell.json empty while an editor saves it in place). That instance
+    // takes the screen over from the note instead of finding this cleanup on
+    // it; and one starting while this runs waits for it (its runtime check
+    // takes the same lock), so it reads the note this leaves.
+    // Full brightness only over Locus's own dimming: the value it last set,
+    // or one still on its way. Another tool's gamma since is left alone. Not
+    // known (a failed change, a profile switch, or before the first look):
+    // reset as before.
     if (dimmedByUs || (gammaBusy && gammaRunValue !== Model.FULL_GAMMA) || (recordMine && record.dim)) {
-      Quickshell.execDetached(["sh", "-c", claimed + 'timeout 3 hyprctl hyprsunset gamma 100', "sh", claimPath, instanceId])
+      var gammaRun = gammaBusy ? String(gammaRunValue) : ""
+      var gammaLast = gammaSent !== null ? String(gammaSent) : ""
+      Quickshell.execDetached(["bash", "-c", teardownLock + 'cf=$1; ci=$2; ' + claimCheck
+        + 'if [ -n "$3$4" ]; then g=$(timeout 3 hyprctl hyprsunset gamma) || exit 0; '
+        + 'case $g in ""|*[!0-9.]*) exit 0 ;; esac; g=$(LC_ALL=C printf "%.0f" "$g") || exit 0; '
+        + '[ "$g" = "$3" ] || [ "$g" = "$4" ] || exit 0; fi; '
+        + 'timeout 3 hyprctl hyprsunset gamma 100',
+        "locus-teardown", claimPath, instanceId, gammaRun, gammaLast])
     }
     // Nor deep red: the shader would stay until the next config reload. Also
     // when a run that puts it on is still under way. Taken off right here,
@@ -126,7 +139,7 @@ Item {
     // hyprctl fallback) is on screen too: the one being sent, not the next one
     // queued behind it.
     var sending = applyBusy && !sendingOutside && sendingTarget > 0 ? String(Model.hyprsunsetKelvin(sendingTarget)) : ""
-    var look = 'sleep 0.5; cf=$5; ci=$6; ' + claimCheck
+    var look = teardownLock + 'cf=$5; ci=$6; ' + claimCheck
       + 't=$(timeout 1 hyprctl hyprsunset temperature) || exit 0; '
       + 'if ! { { [ -n "$1" ] && [ "$t" = "$1" ]; } || { [ -n "$4" ] && [ "$t" = "$4" ]; } || { [ -n "$7" ] && [ "$t" = "$7" ]; }; }; then '
       + 'case $t in ""|*[!0-9]*) ;; *) [ -z "$3" ] || { printf "%s t 0\\n" "$t" > "$3.$$" && mv -f "$3.$$" "$3"; } ;; esac; exit 0; fi; '
@@ -138,20 +151,20 @@ Item {
     if (giveBack > 0) {
       Registry.note = null
       // A neutral tint given back is identity too, not 6500K's faint tint.
-      Quickshell.execDetached(["sh", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" '
+      Quickshell.execDetached(["bash", "-c", look + 'timeout 3 hyprctl hyprsunset temperature "$2" '
         + '&& { [ "$2" -lt 6000 ] || timeout 3 hyprctl hyprsunset identity; } && { [ -z "$3" ] || { printf "%s t 0\\n" "$2" > "$3.$$" && mv -f "$3.$$" "$3"; }; }',
-        "sh", shown, String(giveBack), notePath, sending, claimPath, instanceId, confirmed])
+        "locus-teardown", shown, String(giveBack), notePath, sending, claimPath, instanceId, confirmed])
     } else if (ownTint) {
       // (A fade step still on its way counts: a switch fade's queued 6500
       // would leave its last step on screen.)
       Registry.note = null
       // Omarchy's Night Light icon only reads hyprsunset when told: tell it,
       // once the tint it would read as on is gone.
-      var refresh = (record ? record.shown : screenShown) < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh" : ""
-      Quickshell.execDetached(["sh", "-c", look
+      var refresh = (record ? record.shown : screenShown) < Model.FRESH_TEMP ? "; omarchy-shell -q nightlight refresh 9<&-" : ""
+      Quickshell.execDetached(["bash", "-c", look
         + 'timeout 3 hyprctl hyprsunset temperature 6500 && timeout 3 hyprctl hyprsunset identity '
         + '&& { [ -z "$3" ] || { printf "6500 m 0\\n" > "$3.$$" && mv -f "$3.$$" "$3"; }; }' + refresh,
-        "sh", shown, "", notePath, sending, claimPath, instanceId, confirmed])
+        "locus-teardown", shown, "", notePath, sending, claimPath, instanceId, confirmed])
     }
   }
 
@@ -179,19 +192,28 @@ Item {
   // Component.onDestruction).
   readonly property string instanceId: Date.now() + "-" + Math.floor(Math.random() * 1000000000)
   readonly property string claimPath: runtimeDir === "" ? "" : runtimeDir + "/claim" + sessionSuffix
-  // The teardown's wait and check, as the start of a shell command given the
-  // claim's path and this instance's id as $1 and $2.
   // The teardown's claim check, shared by all three of its commands, given the
   // claim's path and this instance's id in $cf and $ci: it goes ahead only
   // over its own claim or an older one (ids start with the time: an instance
   // destroyed while its runtime check ran can have that check write its claim
   // late). A newer claim, or one it can't read, stands it down.
   readonly property string claimCheck: '[ -z "$cf" ] || { c=$(head -c 64 "$cf" 2>/dev/null); [ "$c" = "$ci" ] || [ "${c%%-*}" -lt "${ci%%-*}" ]; } 2>/dev/null || exit 0; '
-  readonly property string claimed: 'sleep 0.5; cf=$1; ci=$2; ' + claimCheck
+  // The start of the teardown's tint and dimming commands (bash): the
+  // half-second wait, then the runtime folder's lock, the one the deep red's
+  // script and its take-off hold (shaderOffScript) and the runtime check takes
+  // before writing a claim. Not taken within 12 s, it does nothing. No folder
+  // of Locus's to lock (the check failed): no claim either, so it goes ahead.
+  // The lock is held until the command ends; the icon's refresh lets it go.
+  readonly property string teardownLock: 'd="${XDG_RUNTIME_DIR:-}/locus"; '
+    + 'if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && exec 9<"$d"; '
+    + 'then sleep 0.5; flock -w 12 9 || exit 0; else sleep 0.5; fi; '
 
   // The runtime check, once at start: makes the folder if it isn't there,
   // checks it's a real folder of this user's (not a link) and makes it 700,
-  // writes this instance's claim (a new file renamed into place), removes a
+  // takes its lock (waiting out a teardown or a deep-red run in progress, so
+  // a teardown never clears under this instance's claim and the note read is
+  // the one it leaves; at most 15 s, then it goes ahead), writes this
+  // instance's claim (a new file renamed into place), removes a
   // note that's a link or someone else's (rather than follow or trust it),
   // then prints "ok" and the note the instance before left: only a regular
   // file of this user's, and at most 128 bytes. A folder that fails prints
@@ -206,7 +228,7 @@ Item {
   }
   Timer {
     id: runtimeCheckLimit
-    interval: 5000
+    interval: 25000
     onTriggered: root.finishRuntimeCheck("", true)
   }
   function startRuntimeCheck() {
@@ -215,9 +237,10 @@ Item {
       runtimeChecked = true
       return
     }
-    runtimeCheck.command = ["timeout", "3", "sh", "-c",
+    runtimeCheck.command = ["timeout", "20", "sh", "-c",
       'd=$1; mkdir -p -m 700 "$d" 2>/dev/null; '
       + '{ [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && chmod 700 "$d"; } || exit 0; '
+      + 'exec 9<"$d" || exit 0; flock -w 15 9 || true; '
       + '{ printf "%s\\n" "$4" > "$d/.claim.$$" && mv -f "$d/.claim.$$" "$d/$3"; } || exit 0; '
       + 'n="$d/$2"; if [ -L "$n" ] || { [ -e "$n" ] && [ ! -O "$n" ]; }; then rm -f "$n"; fi; '
       + 'echo ok; if [ -f "$n" ] && [ ! -L "$n" ] && [ -O "$n" ]; then head -c 128 "$n"; fi; exit 0',

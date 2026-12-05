@@ -2113,7 +2113,30 @@ t load; t poke previewMilliseconds 3000; sleep 2; ctl on >/dev/null; await sun 2
 # off too (R10-F3).
 touch "$state/slowreply"; ctl dim "$(hm '-3 hours')" >/dev/null; ctl dimlevel 80 >/dev/null; ctl dim on >/dev/null; sleep 2.7; t remove; rm -f "$state/slowreply"; sleep 3
 check "removed with its first dimming change unanswered: full brightness again (R10-F3)" "$(gam)" "100"
-t load; t poke previewMilliseconds 3000; sleep 2; ctl dim off >/dev/null; await gam 100 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+t load; t poke previewMilliseconds 3000; sleep 2; await gam 80 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# 2.0.4 sweep: the dimming comes off at removal only over Locus's own value
+# (hyprsunset may answer it with decimals); another tool's gamma since stays.
+echo 70 > "$state/gamma"; t remove; sleep 1.5
+check "removed dimmed, the gamma changed elsewhere since (70): left at 70" "$(gam)" "70"
+t load; t poke previewMilliseconds 3000; sleep 2; await gam 80 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+echo 80.000000 > "$state/gamma"; t remove; sleep 1.5
+check "...over its own dimming read back as 80.000000: full brightness again" "$(gam)" "100"
+t load; t poke previewMilliseconds 3000; sleep 2; await gam 80 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
+# The tint and dimming come off under the runtime folder's lock, the claim
+# read once it's held (as the deep red's): a newer instance that claims the
+# screen while a deep-red run holds the lock keeps its tint and dimming.
+( exec 9<"$dir/run/locus"; flock 9; sleep 2 ) & holder=$!; sleep 0.2
+t remove; sleep 0.8; printf '%s-1\n' "$(( $(date +%s%3N) + 60000 ))" > "$dir/run/locus/claim-$signature"; wait "$holder"; sleep 1.5
+check "removed dimmed while the folder's lock is held, then a newer claim: tint and dimming stay" "$(sun),$(gam)" "2700,80"
+t load; t poke previewMilliseconds 3000; sleep 2; await sun 2700 6 >/dev/null; sleep 2.5
+# A starting instance takes the same lock before writing its claim and
+# reading the note: a teardown under way finishes first, and its note is the
+# one read.
+t unload; sleep 0.5; claim=$(cat "$dir/run/locus/claim-$signature")
+( exec 9<"$dir/run/locus"; flock 9; sleep 2 ) & holder=$!; sleep 0.2
+t load; sleep 1; held=$(cat "$dir/run/locus/claim-$signature"); wait "$holder"
+check "a start while the folder's lock is held: its claim written only once the lock is free" "$([ "$held" = "$claim" ] && echo waited || echo early),$(await '[ "$(cat "$dir/run/locus/claim-$signature")" != "$claim" ] && echo written' written 5)" "waited,written"
+t poke previewMilliseconds 3000; sleep 2; ctl dim off >/dev/null; await gam 100 5 >/dev/null; await sun 2700 6 >/dev/null; sleep 2.5
 # Strict review round 12, fit: removed during a preview over an "off" set
 # elsewhere: that off comes back as identity, not 6500K's faint tint (F2).
 echo 6500 > "$state/sunset"; echo 1 > "$state/identity"; qs_look; sleep 0.6
