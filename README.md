@@ -75,7 +75,7 @@ A night light runs all day, so Locus is built to cost almost nothing:
 |---|---|---|
 | Looks at hyprsunset | every 15 seconds: 5,760 a day | when something is due, at least once a minute: about 1,600 a day with the defaults, about 1,800 with twilight fades, bedtime and dimming, about 2,900 with three-hour fades into deep red (up to about 3,100 with twilight far north) |
 | How | a new `hyprctl` process each time (about 9 ms of processor time) | a message on hyprsunset's own socket (about 0.1 ms) |
-| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint, around a preview, and after a plugin reload at night; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change; `wl-paste` when you paste into the place field; and at each start, which includes every plugin reload (Omarchy reloads all plugins when any is installed, updated or changed), a handful: the settings folder check, the runtime folder check, the time zone, the shader check. Disabling or removing Locus runs up to three short shell commands, each done within a few seconds, that take its tint, dimming and deep red off |
+| Processes started | about 35,000 a day, counting its shader script | a short command about twice a night (Omarchy's indicator), plus one each way when an app pauses the tint, around a preview, and after a plugin reload at night; hyprsunset itself when the evening needs it; below 1000K, the deep-red shader's script as it changes step (about 20 runs a night, a dozen short processes each); one `readlink` after a long sleep or a time zone change; `wl-paste` when you paste into the place field; and at each start, which includes every plugin reload (Omarchy reloads all plugins when any is installed, updated or changed), a handful: the settings folder check, the runtime folder check, the time zone, the shader check. Disabling or removing Locus runs up to three short shell commands that take its tint, dimming and deep red off, each usually done within a second or two (one at a time, and after a deep-red run already under way: up to about 20 seconds) |
 | Processor time | more than a minute a day | a few seconds a day |
 
 How it stays that small:
@@ -150,7 +150,10 @@ bytes), and removes a note that's a link rather than follow it. It starts
 removal included, as the one Omarchy's own toggle starts does; at neutral it
 changes nothing). Pasting into the place field runs `wl-paste`, stopped after
 2 seconds and 256 bytes; disabling or removing Locus runs up to three short
-shell commands that take its tint, dimming and deep red off.
+shell commands that take its tint, dimming and deep red off. It sends a
+desktop notification (`notify-send`) only to say a settings file has a
+problem it won't save over, or, once a session, that a setting left in its
+files by an older version is no longer used.
 It never edits `hyprsunset.conf`, your Hyprland config or anything else of
 Omarchy's. It makes no network requests unless you turn on location detection
 or look up a city.
@@ -178,8 +181,9 @@ rm ~/.local/state/omarchy/settings/locus.json ~/.local/state/omarchy/settings/lo
 
 Locus takes its tint, dimming and deep-red shader off the screen as it's
 removed (a tint set by Omarchy's own toggle is left alone). The second line
-deletes your settings. If you took `NightLight` out of the indicators, or
-added Locus to them, put `~/.config/omarchy/shell.json` back as it was. If
+deletes your settings. If you added Locus to the indicators, take that line
+out of `~/.config/omarchy/shell.json` before removing it (the file it points
+to goes with the plugin); if you took `NightLight` out, put it back. If
 anything is ever left behind: `hyprctl hyprsunset identity` clears a tint,
 `hyprctl hyprsunset gamma 100` undoes dimming, and `hyprctl reload` drops the
 deep-red shader.
@@ -228,9 +232,7 @@ tint survived a suspend and resume.
   plugin a view of its own registry entry** (not in Omarchy's plugin docs). If
   a later Omarchy stops doing that, Locus can't tell them apart and leaves the
   screen as it is when disabled or removed (it says so once in the shell's
-  log); the commands under Uninstall clear it. And turned off and on again
-  within half a second, Locus can find its own cleanup on screen and show
-  "Turned off elsewhere"; Back to schedule hands the screen back.
+  log); the commands under Uninstall clear it.
 - **A bare `hyprctl hyprsunset identity` isn't seen:** hyprsunset 0.4.0 keeps
   reporting the last temperature after it, and Locus reads only the
   temperature (one request a look; asking `identity get` too would double
@@ -254,6 +256,14 @@ tint survived a suspend and resume.
   config reload (which drops it). To check a
   config change for errors at night, look right after the reload, or set a
   temperature of 1000K or more first. Above 1000K Locus never evals.
+- **Settings files, rare edges:** Locus reads its two settings files whole,
+  inside the shell, so a `locus.json` linked to something that never ends (a
+  FIFO) or to a huge file would stall the shell: keep them plain files, or
+  links to plain files. A hand edit saved in the milliseconds between Locus
+  reading the files again and saving a change of its own is written over (it
+  reads both again before every save, so an edit at any other time is kept).
+  And a save that fails only as it's committed (a full disk) is reported to
+  Locus as done by Quickshell 0.3.2, so the panel doesn't say so.
 
 ---
 
@@ -555,7 +565,10 @@ indicators instead of on its own:
 ```
 
 The path is relative to Omarchy's indicators folder, because Omarchy has no
-supported way to load another plugin's indicator yet.
+supported way to load another plugin's indicator yet. While Locus is
+disabled, the indicator looks for it every 10 seconds (a lookup inside the
+shell, no process started). Take the line out before uninstalling Locus: the
+file it points to goes with the plugin.
 
 ## Developing
 

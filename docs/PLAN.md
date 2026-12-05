@@ -144,6 +144,14 @@ Found in review and left, each for the reason given.
   between a disable and a re-enable can make the new instance's claim look
   older: the old teardown then clears under it (one blink, then the next
   look puts the night back).
+- **Settings files, rare edges** (2.0.4 sweep, Cody 2026-12-04): they're
+  read whole in the shell, so a FIFO or a huge file behind a symlinked
+  `locus.json` could stall it; a save that fails only at Qt's commit is
+  reported as saved (Quickshell 0.3.2), so it isn't rolled back or said; a
+  hand edit in the instant between the re-read and the save is written over.
+  Bounding the reads or reading back each save would rewrite rule 13's
+  synchronous re-read before every save, the most reviewed code, right
+  before a release. README, Known limits.
 - **A command answers `ok` when its change is taken;** a write that fails
   afterwards is rolled back and said in the panel and a notification, not in
   that command's answer.

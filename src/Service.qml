@@ -2273,14 +2273,16 @@ Item {
 
   // Both files are owner-only before anything is saved to them (the state file
   // holds coordinates). Saves replace a file but keep its permissions, and this
-  // also tightens a file made by an earlier version. (Nothing is imported:
+  // also tightens a file made by an earlier version. A symlinked file is left
+  // as it is: touch and chmod would follow the link, and its target's
+  // permissions are the user's. (Nothing is imported:
   // Sundown's settings were brought over until 2.0.4, and the marketplace's
   // review found each way of doing it could carry a command in.)
   Process {
     id: settingsSetup
     running: true
     command: ["sh", "-c",
-      "mkdir -p \"$1\" && touch \"$2\" \"$3\" && chmod 600 \"$2\" \"$3\"",
+      "mkdir -p \"$1\" || exit 1; for f in \"$2\" \"$3\"; do [ -L \"$f\" ] || { touch \"$f\" && chmod 600 \"$f\"; } || exit 1; done",
       "locus", root.settingsDirectory, root.settingsPath, root.statePath]
     onExited: function(exitCode) {
       root.settingsSecured = exitCode === 0

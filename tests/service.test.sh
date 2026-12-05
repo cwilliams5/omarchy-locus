@@ -24,7 +24,7 @@
 #   failing stops the run at once.
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
-dir=$(mktemp -d -t locus-service.XXXXXX)
+dir=$(mktemp -d -t locus-service.XXXXXX) || exit 1
 qs_pid=""
 # Kills only processes of this run: each PID given is checked against its own
 # environment, which names this run's scratch folder (HOME, XDG_RUNTIME_DIR or
@@ -1318,6 +1318,21 @@ printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n' > "$dir/u
 XDG_RUNTIME_DIR="$dir/run8" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1
 check "...a link where it keeps the base file: replaced, not followed" "$(cat "$dir/basetarget"),$([ -L "$dir/run8/locus/base-$signature" ] && echo link || echo file),$(cat "$dir/run8/locus/base-$signature" 2>/dev/null)" "untouched,file,$dir/user.frag"
 XDG_RUNTIME_DIR="$dir/run8" bash "$dir/repo/src/warm-shader.sh" 0 >/dev/null 2>&1; : > "$state/shader"
+# The user's shader it wraps: only a regular file (a FIFO would hang the
+# read) of at most 64 KB, else left as it is; and Locus's own deep-red files
+# unused for a day are pruned as a new one is set (2.0.4 sweep).
+mkdir -p -m 700 "$dir/run10/locus"; mkfifo "$dir/user.fifo"; printf '%s' "$dir/user.fifo" > "$state/shader"
+XDG_RUNTIME_DIR="$dir/run10" timeout 5 bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1; rc=$?
+check "the shader script won't wrap a user's shader that isn't a regular file (a FIFO): no hang, theirs left" "$rc,$(cat "$state/shader")" "1,$dir/user.fifo"
+rm -f "$dir/user.fifo"
+{ printf 'out vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n'; head -c 70000 /dev/zero | tr '\0' ' '; echo; } > "$dir/big.frag"
+printf '%s' "$dir/big.frag" > "$state/shader"
+XDG_RUNTIME_DIR="$dir/run10" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1; rc=$?
+check "...nor one over 64 KB" "$rc,$(cat "$state/shader")" "1,$dir/big.frag"
+: > "$state/shader"; touch -d '2 days ago' "$dir/run10/locus/warm-7-1.frag"; touch "$dir/run10/locus/warm-8-2.frag"
+XDG_RUNTIME_DIR="$dir/run10" bash "$dir/repo/src/warm-shader.sh" 5 >/dev/null 2>&1
+check "...and setting its deep red prunes its own files unused for a day, not newer ones" "$([ -e "$dir/run10/locus/warm-7-1.frag" ] && echo kept || echo pruned),$([ -e "$dir/run10/locus/warm-8-2.frag" ] && echo kept || echo pruned),$(ls "$dir/run10/locus" | grep -c '^warm-5-')" "pruned,kept,1"
+XDG_RUNTIME_DIR="$dir/run10" bash "$dir/repo/src/warm-shader.sh" 0 >/dev/null 2>&1; : > "$state/shader"
 # Strict review round 4.
 hung_cleanup() { rm -f "$state/hang" "$state/nostart"; kill_ours $(cat "$state/hung.pids" 2>/dev/null); : > "$state/hung.pids"; }
 ctl on >/dev/null; ctl resume >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; ctl set 2700 >/dev/null
@@ -2368,6 +2383,13 @@ rm "$statepath"; jq '._mark = "kept"' "$dir/state-target.json" > "$statepath"; c
 ctl hold off 60 >/dev/null; sleep 0.5
 check "the state file replaced the same way: a hold keeps what's there (rule 13)" "$(statefile ._mark),$(statefile '.override.on')" '"kept",false'
 ctl resume >/dev/null; sleep 0.5
+# At start, a symlinked settings file is left as it is: touch and chmod would
+# follow the link, and its target's permissions are the user's (2.0.4 sweep).
+cp "$settings_dir/locus.json" "$dir/linked.json"; chmod 644 "$dir/linked.json"
+rm "$settings_dir/locus.json"; ln -s "$dir/linked.json" "$settings_dir/locus.json"; t unload; sleep 0.5; t load; sleep 2
+check "a start with a symlinked settings file: its target keeps its permissions (644)" "$(stat -c %a "$dir/linked.json")" "644"
+rm "$settings_dir/locus.json"; cp "$dir/linked.json" "$settings_dir/locus.json"; chmod 600 "$settings_dir/locus.json"
+t unload; sleep 0.5; t load; t poke previewMilliseconds 3000; sleep 2
 
 # A failed save (read-only file and folder): rolled back, said until a save works.
 chmod 444 "$settings_dir/locus.json"; chmod 555 "$settings_dir"

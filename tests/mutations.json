@@ -3397,5 +3397,45 @@
     "replace": "",
     "why": "a starting instance writes its claim and reads the note while a teardown still runs",
     "from": "2.0.4 sweep"
+  },
+  {
+    "name": "settings-setup-follows-links",
+    "file": "src/Service.qml",
+    "find": "for f in \\\"$2\\\" \\\"$3\\\"; do [ -L \\\"$f\\\" ] || { touch",
+    "replace": "for f in \\\"$2\\\" \\\"$3\\\"; do { touch",
+    "why": "the start-up's touch and chmod follow a symlinked settings file to its target",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "shader-base-not-regular",
+    "file": "src/warm-shader.sh",
+    "find": "  [[ -f $base && -r $base ]] || exit 1\n",
+    "replace": "  [[ -r $base ]] || exit 1\n",
+    "why": "a user's shader that's a FIFO is read: the deep red's run hangs holding the lock",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "shader-base-unbounded",
+    "file": "src/warm-shader.sh",
+    "find": "  (( $(stat -c %s -- \"$src\") <= 65536 )) || exit 1\n",
+    "replace": "",
+    "why": "a user's shader over 64 KB is wrapped (cut short)",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "shader-old-not-pruned",
+    "file": "src/warm-shader.sh",
+    "find": "find \"$dir\" -maxdepth 1 -type f -name 'warm-*.frag' ! -name \"${out##*/}\" -mtime +0 -delete 2>/dev/null\n",
+    "replace": "",
+    "why": "old deep-red files pile up in the runtime folder",
+    "from": "2.0.4 sweep"
+  },
+  {
+    "name": "shader-prune-recent",
+    "file": "src/warm-shader.sh",
+    "find": "! -name \"${out##*/}\" -mtime +0 -delete",
+    "replace": "! -name \"${out##*/}\" -delete",
+    "why": "the prune takes deep-red files still in use (another session's)",
+    "from": "2.0.4 sweep"
   }
 ]

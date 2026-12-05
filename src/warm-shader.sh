@@ -103,19 +103,25 @@ void main() {
 }
 GLSL
 else
-  # Wrap the other shader. One we can't make sense of is left alone.
-  [[ -r $base ]] || exit 1
+  # Wrap the other shader: only a regular file (a FIFO would hang the read)
+  # of at most 64 KB, read once into a copy of ours. One we can't make sense
+  # of is left alone.
+  [[ -f $base && -r $base ]] || exit 1
+  src=$(mktemp "$dir/.base-XXXXXX") || exit 1
+  trap 'rm -f "$tmp" "$src"' EXIT
+  head -c 65537 -- "$base" >"$src" || exit 1
+  (( $(stat -c %s -- "$src") <= 65536 )) || exit 1
   # Its output: `out vec4 name;`, with or without a layout(...) qualifier
   # (`layout(location = 0) out vec4 fragColor;` once got gl_FragColor, which
   # doesn't compile in GLSL ES 3.00). gl_FragColor only without #version 300.
-  color=$(grep -oP '^\s*(layout\s*\([^)]*\)\s*)?out\s+(highp\s+|mediump\s+|lowp\s+)?vec4\s+\K\w+' -- "$base" | head -1)
+  color=$(grep -oP '^\s*(layout\s*\([^)]*\)\s*)?out\s+(highp\s+|mediump\s+|lowp\s+)?vec4\s+\K\w+' -- "$src" | head -1)
   if [[ -z $color ]]; then
-    grep -qE '^[[:space:]]*#version[[:space:]]+3' -- "$base" && exit 1
+    grep -qE '^[[:space:]]*#version[[:space:]]+3' -- "$src" && exit 1
     color=gl_FragColor
   fi
-  grep -qE 'void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)' -- "$base" || exit 1
+  grep -qE 'void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)' -- "$src" || exit 1
   {
-    sed -E 's/void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)/void locusBase()/' -- "$base"
+    sed -E 's/void[[:space:]]+main[[:space:]]*\([[:space:]]*(void)?[[:space:]]*\)/void locusBase()/' -- "$src"
     cat <<GLSL
 
 // Added by Locus's warm-shader.sh: the shader above, then less green and blue.
@@ -129,4 +135,8 @@ fi
 
 cmp -s "$tmp" "$out" || mv -f "$tmp" "$out"
 
-set_shader "$out"
+set_shader "$out" || exit 1
+# Its files pile up, one per step and base shader: those of Locus's unused for
+# a day go (another session's still in use is made again at its next run).
+find "$dir" -maxdepth 1 -type f -name 'warm-*.frag' ! -name "${out##*/}" -mtime +0 -delete 2>/dev/null
+exit 0
