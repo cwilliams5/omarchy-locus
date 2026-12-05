@@ -15,7 +15,7 @@ with twilight), has a temperature slider from 500K to 5500K with presets
 (below 1000K a screen shader takes over), holds for a set time (Off 1 h,
 Warm 1 h, Movie mode, Off till morning), an optional warmer bedtime level
 and late-night dimming (`hyprsunset` gamma), a 24-hour view in its panel,
-location by city name, commands at sunset and sunrise, and keeps the screen
+location by city name, and keeps the screen
 neutral while a chosen app, or any real fullscreen app, is in front.
 
 It replaces nothing. Omarchy's own Night Light (a 4000K on/off toggle in the
@@ -251,15 +251,14 @@ quickly; only what people expect at a repo's root stays there.
    step to change.
 7. **Two files, each written only when its half changed.** Settings (Cody's
    choices) in `locus.json`, tracked by his dotfiles; state (holds, Locus
-   on/off, typed and detected coordinates, and the sunset and sunrise
-   commands) in `locus-state.json`, never tracked, so location never reaches
-   git and a hold never rewrites the tracked file. **Commands are this
-   machine's alone** (`Model.COMMAND_KEYS`; the marketplace's review of
-   2.0.2): never taken from `locus.json`, which people sync and share, nor
-   from a state file Locus didn't write (an older single file), so a synced,
-   copied or imported file can't add a command that runs by itself. Found
-   there, one is kept in that file as it is, never run or moved, and said
-   once a session (`ignoredCommands` in `status`). Every key has one home (`Model.SETTING_KEYS` /
+   on/off, typed and detected coordinates) in `locus-state.json`, never
+   tracked, so location never reaches git and a hold never rewrites the
+   tracked file. **Locus runs no commands of the user's:** commands at
+   sunset and sunrise were removed in 2.0.4 (Cody, 2026-12-04: the
+   marketplace's review found three ways in a row a command could reach a
+   computer without being set there: the synced file, Sundown's import, and
+   a copied state file); one left in a file is never run, is said once a
+   session, and is dropped at the next save (`Model.RETIRED_KEYS`). Every key has one home (`Model.SETTING_KEYS` /
    `STATE_KEYS`; a test fails if a new setting has none). Both files are mode
    600. Only the service writes them (`updateSettings` -> `saveHalves`).
    Change settings through the panel or the IPC commands; hand edits are
@@ -398,9 +397,7 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
   back) or a hand (hold until the next change), then calls `step()`, which
   sends a change if one is due and visible, fading big jumps over 2 s.
 - Gamma (dimming) has its own request, `syncGamma`, sent only when the wanted
-  value changes (rule 11). The schedule's own on and off edges run the
-  user's `onCommand` / `offCommand` (`scheduleCommand`; never on the first
-  look after a restart).
+  value changes (rule 11).
 - The panel's 24-hour strip comes from `Model.daySamples`, worked out only
   while the panel is open.
 - A change Locus didn't make (Omarchy's toggle, a `hyprctl` command) is

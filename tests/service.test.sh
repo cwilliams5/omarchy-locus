@@ -898,30 +898,23 @@ check "removed while the deep-red script is still putting it on: it comes off to
 t load; t poke previewMilliseconds 3000; sleep 2
 ctl set 2700 >/dev/null; ctl dim off >/dev/null; await sun 2700 5 >/dev/null; await gam 100 5 >/dev/null
 
-# Commands at the schedule's edges: each once, on its edge only.
+# Commands at sunset and sunrise were removed in 2.0.4 (the marketplace's
+# review found three ways a command could reach a computer without being set
+# there): one left in a 2.0.3 state file isn't run across the schedule's
+# edges, is said once a session, and is dropped at the next save.
 ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null
-ctl oncommand "echo on >> $dir/edges.txt" >/dev/null; ctl offcommand "echo off >> $dir/edges.txt" >/dev/null
+notes0=$(notes); rm -f "$dir/removed.txt"
+jq --arg c "echo removed >> $dir/removed.txt" '.onCommand = $c | .offCommand = $c' "$settings_dir/locus-state.json" > "$settings_dir/.c.tmp"
+chmod 600 "$settings_dir/.c.tmp"; mv "$settings_dir/.c.tmp" "$settings_dir/locus-state.json"
+check "a command left from 2.0.3: said once, as no longer run" "$(await "echo \$(( \$(notes) - $notes0 ))" 1 4)" "1"
 ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
 ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
-check "the on and off commands each ran once, on their edges" "$(tr '\n' ' ' < "$dir/edges.txt" 2>/dev/null)" "on off "
-check "...they're this machine's: in the state file, not in locus.json (marketplace review of 2.0.2)" "$(statefile .onCommand),$(sfile .onCommand)" "\"echo on >> $dir/edges.txt\",null"
-ctl oncommand "" >/dev/null; ctl offcommand "" >/dev/null
-# A command in locus.json (synced, copied or shared) is never taken: not run
-# at the schedule's edges, not moved to the state file, kept in locus.json as
-# it is, and said once a session (marketplace review of 2.0.2).
-notes0=$(notes); rm -f "$dir/synced.txt"
-jq --arg c "echo synced >> $dir/synced.txt" '.onCommand = $c | .offCommand = $c' "$settings_dir/locus.json" > "$settings_dir/.c.tmp"
-chmod 600 "$settings_dir/.c.tmp"; mv "$settings_dir/.c.tmp" "$settings_dir/locus.json"
-check "a command in locus.json isn't taken: in status, and said once" "$(await 'ctl status | jq -c .ignoredCommands' '["onCommand","offCommand"]' 4),$(await "echo \$(( \$(notes) - $notes0 ))" 1 4)" '["onCommand","offCommand"],1'
-ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
-ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
-check "...never run at the schedule's edges, nor moved to the state file" "$([ -e "$dir/synced.txt" ] && echo ran || echo never),$(statefile .onCommand)" 'never,""'
-ctl twilight on >/dev/null; await "sfile .twilight" true 3 >/dev/null; ctl twilight off >/dev/null; await "sfile .twilight" false 3 >/dev/null
-check "...kept in locus.json as it was when Locus saves it" "$(sfile .onCommand)" "\"echo synced >> $dir/synced.txt\""
+check "...never run at the schedule's edges" "$([ -e "$dir/removed.txt" ] && echo ran || echo never)" "never"
+ctl hold on 30 >/dev/null; await "statefile '.override.on'" true 3 >/dev/null; ctl resume >/dev/null; await "statefile .override" null 3 >/dev/null
+check "...dropped from the file at the next save" "$(statefile .onCommand),$(statefile .offCommand)" "null,null"
 t unload; sleep 0.3; t load; t poke previewMilliseconds 3000; sleep 2
-check "...said once a session: not again at a plugin reload" "$(( $(notes) - notes0 ))" "1"
-jq 'del(.onCommand, .offCommand)' "$settings_dir/locus.json" > "$settings_dir/.c.tmp"; chmod 600 "$settings_dir/.c.tmp"; mv "$settings_dir/.c.tmp" "$settings_dir/locus.json"
-check "...taken out of locus.json: nothing to say" "$(await 'ctl status | jq -c .ignoredCommands' '[]' 4)" "[]"
+check "...and said once a session, not again at a reload" "$(( $(notes) - notes0 ))" "1"
+check "the command-line commands for them are gone" "$(ctl oncommand x 2>&1 | grep -c -i -e 'ok' || true)" "0"
 
 # Rule 2's cost: Locus sleeps until something is due and wakes just after it,
 # not just before (two looks for every fade step and edge, R2-wakes-early).
@@ -2331,7 +2324,7 @@ cp "$settings_dir/locus.json" "$dir/keep-settings.json"; cp "$settings_dir/locus
 kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$settings_dir/locus.json" "$settings_dir/locus-state.json" "$dir/imported.txt"
 printf '{ "enabled": true, "latitude": 1.5, "longitude": 2.5, "onCommand": "echo imported >> %s/imported.txt", "offCommand": "echo imported >> %s/imported.txt" }\n' "$dir" "$dir" > "$settings_dir/heliotrope.json"
 relaunch_qs; qs_look; sleep 0.5
-check "Sundown's file at a first run: nothing of it comes over" "$(statefile .latitude),$(statefile '.onCommand // ""'),$(ctl status | jq -r .onCommand)" 'null,"",'
+check "Sundown's file at a first run: nothing of it comes over" "$(statefile .latitude),$(statefile .onCommand),$(statefile .enabled)" 'null,null,false'
 ctl schedule custom >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
 ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
 check "...and nothing of it runs at the schedule's edges" "$([ -e "$dir/imported.txt" ] && echo ran || echo never)" "never"

@@ -58,7 +58,7 @@
   {
     "name": "unknown-keys-dropped",
     "file": "src/Service.qml",
-    "find": "      settingsExtra = Model.unknownKeys(read.values, true)",
+    "find": "      settingsExtra = Model.unknownKeys(read.values)",
     "replace": "      settingsExtra = ({})",
     "why": "a save drops keys Locus doesn't know"
   },
@@ -188,14 +188,6 @@
     "find": "    var idleDown = sunsetDown && currentLevel() === Model.OFF_TEMP && !previewing && !applyBusy",
     "replace": "    var idleDown = false",
     "why": "rule 2 exception: looks all day while hyprsunset is down",
-    "from": "review1-safety"
-  },
-  {
-    "name": "S-no-start-command-guard",
-    "file": "src/Service.qml",
-    "find": "    var command = Model.scheduleCommand(settings, lastScheduleOn, scheduled)",
-    "replace": "    var command = scheduled === null ? \"\" : (scheduled ? settings.onCommand : settings.offCommand)",
-    "why": "commands run on every check",
     "from": "review1-safety"
   },
   {
@@ -343,14 +335,6 @@
     "from": "review1-fit"
   },
   {
-    "name": "command-on-first-look",
-    "file": "src/Model.js",
-    "find": "if (previous === null || previous === undefined || current === null || previous === current) return \"\"",
-    "replace": "if (current === null || previous === current) return \"\"",
-    "why": "reviewer mutant",
-    "from": "review1-fit"
-  },
-  {
     "name": "fade-lands-on-6000",
     "file": "src/Model.js",
     "find": "return rounded === FRESH_TEMP ? rounded + 10 : rounded",
@@ -491,14 +475,6 @@
     "file": "src/Service.qml",
     "find": "    if (error === 0 || error === 2) {",
     "replace": "    if (false) {",
-    "why": "reviewer mutant",
-    "from": "review1-fit"
-  },
-  {
-    "name": "sunset-commands-never-run",
-    "file": "src/Service.qml",
-    "find": "    if (command !== \"\") runCommand(command, scheduled)\n",
-    "replace": "",
     "why": "reviewer mutant",
     "from": "review1-fit"
   },
@@ -3311,43 +3287,11 @@
     "from": "marketplace review 16774"
   },
   {
-    "name": "cmd-synced-used",
-    "file": "src/Model.js",
-    "find": "  var chosen = pickKeys(settingsRaw, SETTING_KEYS)\n",
-    "replace": "  var chosen = pickKeys(settingsRaw, SETTING_KEYS.concat(COMMAND_KEYS))\n",
-    "why": "a command in locus.json (synced or shared) is taken and runs on the schedule",
-    "from": "marketplace review 16774 (2)"
-  },
-  {
-    "name": "cmd-synced-moved",
-    "file": "src/Model.js",
-    "find": "    if (cleanCommand(stray[key]) !== \"\") ignoredCommands.push(key)\n    delete stray[key]\n",
-    "replace": "    if (cleanCommand(stray[key]) !== \"\") ignoredCommands.push(key)\n",
-    "why": "a command in locus.json is moved into the state file (or reported as misplaced)",
-    "from": "marketplace review 16774 (2)"
-  },
-  {
-    "name": "cmd-import-kept",
-    "file": "src/Model.js",
-    "find": "      if (cleanCommand(state[key]) !== \"\" && ignoredCommands.indexOf(key) === -1) ignoredCommands.push(key)\n      delete state[key]\n",
-    "replace": "      if (cleanCommand(state[key]) !== \"\" && ignoredCommands.indexOf(key) === -1) ignoredCommands.push(key)\n",
-    "why": "Sundown's import (copied into the state file) brings its commands along",
-    "from": "marketplace review 16774 (2)"
-  },
-  {
-    "name": "cmd-dropped-from-file",
-    "file": "src/Service.qml",
-    "find": "      settingsExtra = Model.unknownKeys(read.values, true)",
-    "replace": "      settingsExtra = Model.unknownKeys(read.values)",
-    "why": "a command in locus.json is deleted from it at the next save",
-    "from": "marketplace review 16774 (2)"
-  },
-  {
     "name": "cmd-said-every-reload",
     "file": "src/Service.qml",
     "find": "    if (keys.length === 0 || Registry.commandsNoticed) return\n",
     "replace": "    if (keys.length === 0) return\n",
-    "why": "the ignored command's notification comes at every reload",
+    "why": "the notice that old commands no longer run comes at every reload",
     "from": "marketplace review 16774 (2)"
   },
   {
@@ -3355,7 +3299,15 @@
     "file": "src/Service.qml",
     "find": "    if (keys.length === 0 || Registry.commandsNoticed) return\n",
     "replace": "    return\n",
-    "why": "an ignored command isn't said",
+    "why": "an old command left in a file isn't said to no longer run",
     "from": "marketplace review 16774 (2)"
+  },
+  {
+    "name": "retired-commands-kept",
+    "file": "src/Model.js",
+    "find": "var RETIRED_KEYS = [\"manualOn\", \"onCommand\", \"offCommand\"]",
+    "replace": "var RETIRED_KEYS = [\"manualOn\"]",
+    "why": "old commands are kept in the files at every save",
+    "from": "commands removed in 2.0.4"
   }
 ]

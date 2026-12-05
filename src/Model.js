@@ -93,10 +93,7 @@ function defaultSettings() {
     dimFrom: "23:30",
     dimPercent: 80,
     // Sun mode's fades follow twilight instead of fadeIn and fadeOut.
-    twilight: false,
-    // Shell commands run as the schedule turns on and off (a dark theme at night).
-    onCommand: "",
-    offCommand: ""
+    twilight: false
   }
 }
 
@@ -109,16 +106,7 @@ var SETTING_KEYS = ["mode", "temperature", "onTime", "offTime", "ramp", "fadeIn"
                     "sunsetOffset", "pauseFullscreen", "pauseApps", "autoLocation",
                     "bedtime", "bedtimeAt", "bedtimeTemperature", "weekendDelay",
                     "dim", "dimFrom", "dimPercent", "twilight"]
-var STATE_KEYS = ["enabled", "override", "rampSkipUntil", "latitude", "longitude", "placeName", "detected",
-                  "onCommand", "offCommand"]
-// The commands run at the schedule's edges are this machine's alone: in the
-// state file (never synced), set only through Locus's own commands. They're
-// never taken from locus.json, a file people sync and share, nor from a state
-// file Locus didn't write (an older version's single file), so a synced,
-// copied or imported file can't add a command that runs by
-// itself (the marketplace's review of 2.0.2). Found there, they're kept as
-// they are in that file, never run or moved, and said once.
-var COMMAND_KEYS = ["onCommand", "offCommand"]
+var STATE_KEYS = ["enabled", "override", "rampSkipUntil", "latitude", "longitude", "placeName", "detected"]
 
 function pickKeys(object, keys) {
   var out = {}
@@ -187,7 +175,7 @@ function invalidKeys(raw) {
   ;["enabled", "ramp", "autoLocation", "pauseFullscreen", "bedtime", "dim", "twilight"]
     .forEach(function(key) { check(key, isBool) })
   ;["onTime", "offTime", "bedtimeAt", "dimFrom"].forEach(function(key) { check(key, isTime) })
-  ;["placeName", "onCommand", "offCommand"].forEach(function(key) { check(key, isText) })
+  ;["placeName"].forEach(function(key) { check(key, isText) })
   check("latitude", function(v) { return v === null || isLatitude(v) })
   check("longitude", function(v) { return v === null || isLongitude(v) })
   check("override", function(v) {
@@ -206,16 +194,17 @@ function invalidKeys(raw) {
 // Keys a file holds that Locus doesn't use (a newer version's, or a note of
 // the user's), kept as they are. Not the ones it migrates away from, and never
 // __proto__, which can't be copied onto a plain object safely.
-var RETIRED_KEYS = ["manualOn"]
-function unknownKeys(raw, keepCommands) {
+// Keys an older version had: dropped from the files at the next save. The
+// commands run at sunset and sunrise (onCommand, offCommand) were removed in
+// 2.0.4 (the marketplace's review found three ways a command could reach a
+// computer without being set there; Cody, 2026-12-04).
+var RETIRED_KEYS = ["manualOn", "onCommand", "offCommand"]
+function unknownKeys(raw) {
   var out = {}
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out
   for (var key in raw) {
     if (!Object.prototype.hasOwnProperty.call(raw, key) || key === "__proto__") continue
-    // (Commands in the settings file aren't used, but they're kept in it as
-    // they are: Locus doesn't delete what someone typed.)
-    var command = keepCommands === true && COMMAND_KEYS.indexOf(key) !== -1
-    if (!command && (SETTING_KEYS.indexOf(key) !== -1 || STATE_KEYS.indexOf(key) !== -1 || RETIRED_KEYS.indexOf(key) !== -1)) continue
+    if (SETTING_KEYS.indexOf(key) !== -1 || STATE_KEYS.indexOf(key) !== -1 || RETIRED_KEYS.indexOf(key) !== -1) continue
     out[key] = raw[key]
   }
   return out
@@ -242,13 +231,14 @@ function combineSettings(settingsRaw, stateRaw) {
   var state = pickKeys(stateRaw, STATE_KEYS)
   var stray = pickKeys(settingsRaw, STATE_KEYS)
   var migrate = false
-  // Commands in the settings file: never used or moved to the state file, and
-  // not a misplaced key either; only said (ignoredCommands).
-  var ignoredCommands = []
-  COMMAND_KEYS.forEach(function(key) {
-    if (!Object.prototype.hasOwnProperty.call(stray, key)) return
-    if (cleanCommand(stray[key]) !== "") ignoredCommands.push(key)
-    delete stray[key]
+  // Commands from before 2.0.4, in either file: never run (the feature is
+  // gone), only said once (removedCommands), and dropped at the next save.
+  var removedCommands = []
+  ;["onCommand", "offCommand"].forEach(function(key) {
+    var found = [settingsRaw, stateRaw].some(function(raw) {
+      return !!raw && typeof raw === "object" && typeof raw[key] === "string" && raw[key].trim() !== ""
+    })
+    if (found) removedCommands.push(key)
   })
   // A state key in the settings file the state file also has: typed into the
   // wrong file by hand. Reported (Service.qml), never silently dropped.
@@ -261,20 +251,10 @@ function combineSettings(settingsRaw, stateRaw) {
       migrate = true
     }
   }
-  // Settings found in the state file while the settings file is empty: the
-  // first run copies Sundown's single file into the state file (the private
-  // one), so its coordinates never pass through the file people sync. Taken
-  // as the settings, then split. Otherwise each key is read only from its home.
+  // Settings found in the state file while the settings file is empty (an
+  // older single file): taken as the settings, then split. Otherwise each key
+  // is read only from its home.
   var strayChoices = pickKeys(stateRaw, SETTING_KEYS)
-  // A state file with settings in it isn't one Locus wrote (an older single
-  // file): its commands aren't this machine's choice.
-  if (Object.keys(strayChoices).length > 0) {
-    COMMAND_KEYS.forEach(function(key) {
-      if (!Object.prototype.hasOwnProperty.call(state, key)) return
-      if (cleanCommand(state[key]) !== "" && ignoredCommands.indexOf(key) === -1) ignoredCommands.push(key)
-      delete state[key]
-    })
-  }
   if (Object.keys(chosen).length === 0 && Object.keys(strayChoices).length > 0) {
     chosen = strayChoices
     migrate = true
@@ -293,7 +273,7 @@ function combineSettings(settingsRaw, stateRaw) {
   for (var s in state) merged[s] = state[s]
   for (var c in chosen) merged[c] = chosen[c]
   return { settings: normalizeSettings(merged), migrate: migrate && misplaced.length === 0, misplaced: misplaced,
-    ignoredCommands: ignoredCommands }
+    removedCommands: removedCommands }
 }
 
 function legacyValue(first, second, key) {
@@ -418,15 +398,6 @@ function extraWarmStep(kelvin) {
   return Math.max(1, Math.round(share * EXTRA_STEPS))
 }
 
-// A command to run, as typed: trimmed, bounded, and without the NUL that no
-// process argument can hold. Only the user can set it (their own settings
-// file, or the command line), so it runs as written.
-var COMMAND_MAX = 2000
-function cleanCommand(value) {
-  if (typeof value !== "string") return ""
-  return value.replace(/\u0000/g, "").trim().slice(0, COMMAND_MAX)
-}
-
 // Bad or missing values fall back to the defaults, one field at a time.
 function normalizeSettings(raw) {
   var result = defaultSettings()
@@ -472,8 +443,6 @@ function normalizeSettings(raw) {
   if (parseTime(raw.dimFrom) !== null) result.dimFrom = formatTime(parseTime(raw.dimFrom))
   if (Number.isFinite(raw.dimPercent)) result.dimPercent = clampInt(raw.dimPercent, MIN_DIM_PERCENT, FULL_GAMMA)
   if (typeof raw.twilight === "boolean") result.twilight = raw.twilight
-  result.onCommand = cleanCommand(raw.onCommand)
-  result.offCommand = cleanCommand(raw.offCommand)
   return result
 }
 
@@ -1368,21 +1337,6 @@ function currentProfileValue(profiles, nowMs) {
   return profiles.values[current >= 0 ? current : latest]
 }
 
-// Whether the schedule alone (no holds, no pausing) says on, or null when there
-// is none: Locus off, Always mode, or Sun mode with no location.
-function scheduleOn(settings, location, nowMs) {
-  if (!settings.enabled || noSchedule(settings, location)) return null
-  return scheduleAt(settings, location, nowMs).on
-}
-
-// The command to run for a change in the schedule seen between two checks:
-// onCommand as it turns on, offCommand as it turns off, "" otherwise. Nothing
-// runs for the first look (null), so a shell restart doesn't run either.
-function scheduleCommand(settings, previous, current) {
-  if (previous === null || previous === undefined || current === null || previous === current) return ""
-  return current ? settings.onCommand : settings.offCommand
-}
-
 // Locus on or off (the panel's switch, right-click on the icon). Either way
 // any hold ends: on follows the mode again, off stays off until turned on.
 function enablePatch(on) {
@@ -1651,7 +1605,6 @@ if (typeof module !== "undefined") {
     PAUSE_APPS_MAX: PAUSE_APPS_MAX,
     APP_NAME_MAX: APP_NAME_MAX,
     SETTING_KEYS: SETTING_KEYS,
-    COMMAND_KEYS: COMMAND_KEYS,
     STATE_KEYS: STATE_KEYS,
     splitSettings: splitSettings,
     combineSettings: combineSettings,
@@ -1701,8 +1654,6 @@ if (typeof module !== "undefined") {
     statusAt: statusAt,
     modePatch: modePatch,
     holdPatch: holdPatch,
-    scheduleOn: scheduleOn,
-    scheduleCommand: scheduleCommand,
     targetKelvin: targetKelvin,
     kelvinColor: kelvinColor,
     viewStrength: viewStrength,

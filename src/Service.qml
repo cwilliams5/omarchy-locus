@@ -465,9 +465,6 @@ Item {
   property bool previewing: false
 
   property var lastPlanOn: null
-  // What the schedule alone said at the last check (null: no look yet, or no
-  // schedule), so onCommand and offCommand run as it changes.
-  property var lastScheduleOn: null
   // The temperature tick() last sent, to spot the next ramp step.
   property var lastLevel: null
   // Something else set the temperature (usually Omarchy's Night Light toggle,
@@ -1315,12 +1312,6 @@ Item {
     return Model.kelvinAt(settings, location, Date.now(), pausedNow)
   }
 
-  // The user's own command, detached, as the schedule turns on or off.
-  function runCommand(command, turningOn) {
-    console.log("locus: running the " + (turningOn ? "on" : "off") + " command")
-    Quickshell.execDetached(["sh", "-c", command])
-  }
-
   // A couple of seconds rather than a jump (below 1000K, where the shader
   // does the rest, in a few coarse steps). Needs a temperature to start from, so
   // a hyprsunset that isn't answering is just told where to end up.
@@ -1515,10 +1506,6 @@ Item {
     plan = Model.desiredState(settings, location, now)
     status = Model.statusAt(settings, location, now)
     elsewhereUntil = externalHold ? Model.planFlipAt(settings, location, now) : 0
-    var scheduled = Model.scheduleOn(settings, location, now)
-    var command = Model.scheduleCommand(settings, lastScheduleOn, scheduled)
-    lastScheduleOn = scheduled
-    if (command !== "") runCommand(command, scheduled)
     bedtimeNow = Model.bedtimeReached(settings, location, now)
     var lengths = Model.fadeLengths(settings, location, now)
     fadeInNow = Math.round(lengths.inMs / 60000)
@@ -1993,7 +1980,7 @@ Item {
       settingsEmptyPending = false
       settingsDiskText = text
       settingsRaw = read.values
-      settingsExtra = Model.unknownKeys(read.values, true)
+      settingsExtra = Model.unknownKeys(read.values)
       settingsHalfEmpty = read.empty
       settingsHalfLoaded = true
     } else {
@@ -2169,17 +2156,16 @@ Item {
     if (settingsHalfLoaded && stateHalfLoaded) combineLoaded()
   }
 
-  // Commands found in locus.json aren't run: they
-  // must be set on this machine (Model.COMMAND_KEYS). Said in the log and once
-  // in a notification per shell session, and in status.
-  property var ignoredCommands: []
-  function noteIgnoredCommands(keys) {
-    ignoredCommands = keys
+  // Commands at sunset and sunrise (onCommand, offCommand) were removed in
+  // 2.0.4 (Model.RETIRED_KEYS): one still in a file isn't run, and is said in
+  // the log and once in a notification per shell session, until the next save
+  // drops it.
+  function noteRemovedCommands(keys) {
     if (keys.length === 0 || Registry.commandsNoticed) return
     Registry.commandsNoticed = true
-    console.warn("locus: not running " + keys.join(" and ") + " from a settings file Locus didn't write itself; set them on this machine with oncommand/offcommand")
-    Quickshell.execDetached(["notify-send", "-a", "Locus", strings.t("commands.ignoredTitle"),
-      strings.t("commands.ignored").arg(keys.join(", "))])
+    console.warn("locus: " + keys.join(" and ") + " in the settings files no longer run (removed in 2.0.4)")
+    Quickshell.execDetached(["notify-send", "-a", "Locus", strings.t("commands.removedTitle"),
+      strings.t("commands.removed").arg(keys.join(", "))])
   }
 
   function combineLoaded() {
@@ -2189,7 +2175,7 @@ Item {
     var fromSettings = settingsHalfEmpty && settingsLoaded ? memory.settings : settingsRaw
     var fromState = stateHalfEmpty && settingsLoaded ? memory.state : stateRaw
     var result = Model.combineSettings(fromSettings, fromState)
-    noteIgnoredCommands(result.ignoredCommands)
+    noteRemovedCommands(result.removedCommands)
     if (result.misplaced.length > 0) {
       settingsFileProblem = "misplaced"
       settingsFileKeys = result.misplaced
@@ -2597,9 +2583,6 @@ Item {
         twilight: root.twilight,
         fadeInNow: root.fadeInNow,
         fadeOutNow: root.fadeOutNow,
-        onCommand: root.settings.onCommand,
-        offCommand: root.settings.offCommand,
-        ignoredCommands: root.ignoredCommands,
         sunsetOffset: root.sunsetOffset,
         fadeIn: root.fadeIn,
         fadeOut: root.fadeOut,
@@ -2642,16 +2625,6 @@ Item {
     function twilight(value: string): string {
       if (value !== "on" && value !== "off") return "invalid"
       return root.setTwilight(value === "on") ? "ok" : "refused"
-    }
-    // Shell commands run as the schedule turns on and off; "" for none.
-    function oncommand(command: string): string { return root.updateSettings({ onCommand: command }) ? "ok" : "refused" }
-    function offcommand(command: string): string { return root.updateSettings({ offCommand: command }) ? "ok" : "refused" }
-    // Run one now, to try it: on or off.
-    function runcommand(which: string): string {
-      var command = which === "on" ? root.settings.onCommand : which === "off" ? root.settings.offCommand : ""
-      if (command === "") return "none set"
-      root.runCommand(command, which === "on")
-      return "ran"
     }
     // Dimmer late at night: on, off, or the time it starts (23:30).
     function dim(value: string): string {

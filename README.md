@@ -65,8 +65,6 @@ through lie on a curve called the Planckian locus.)
 - **Plays well with Omarchy.** Omarchy's own Night Light toggle still works:
   Locus treats it as a hold until its next scheduled change. Locus never
   edits `hyprsunset.conf` or any of Omarchy's files.
-- **A command at sunset and sunrise,** if you want one: a dark theme for the
-  night, say.
 - **Everything from the command line too,** through `omarchy-shell`.
 
 ## Battery
@@ -420,32 +418,6 @@ Hyprland for its window list after a focus change or a window closing (no
 process, a fraction of a millisecond), since only that list says whether a
 window is really fullscreen.
 
-## Run a command at sunset and sunrise
-
-Locus can run a command of yours as the schedule turns on and off, for example
-to switch to a dark theme for the night:
-
-```bash
-omarchy-shell io.github.cwilliams5.locus.control oncommand "omarchy theme set tokyo-night"
-omarchy-shell io.github.cwilliams5.locus.control offcommand "omarchy theme set catppuccin-latte"
-omarchy-shell io.github.cwilliams5.locus.control runcommand on    # Try it now
-```
-
-They run in the background with `sh -c`, only when the schedule itself
-changes (Sun or Custom mode), including when you change the schedule so it
-says the other, but not for holds, pausing, or turning Locus on or off. While
-Locus is off, nothing runs. If the computer was asleep at sunset, the command
-runs when it wakes; if it slept through the whole night, nothing runs.
-Restarting the shell doesn't run either. Set one to `""` to stop it.
-
-They belong to the computer you set them on: they're kept in the private
-`locus-state.json` (see [Settings](#settings)), never in `locus.json`, so
-syncing or sharing your settings never brings a command along. A command
-found in `locus.json` (put there by hand, by an older version, or in a file
-someone gave you) isn't run or moved: Locus leaves it in the file, says so
-once in a notification, and lists it under `ignoredCommands` in `status`.
-Set it again on this machine with the commands above if you want it.
-
 ## Location
 
 Sun mode uses the first of these it finds:
@@ -512,9 +484,6 @@ omarchy-shell $ID dimlevel 80           # Brightness at its dimmest, 50 to 100 p
 omarchy-shell $ID pausefullscreen on    # Or off
 omarchy-shell $ID pauseapp gimp on      # Or off; steam_app_* matches every Steam game
 omarchy-shell $ID pausefront            # Pause for the app in front, or stop
-omarchy-shell $ID oncommand "..."       # Run as the schedule turns on; "" for none
-omarchy-shell $ID offcommand "..."      # Run as it turns off
-omarchy-shell $ID runcommand on         # Run one now, to try it
 ```
 
 A command that changes a setting answers `ok`, `invalid` for input it can't
@@ -525,9 +494,7 @@ fails afterwards is rolled back and said the same way).
 ## Settings
 
 Your choices are saved in `~/.local/state/omarchy/settings/locus.json`, which
-is safe to back up or keep in your dotfiles: it holds no commands (those stay
-on each computer, in `locus-state.json`), and Locus never runs one found in
-it. The panel and the commands above
+is safe to back up or keep in your dotfiles. The panel and the commands above
 change it, and you can edit it by hand. If a hand edit leaves it unreadable (a
 stray comma) or gives a value Locus can't use (`"enabled": "false"` in quotes,
 a time it can't read), Locus keeps the settings it last read, saves nothing
@@ -557,9 +524,7 @@ notification, naming the keys. Keys it doesn't know are kept when it saves.
 Things that change by themselves, or are private, go in `locus-state.json`
 beside it instead, so syncing your settings never syncs your location: whether
 Locus is on (`enabled`), any hold (`override`), the city or coordinates you
-entered, the detected location, and the commands to run at sunset and sunrise
-(`onCommand`, `offCommand`, set with `oncommand` and `offcommand`: this
-computer's alone). Locus keeps both files readable only by
+entered, and the detected location. Locus keeps both files readable only by
 your account.
 
 ## Show it with Omarchy's indicators
@@ -635,7 +600,7 @@ Ideas, not code, from:
 - [Dusk](https://github.com/ReidenXerx/omarchy-dusk) by ReidenXerx (MIT): starting before sunset; a fade length you choose; stepping aside for fullscreen apps and apps you name, with a button for the app in front; spacing fade steps by what the eye can tell apart (a few mireds) and looking about once a minute; reading `hyprsunset.conf`'s own switch times so they aren't taken for you; "off until morning" and "warm for an hour"; dimming late at night, below the screen's own minimum, eased in.
 - [f.lux](https://justgetflux.com): the night light the rest descend from, including disabling for fullscreen apps, for the app in front, and for an hour; Movie mode; named colour presets like Candle; a warmer bedtime, and sleeping in at weekends; switching to dark mode at sunset.
 - [Sunset Night Light](https://github.com/agkrishnendu/omarchy-nightlight) by agkrishnendu: a second, warmer temperature later in the evening.
-- [Redshift](https://github.com/jonls/redshift) and [gammastep](https://gitlab.com/chinstrap/gammastep): changing with the sun's height through twilight rather than by the clock; running your own commands as night starts and ends.
+- [Redshift](https://github.com/jonls/redshift) and [gammastep](https://gitlab.com/chinstrap/gammastep): changing with the sun's height through twilight rather than by the clock.
 - [Moonshine](https://github.com/tiagoabiramia/omarchy-moonshine) by Tiago Abi-Ramia: software dimming for Omarchy.
 - [Night Light](https://github.com/key-tone/omarchy-nightlight) by Kenny Keeton: pausing for an hour, or until sunrise; one-click presets, including Night at 3400K and Candle at 1900K; looking up a city with Open-Meteo.
 
