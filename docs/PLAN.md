@@ -8,6 +8,10 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
 
 ## Where things stand (2026-12-03)
 
+- **2.0.3 released** (tag `v2.0.3`, 2026-12-04): the maintainer's second
+  Medium (#16774, at 2.0.2): sunset and sunrise commands lived in the synced
+  `locus.json`; they're now this machine's alone, in `locus-state.json`, and
+  one found in `locus.json` or an import is never run (CLAUDE.md rule 7).
 - **2.0.2 released** (tag `v2.0.2`, 2026-12-04): 2.0.1 plus the fix for
   the Medium the marketplace's maintainer found in its review (#16774): the
   deep red's teardown and script now share one lock on the runtime folder,
@@ -23,13 +27,13 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
   as refused, the README's processes and limits).
 - **Marketplace:** listed 2026-11-22 (omacom/omarchy-plugin-marketplace#15493),
   verified at `25ff262`; the "Plugin verification" request (#16774), filed
-  with 2.0.1, now targets 2.0.2. Until it's approved the listing shows "Update
+  with 2.0.1, now targets 2.0.3. Until it's approved the listing shows "Update
   unverified".
 - Nothing else is planned (Cody, 2026-12-03).
 
 ## Open
 
-- [ ] **The verification (#16774, now 2.0.2):** approved, or its findings fixed through the
+- [ ] **The verification (#16774, now 2.0.3):** approved, or its findings fixed through the
       go-public skill's review loop (`omarchy.md`, section 4): reproduce,
       fix with a test, push only the fix, a reply Cody approves.
 - [ ] The Locus row in the dotfiles' customizations doc; remove the local
