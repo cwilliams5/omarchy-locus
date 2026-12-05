@@ -115,7 +115,7 @@ chmod +x "$dir/bin/wl-paste"
 # The geocoder: the city's name comes on stdin (name@-), logged after "<<<";
 # Paris is found; Slowtown takes two seconds (one process, so stopping it ends
 # its output at once); Slowparis finds Paris after 1.5 s; any other name finds
-# nothing.
+# nothing (Open-Meteo's answer then has no results).
 cat > "$dir/bin/curl" <<CURL_END
 #!/bin/sh
 q=""
@@ -127,6 +127,7 @@ case "\$*" in
       Slowtown) exec python3 -I -c 'import sys, time; time.sleep(2); sys.stdout.write("{\\"results\\":[]}")' ;;
       Slowparis) exec python3 -I -c 'import sys, time; time.sleep(1.5); sys.stdout.write("{\\"results\\":[{\\"name\\":\\"Paris\\",\\"latitude\\":48.85,\\"longitude\\":2.35,\\"country\\":\\"France\\"}]}")' ;;
       Paris) printf '%s' '{"results":[{"name":"Paris","latitude":48.85,"longitude":2.35,"country":"France"}]}' ;;
+      *) printf '%s' '{"generationtime_ms":0.1}' ;;
     esac ;;
   *geo.omarchy.org*) printf '%s' '{"latitude":48.86,"longitude":2.35,"name":"Paris"}' ;;
 esac
@@ -2413,12 +2414,13 @@ check "...readable again: the problem goes" "$(await 'st .problem' '' 6),$(st .l
 
 # Sundown's file isn't read at all, even at a first run with no settings (its
 # import was dropped in 2.0.4: the marketplace's review found it could carry a
-# command in); here it holds state fields and commands.
+# command in); here it holds state fields (Locus off, unlike a new
+# install's default) and commands.
 cp "$settings_dir/locus.json" "$dir/keep-settings.json"; cp "$settings_dir/locus-state.json" "$dir/keep-state.json"
 kill -9 "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; rm -f "$settings_dir/locus.json" "$settings_dir/locus-state.json" "$dir/imported.txt"
-printf '{ "enabled": true, "latitude": 1.5, "longitude": 2.5, "onCommand": "echo imported >> %s/imported.txt", "offCommand": "echo imported >> %s/imported.txt" }\n' "$dir" "$dir" > "$settings_dir/heliotrope.json"
+printf '{ "enabled": false, "latitude": 1.5, "longitude": 2.5, "onCommand": "echo imported >> %s/imported.txt", "offCommand": "echo imported >> %s/imported.txt" }\n' "$dir" "$dir" > "$settings_dir/heliotrope.json"
 relaunch_qs; qs_look; sleep 0.5
-check "Sundown's file at a first run: nothing of it comes over" "$(statefile .latitude),$(statefile .onCommand),$(statefile .enabled)" 'null,null,false'
+check "Sundown's file at a first run: nothing of it comes over" "$(statefile .latitude),$(statefile .onCommand),$(statefile .enabled)" 'null,null,true'
 ctl schedule custom >/dev/null; ctl hours "$(hm '-2 hours')" "$(hm '+2 hours')" >/dev/null; await sun 2700 5 >/dev/null; qs_look; qs_look; sleep 0.5
 ctl hours "$(hm '+3 hours')" "$(hm '+5 hours')" >/dev/null; await sun 6500 5 >/dev/null; qs_look; qs_look; sleep 0.5
 check "...and nothing of it runs at the schedule's edges" "$([ -e "$dir/imported.txt" ] && echo ran || echo never)" "never"
