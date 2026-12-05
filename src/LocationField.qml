@@ -86,9 +86,10 @@ FocusScope {
     cancelPaste()
     if (!enabled) return
     // The outer timeout makes its own process group (no --foreground): the
-    // kill of that group at the end (its id is the outer timeout's pid, the
-    // shell's parent), and the timeout's own on its limit or when stopped
-    // (SIGTERM), take the shell and head with them. wl-paste has a deadline
+    // shell's kill of its own group at the end (kill 0: never by its parent's
+    // pid, which is someone else's if the outer timeout died before the shell
+    // started), and the timeout's own on its limit or when stopped (SIGTERM),
+    // take the shell and head with them. wl-paste has a deadline
     // of its own: the inner timeout makes a group of its own too, and kills
     // it whole at 2 s, wl-paste and the `cat` it forks to do the reading.
     // That holds even if the outer timeout is killed outright (this field
@@ -98,7 +99,7 @@ FocusScope {
     // apart.
     var run = pasteProcess.createObject(root, { command: ["timeout", "-k", "1", "2", "sh", "-c",
       'timeout -s KILL 2 wl-paste --no-newline --type text/plain "$@" 2>/dev/null | head -c ' + (pasteMaxBytes + 1)
-        + '; kill -KILL -- "-$PPID" 2>/dev/null',
+        + '; kill -KILL 0 2>/dev/null',
       "sh"].concat(primary ? ["--primary"] : []) })
     if (!run) return
     run.stdout.streamFinished.connect(function() {
@@ -144,22 +145,29 @@ FocusScope {
   }
 
   Keys.onPressed: function(event) {
-    var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.accepted(); event.accepted = true; return }
-    if (event.key === Qt.Key_Escape) { cancelPaste(); root.escaped(); event.accepted = true; return }
-    if (event.key === Qt.Key_Backspace) { root.erase(ctrl); event.accepted = true; return }
-    if ((ctrl && event.key === Qt.Key_V) || ((event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_Insert)) {
-      root.paste(false)
-      event.accepted = true
-      return
+    if (root.handleKey(event.key, event.modifiers, event.text, event.isAutoRepeat)) event.accepted = true
+  }
+
+  // A key press, as the field handles it; true when it's taken. A held Enter,
+  // Ctrl+V or Shift+Insert acts once, not at every key repeat (a city lookup
+  // or a paste each time); held keys that type or erase still repeat.
+  function handleKey(key, modifiers, text, autoRepeat) {
+    var ctrl = (modifiers & Qt.ControlModifier) !== 0
+    if (key === Qt.Key_Return || key === Qt.Key_Enter) { if (!autoRepeat) root.accepted(); return true }
+    if (key === Qt.Key_Escape) { cancelPaste(); root.escaped(); return true }
+    if (key === Qt.Key_Backspace) { root.erase(ctrl); return true }
+    if ((ctrl && key === Qt.Key_V) || ((modifiers & Qt.ShiftModifier) && key === Qt.Key_Insert)) {
+      if (!autoRepeat) root.paste(false)
+      return true
     }
-    if (ctrl && event.key === Qt.Key_A) { root.selectAll(); event.accepted = true; return }
-    if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) return  // focus moves on
-    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return  // shortcuts aren't text
-    if (event.text.length > 0 && !/[\x00-\x1f\x7f]/.test(event.text)) {
-      root.type(event.text)
-      event.accepted = true
+    if (ctrl && key === Qt.Key_A) { root.selectAll(); return true }
+    if (key === Qt.Key_Tab || key === Qt.Key_Backtab) return false  // focus moves on
+    if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false  // shortcuts aren't text
+    if (text.length > 0 && !/[\x00-\x1f\x7f]/.test(text)) {
+      root.type(text)
+      return true
     }
+    return false
   }
 
   BorderSurface {

@@ -2022,7 +2022,7 @@ test("no native text inputs anywhere (Qt 6.12 reads the clipboard into them by i
   const field = fs.readFileSync(path.join(__dirname, "..", "src", "LocationField.qml"), "utf8")
   // Its paste: bounded in time and size, its process group killed at the end.
   assert.ok(/"timeout", "-k", "1", "2"/.test(field) && /head -c ' \+ \(pasteMaxBytes \+ 1\)/.test(field)
-    && /kill -KILL -- "-\$PPID"/.test(field), "the paste's limits")
+    && /kill -KILL 0 2>\/dev\/null/.test(field) && !/\$PPID/.test(field), "the paste's limits (its own group killed, never by its parent's pid)")
   // And a deadline on wl-paste itself, which holds if the outer timeout is
   // killed outright (the field destroyed mid-paste).
   // (Not --foreground: wl-paste forks cat to read, and only a group of its

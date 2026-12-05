@@ -395,6 +395,11 @@ ShellRoot {
     // A real paste (wl-paste, its stand-in here), and cancelling one.
     function fieldPaste(): string { find(panelLoader.item, "locationField").paste(false); return "ok" }
     function fieldCancelPaste(): string { find(panelLoader.item, "locationField").cancelPaste(); return "ok" }
+    // A key press as the field gets it (Qt's key code, modifiers, text, and
+    // whether it's a held key's repeat).
+    function fieldKeyEvent(key: int, modifiers: int, text: string, autoRepeat: bool): string {
+      return find(panelLoader.item, "locationField").handleKey(key, modifiers, text, autoRepeat) ? "taken" : "passed"
+    }
     function fieldKey(which: string): string {
       var f = find(panelLoader.item, "locationField")
       if (which === "enter") f.accepted()
@@ -1726,6 +1731,14 @@ check "...Escape closes it, nothing saved" "$(st .editingLocation),$(statefile .
 clk location.edit >/dev/null; sleep 0.3; printf 'Lagos' > "$state/clip"; : > "$state/clip.pids"
 tq fieldPaste >/dev/null
 check "a paste runs wl-paste and adds what it gave" "$(await 'tq fieldState' 'LocationField|52.52, 13.4Lagos|false' 3),$(grep -c '^wl-paste --no-newline --type text/plain$' "$dir/calls.txt")" "LocationField|52.52, 13.4Lagos|false,1"
+# A held Ctrl+V pastes once, not at every key repeat; a held Enter's repeats
+# look nothing up (Qt key codes: V 86, Return 16777220; Ctrl 67108864).
+n=$(grep -c '^wl-paste ' "$dir/calls.txt")
+tq fieldKeyEvent 86 67108864 "" false >/dev/null; for i in 1 2 3 4 5; do tq fieldKeyEvent 86 67108864 "" true >/dev/null; done; sleep 0.6
+check "...a held Ctrl+V pastes once, not at every key repeat" "$(( $(grep -c '^wl-paste ' "$dir/calls.txt") - n ))" "1"
+tq fieldKey escape >/dev/null; sleep 0.3; clk location.edit >/dev/null; sleep 0.3; tq fieldKey wordback >/dev/null; tq fieldKey wordback >/dev/null; tq fieldType "Slowtown" >/dev/null
+n=$(grep -c '<<<Slowtown$' "$dir/calls.txt"); for i in 1 2 3 4 5; do tq fieldKeyEvent 16777220 0 "" true >/dev/null; done; sleep 0.4
+check "...a held Enter's repeats look nothing up" "$(( $(grep -c '<<<Slowtown$' "$dir/calls.txt") - n )),$(st .editingLocation)" "0,true"
 tq fieldKey escape >/dev/null; sleep 0.3; clk location.edit >/dev/null; sleep 0.3
 # (GNU head -c holds a partial read back until it has all its bytes or the
 # input ends, so a cancelled paste never delivers a piece; this checks that
