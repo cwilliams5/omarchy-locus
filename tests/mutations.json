@@ -497,9 +497,9 @@
   {
     "name": "curl-reads-at-file",
     "file": "src/Service.qml",
-    "find": "\"--data-urlencode\", \"name=\" + request.query,",
-    "replace": "\"--data-urlencode\", request.query,",
-    "why": "reviewer mutant",
+    "find": "\"--data-urlencode\", \"name@-\",",
+    "replace": "\"--data-urlencode\", \"name@\" + query,",
+    "why": "the typed city is taken as a file for curl to read (and put in its command line)",
     "from": "review1-fit"
   },
   {
@@ -2153,9 +2153,9 @@
   {
     "name": "R9-L4-stopped-lookup-fails",
     "file": "src/Service.qml",
-    "find": "    if (geocodeProcess.running) geocodeStopped = true\n",
-    "replace": "",
-    "why": "a second city lookup while the first runs says failed and drops the answer (R9-L4)",
+    "find": "      if (root.geocodeRun === run) {\n",
+    "replace": "      if (true) {\n",
+    "why": "a stopped city lookup's answer is taken for the next one's (R9-L4, #16873's pattern)",
     "from": "round9"
   },
   {
