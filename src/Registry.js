@@ -20,3 +20,7 @@ var detectedAt = 0
 // Whether this shell session has said that commands from before 2.0.4 found
 // in the settings files no longer run: once, not at every reload.
 var commandsNoticed = false
+
+// The same for location detection left on in locus.json (from 2.0.4 it's set
+// on each computer, in the state file).
+var autoLocationNoticed = false

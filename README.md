@@ -442,7 +442,8 @@ coordinates it's refused rather than looked up. Place names come from
 If none of these is available, Sun mode is warm whenever Locus is on, as in
 Always mode, until you enter a location.
 
-Location detection is off by default. It asks `geo.omarchy.org` for the city
+Location detection is off by default, and set on each computer (syncing your
+settings never turns it on somewhere else). It asks `geo.omarchy.org` for the city
 of your IP address, as Omarchy's weather widget does, when the shell starts,
 every three hours (every five minutes until a lookup works), and after a long
 sleep; a plugin reload within three hours of a lookup that answered doesn't
@@ -519,13 +520,14 @@ notification, naming the keys. Keys it doesn't know are kept when it saves.
 | `dimPercent` | `80` | Brightness at its dimmest, 50 to 100 |
 | `pauseFullscreen` | `false` | Neutral while an app is in real fullscreen |
 | `pauseApps` | `[]` | App classes to pause for (up to 32; a trailing `*` matches a prefix) |
-| `autoLocation` | `false` | Detect location from your IP address |
 
 Things that change by themselves, or are private, go in `locus-state.json`
 beside it instead, so syncing your settings never syncs your location: whether
 Locus is on (`enabled`), any hold (`override`), the city or coordinates you
-entered, and the detected location. Locus keeps both files readable only by
-your account.
+entered, whether to find your place from your IP address (`autoLocation`,
+off unless you turn it on on that computer; until 2.0.4 it was in
+`locus.json`, and one left there isn't used) and the detected location. Locus
+keeps both files readable only by your account.
 
 ## Show it with Omarchy's indicators
 

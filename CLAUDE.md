@@ -251,7 +251,9 @@ quickly; only what people expect at a repo's root stays there.
    step to change.
 7. **Two files, each written only when its half changed.** Settings (Cody's
    choices) in `locus.json`, tracked by his dotfiles; state (holds, Locus
-   on/off, typed and detected coordinates) in `locus-state.json`, never
+   on/off, typed and detected coordinates, and whether to detect the place
+   from the IP address: each computer's choice from 2.0.4, never taken from
+   the synced file, `syncedAutoLocation`) in `locus-state.json`, never
    tracked, so location never reaches git and a hold never rewrites the
    tracked file. **Locus runs no commands of the user's:** commands at
    sunset and sunrise were removed in 2.0.4 (Cody, 2026-12-04: the

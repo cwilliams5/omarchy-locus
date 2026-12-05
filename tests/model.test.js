@@ -746,7 +746,10 @@ test("the old single file is split once, its state kept", () => {
   const old = JSON.parse(JSON.stringify(populated()))
   const fresh = Model.combineSettings(old, null)
   assert.strictEqual(fresh.migrate, true)
-  assert.deepStrictEqual(fresh.settings, populated())
+  // (All but location detection, which is set on each computer from 2.0.4:
+  // one found in a settings file is said, not taken.)
+  assert.deepStrictEqual(fresh.settings, Object.assign({}, populated(), { autoLocation: false }))
+  assert.strictEqual(fresh.syncedAutoLocation, populated().autoLocation === true)
   // A state key in the settings file that the state file also has was typed
   // into the wrong file: reported (R2-L6), the state file's value used, and
   // nothing rewritten (the old file's other keys still lend what's missing).
@@ -2028,6 +2031,21 @@ test("no native text inputs anywhere (Qt 6.12 reads the clipboard into them by i
   // (Not --foreground: wl-paste forks cat to read, and only a group of its
   // own takes both.)
   assert.ok(/'timeout -s KILL 2 wl-paste /.test(field), "wl-paste's own deadline, on its whole group")
+})
+
+test("location detection is set on each computer: never taken from locus.json", () => {
+  // In the state file (set on this computer): used.
+  assert.strictEqual(Model.combineSettings({}, { autoLocation: true }).settings.autoLocation, true)
+  // In locus.json (synced or shared): not taken, not moved, not misplaced; said if on.
+  const synced = Model.combineSettings({ autoLocation: true, temperature: 3000 }, { enabled: true })
+  assert.deepStrictEqual([synced.settings.autoLocation, synced.syncedAutoLocation, synced.misplaced, synced.migrate], [false, true, [], false])
+  const both = Model.combineSettings({ autoLocation: true }, { autoLocation: false })
+  assert.deepStrictEqual([both.settings.autoLocation, both.misplaced], [false, []])
+  assert.strictEqual(Model.combineSettings({ autoLocation: false }, {}).syncedAutoLocation, false, "off: nothing to say")
+  // Written only to the state file; dropped from locus.json at the next save.
+  const split = Model.splitSettings(Model.normalizeSettings({ autoLocation: true }))
+  assert.deepStrictEqual(["autoLocation" in split.settings, split.state.autoLocation], [false, true])
+  assert.deepStrictEqual(Model.unknownKeys({ autoLocation: true, mine: 1 }), { mine: 1 })
 })
 
 test("the pause list has no prototype keys: an app called constructor is listed", () => {

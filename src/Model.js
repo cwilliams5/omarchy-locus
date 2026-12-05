@@ -103,10 +103,16 @@ function defaultSettings() {
 // is never tracked. Every key of defaultSettings has exactly one home; a test
 // enforces it, so a new setting can't be added without picking one.
 var SETTING_KEYS = ["mode", "temperature", "onTime", "offTime", "ramp", "fadeIn", "fadeOut",
-                    "sunsetOffset", "pauseFullscreen", "pauseApps", "autoLocation",
+                    "sunsetOffset", "pauseFullscreen", "pauseApps",
                     "bedtime", "bedtimeAt", "bedtimeTemperature", "weekendDelay",
                     "dim", "dimFrom", "dimPercent", "twilight"]
-var STATE_KEYS = ["enabled", "override", "rampSkipUntil", "latitude", "longitude", "placeName", "detected"]
+// autoLocation (send this computer's IP address to geo.omarchy.org) is a
+// choice for each computer: in the state file, never taken from locus.json,
+// which people sync and share (the marketplace's patterns: an IP lookup with
+// no opt-in on this machine). Until 2.0.4 it was a setting: one found in
+// locus.json is ignored (said once if it was on) and dropped at the next save.
+var STATE_KEYS = ["enabled", "override", "rampSkipUntil", "latitude", "longitude", "placeName", "detected",
+                  "autoLocation"]
 
 function pickKeys(object, keys) {
   var out = {}
@@ -231,6 +237,10 @@ function combineSettings(settingsRaw, stateRaw) {
   var state = pickKeys(stateRaw, STATE_KEYS)
   var stray = pickKeys(settingsRaw, STATE_KEYS)
   var migrate = false
+  // autoLocation in the settings file: never taken (nor moved, nor a misplaced
+  // key); said if it was on.
+  var syncedAutoLocation = stray.autoLocation === true
+  delete stray.autoLocation
   // Commands from before 2.0.4, in either file: never run (the feature is
   // gone), only said once (removedCommands), and dropped at the next save.
   var removedCommands = []
@@ -273,7 +283,7 @@ function combineSettings(settingsRaw, stateRaw) {
   for (var s in state) merged[s] = state[s]
   for (var c in chosen) merged[c] = chosen[c]
   return { settings: normalizeSettings(merged), migrate: migrate && misplaced.length === 0, misplaced: misplaced,
-    removedCommands: removedCommands }
+    removedCommands: removedCommands, syncedAutoLocation: syncedAutoLocation }
 }
 
 function legacyValue(first, second, key) {

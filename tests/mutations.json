@@ -3309,5 +3309,37 @@
     "replace": "var RETIRED_KEYS = [\"manualOn\"]",
     "why": "old commands are kept in the files at every save",
     "from": "commands removed in 2.0.4"
+  },
+  {
+    "name": "synced-autolocation-taken",
+    "file": "src/Model.js",
+    "find": "  var syncedAutoLocation = stray.autoLocation === true\n  delete stray.autoLocation\n",
+    "replace": "  var syncedAutoLocation = stray.autoLocation === true\n",
+    "why": "location detection left on in the synced locus.json is taken (moved into the state file): an IP lookup with no opt-in on this computer",
+    "from": "whole-plugin sweep"
+  },
+  {
+    "name": "synced-autolocation-not-said",
+    "file": "src/Service.qml",
+    "find": "    if (!on || Registry.autoLocationNoticed) return\n",
+    "replace": "    return\n",
+    "why": "location detection left on in locus.json is silently ignored",
+    "from": "whole-plugin sweep"
+  },
+  {
+    "name": "pause-list-prototype",
+    "file": "src/Model.js",
+    "find": "  var seen = Object.create(null)\n",
+    "replace": "  var seen = {}\n",
+    "why": "an app called constructor is silently dropped from the pause list",
+    "from": "whole-plugin sweep"
+  },
+  {
+    "name": "pause-list-full-ok",
+    "file": "src/Service.qml",
+    "find": "      if (value === \"on\" && root.pauseListFull(appClass)) return \"full (\" + Model.PAUSE_APPS_MAX + \" apps)\"\n",
+    "replace": "",
+    "why": "adding to a full pause list answers ok though nothing was added",
+    "from": "whole-plugin sweep"
   }
 ]

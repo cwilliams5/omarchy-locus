@@ -2192,6 +2192,14 @@ Item {
   // 2.0.4 (Model.RETIRED_KEYS): one still in a file isn't run, and is said in
   // the log and once in a notification per shell session, until the next save
   // drops it.
+  // Location detection is each computer's choice from 2.0.4 (Model.STATE_KEYS):
+  // one left on in locus.json isn't used, and is said once a session.
+  function noteSyncedAutoLocation(on) {
+    if (!on || Registry.autoLocationNoticed) return
+    Registry.autoLocationNoticed = true
+    console.warn("locus: autoLocation in locus.json isn't used: location detection is set on each computer")
+    Quickshell.execDetached(["notify-send", "-a", "Locus", strings.t("autoLocation.syncedTitle"), strings.t("autoLocation.synced")])
+  }
   function noteRemovedCommands(keys) {
     if (keys.length === 0 || Registry.commandsNoticed) return
     Registry.commandsNoticed = true
@@ -2208,6 +2216,7 @@ Item {
     var fromState = stateHalfEmpty && settingsLoaded ? memory.state : stateRaw
     var result = Model.combineSettings(fromSettings, fromState)
     noteRemovedCommands(result.removedCommands)
+    noteSyncedAutoLocation(result.syncedAutoLocation)
     if (result.misplaced.length > 0) {
       settingsFileProblem = "misplaced"
       settingsFileKeys = result.misplaced

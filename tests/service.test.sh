@@ -2230,6 +2230,16 @@ check "a city typed as @/path goes to curl as text on stdin (no file read)" "$(g
 check "the typed city is never in curl's command line (other accounts can read that)" "$(grep '^curl ' "$dir/calls.txt" | sed 's/ <<<.*//' | grep -c -e 'passwd' -e 'name=')" "0"
 check "curl reads no config file of the user's, https only, no redirects" "$(grep '^curl ' "$dir/calls.txt" | grep -v -c '^curl -q -fsS --proto =https --proto-redir =https --max-redirs 0 ')" "0"
 ctl location "" >/dev/null
+# Location detection is each computer's from 2.0.4: left on in locus.json
+# (synced or shared), it isn't used (no IP lookup), it's said once, and the
+# next save drops it from that file.
+notes0=$(notes); lookups=$(grep -c 'geo.omarchy.org' "$dir/calls.txt")
+jq '.autoLocation = true' "$settings_dir/locus.json" > "$settings_dir/.a.tmp"; chmod 600 "$settings_dir/.a.tmp"; mv "$settings_dir/.a.tmp" "$settings_dir/locus.json"
+said=$(await "echo \$(( \$(notes) - $notes0 ))" 1 4); sleep 1; looked=$(( $(grep -c 'geo.omarchy.org' "$dir/calls.txt") - lookups ))
+check "location detection left on in locus.json: not used, no IP lookup, said once" "$said,$(ctl status | jq -r .autoLocation),$looked" "1,false,0"
+ctl twilight on >/dev/null; await "sfile .twilight" true 3 >/dev/null; ctl twilight off >/dev/null; await "sfile .twilight" false 3 >/dev/null
+check "...dropped from locus.json at the next save; set here, it's in the state file" "$(sfile .autoLocation),$(ctl autolocation on >/dev/null; await 'statefile .autoLocation' true 3)" "null,true"
+ctl autolocation off >/dev/null; ctl location "52.52, 13.40" >/dev/null; sleep 0.5; ctl location "" >/dev/null
 # Each lookup has its own process: a stopped one's answer, here Paris found
 # after 1.5 s, isn't taken for the next one's (a name that finds nothing).
 place=$(ctl status | jq -r .place); ctl location Slowparis >/dev/null; sleep 0.3; ctl location Nowhere >/dev/null
