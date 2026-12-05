@@ -305,7 +305,8 @@ function cleanAppName(value) {
 function appList(value) {
   var items = Array.isArray(value) ? value : (typeof value === "string" ? value.split(",") : [])
   var out = []
-  var seen = {}
+  // No prototype: an app class like "constructor" is a key like any other.
+  var seen = Object.create(null)
   for (var i = 0; i < items.length && out.length < PAUSE_APPS_MAX; i++) {
     var name = cleanAppName(items[i])
     if (name === null || seen[name.toLowerCase()]) continue

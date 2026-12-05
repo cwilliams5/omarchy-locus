@@ -714,6 +714,14 @@ check "...and warm again after" "$(await sun 2700 4)" "2700"
 ctl pauseapp 'steam_app_*' on >/dev/null; t front steam_app_42; sleep 0.5
 check "a game paused by steam_app_*: the panel knows it's already listed" "$(st .frontAppListed),$(st .paused)" "true,true"
 check "...pause-for-front on it: still pausing (the pattern covers it), and says so" "$(ctl pausefront)" "pausing for steam_app_42"
+# The pause list answers what happened: an app called constructor is listed
+# (no prototype key), and a 33rd app is refused as full, not "ok".
+check "an app called constructor can be paused for" "$(ctl pauseapp constructor on),$(await "sfile '.pauseApps | index(\"constructor\") != null'" true 3)" "ok,true"
+ctl pauseapp constructor off >/dev/null; before_apps=$(sfile .pauseApps)
+for i in $(seq 1 40); do ctl pauseapp "fill$i" on >/dev/null; done; sleep 0.5
+check "...and a full list (32 apps) says so for one more, nothing saved" "$(ctl pauseapp onemore on),$(sfile '.pauseApps | length'),$(sfile '.pauseApps | index("onemore")')" "full (32 apps),32,null"
+for i in $(seq 1 40); do ctl pauseapp "fill$i" off >/dev/null; done; sleep 0.5
+check "...emptied again" "$(sfile .pauseApps)" "$before_apps"
 t front -; ctl pauseapp 'steam_app_*' off >/dev/null; await sun 2700 4 >/dev/null
 
 # A preview at night at rest ends too (it once stayed until morning, R1-M5).

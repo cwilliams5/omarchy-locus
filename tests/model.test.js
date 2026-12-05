@@ -2030,6 +2030,11 @@ test("no native text inputs anywhere (Qt 6.12 reads the clipboard into them by i
   assert.ok(/'timeout -s KILL 2 wl-paste /.test(field), "wl-paste's own deadline, on its whole group")
 })
 
+test("the pause list has no prototype keys: an app called constructor is listed", () => {
+  assert.deepStrictEqual(Model.appList(["constructor", "toString", "__proto__", "gimp"]), ["constructor", "toString", "__proto__", "gimp"].filter((a) => Model.cleanAppName(a) !== null))
+  assert.ok(Model.appList(["constructor"]).indexOf("constructor") !== -1)
+})
+
 test("Sundown's file isn't read at all (its import was dropped in 2.0.4)", () => {
   const service = fs.readFileSync(path.join(__dirname, "..", "src", "Service.qml"), "utf8")
   assert.ok(!/heliotrope/.test(service), "no reference to Sundown's file")

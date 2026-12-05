@@ -1269,9 +1269,16 @@ Item {
   }
 
   // True when saved; false for a name that can't be a window class.
+  // True when saved. Adding to a full list (Model.PAUSE_APPS_MAX) saves
+  // nothing and is false too: see pauseListFull.
   function setPausedApp(appClass, enabled) {
     if (Model.cleanAppName(appClass) === null) return false
+    if (enabled && pauseListFull(appClass)) return false
     return updateSettings({ pauseApps: Model.withPausedApp(settings, appClass, enabled) })
+  }
+  function pauseListFull(appClass) {
+    var name = Model.cleanAppName(appClass)
+    return name !== null && Model.withPausedApp(settings, name, true).indexOf(name) === -1
   }
 
   function toggleFrontApp() {
@@ -2699,6 +2706,7 @@ Item {
     function pauseapp(appClass: string, value: string): string {
       if (value !== "on" && value !== "off") return "invalid"
       if (Model.cleanAppName(appClass) === null) return "invalid"
+      if (value === "on" && root.pauseListFull(appClass)) return "full (" + Model.PAUSE_APPS_MAX + " apps)"
       return root.setPausedApp(appClass, value === "on") ? "ok" : "refused"
     }
     // Off or on for some minutes, then back to the schedule: hold off 60.
@@ -2712,6 +2720,7 @@ Item {
     // Pause for the app in front, or stop pausing for it.
     function pausefront(): string {
       if (!root.frontAppPausable) return "no app in front"
+      if (!root.frontAppListed && root.pauseListFull(root.frontApp)) return "full (" + Model.PAUSE_APPS_MAX + " apps)"
       if (!root.setPausedApp(root.frontApp, !root.frontAppListed)) return "refused"
       // What the list says now (a pattern like steam_app_* still covers an app
       // whose own name came off it).
