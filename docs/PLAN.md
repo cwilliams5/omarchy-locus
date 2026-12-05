@@ -8,6 +8,22 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
 
 ## Where things stand (2026-12-03)
 
+- **2.0.4 in progress (2026-12-04), on the local branch `review-16774-3`, not
+  pushed.** The maintainer's third Medium (#16774, at 2.0.3: Sundown's import
+  could copy commands in) and a whole-plugin "predict the reviewer" sweep
+  (Cody: one release for all of it). Done: Sundown import removed; commands
+  at sunset and sunrise removed; curl hardened (`-q`, https only, no
+  redirects) with the city on stdin and a process per lookup; key repeat and
+  the paste's group kill in the location field; the pause list; location
+  detection per computer. Left: the teardown's tint and dimming under the
+  folder lock (dimming reset only if it's Locus's), the Lows (setup skips
+  symlinks, the wrapped shader bounded and old deep-red files pruned, README
+  texts, the test's mktemp guard, the indicator route's limits), README
+  known limits for the dropped sweep items (#5 settings files read whole,
+  #11 a failed commit reported as saved, #12 a hand edit in the instant
+  before a save), then 2.0.4, a full snapshot run, Cody's OK on the notes and
+  the reply, and the release.
+
 - **2.0.3 released** (tag `v2.0.3`, 2026-12-04): the maintainer's second
   Medium (#16774, at 2.0.2): sunset and sunrise commands lived in the synced
   `locus.json`; they're now this machine's alone, in `locus-state.json`, and

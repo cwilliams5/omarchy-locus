@@ -697,7 +697,10 @@ Quickshell 0.3.2.
     settings file right after a change must `await` it: saves go through
     Qt's safe write (written, flushed, renamed), and with `TMPDIR` on disk
     (the maintainer's, since 2026-12) the file lands milliseconds later, so
-    two checks that read at once failed every run. It runs on New York's clock (`TZ`), and checks both
+    two checks that read at once failed every run. **Run it from a snapshot**
+    (`git ls-files` copied to a scratch folder) when you'll keep editing:
+    bash reads the script as it goes, so edits made during a run reach it
+    halfway and test new checks against the old code (2026-12-04). It runs on New York's clock (`TZ`), and checks both
     daylight-saving changes inside the shell's own engine (QV4 builds local
     times differently from node).
   - **Mutation check:** `node tests/mutate.js --all --jobs 4` (each mutant
