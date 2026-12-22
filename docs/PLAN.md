@@ -42,19 +42,15 @@ up to the 2.0.1 release). CLAUDE.md has the rules and the reasons behind them.
   check expected were fixed first (runtime files only in a checked private
   folder, a deadline on the paste's reader itself, refused changes reported
   as refused, the README's processes and limits).
-- **Marketplace:** listed 2026-11-22 (omacom/omarchy-plugin-marketplace#15493),
-  verified at `25ff262`; the "Plugin verification" request (#16774), filed
-  with 2.0.1, now targets 2.0.5. Until it's approved the listing shows "Update
-  unverified".
+- **Marketplace:** listed 2026-11-22 (omacom/omarchy-plugin-marketplace#15493);
+  2.0.5 verified at `e170fd7` on 2026-12-05 (#16774, closed).
+- **On the branch `next`, for the next release:** the tests on Omarchy 4.6
+  and the docs that go with them (2026-12-22). No plugin code. Omarchy 4.6.1
+  needs no release by itself (CLAUDE.md, "Platform facts").
 - Nothing else is planned (Cody, 2026-12-03).
 
 ## Open
 
-- [ ] **The verification (#16774, now 2.0.5):** approved, or its findings fixed through the
-      go-public skill's review loop (`omarchy.md`, section 4): reproduce,
-      fix with a test, push only the fix, a reply Cody approves.
-- [ ] The Locus row in the dotfiles' customizations doc; remove the local
-      worktrees and branches used for 2.0.1.
 - [ ] **When a hyprsunset newer than 0.4.0 arrives** (hyprwm/hyprsunset#103,
       the 100K rounding, fixed upstream in 7d75ea3 on 2026-11-24): check that
       a fade really steps finer, then drop the README's Known limit and

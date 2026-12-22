@@ -431,8 +431,25 @@ The omarchy-plugin skill's questions, answered (Cody, 2026-11-24):
 
 ## Platform facts this depends on (re-check after updates)
 
-Tested on Omarchy 4.5.0, Hyprland 0.56.2 (Lua config), hyprsunset 0.4.0,
-Quickshell 0.3.2.
+Tested on Omarchy 4.6.1, Hyprland 0.57.2 (Lua config), hyprsunset 0.4.0,
+Quickshell 0.3.2 (Arch's `0.3.2.r7`). Written on Omarchy 4.5.0 and Hyprland
+0.56.2; re-checked 2026-12-22 against 4.6.1's and 0.57.2's source, with the
+full suite, and live for the deep red. Nothing Locus runs had to change:
+
+- Omarchy still destroys a disabled plugin's registry view before its service
+  (`syncPluginApis`, then `_syncServices`), and a reload still keeps it, so
+  the teardown still tells a removal from a reload. `omarchy plugin update`
+  now ends in `reloadPlugins` (it was `rescanPlugins`).
+- `omarchy restart shell` is still a graceful quit, and this Quickshell still
+  has no `Qt.clearComponentCache`: an update still needs the restart.
+- Hyprland's fullscreen modes are plain 0, 1 and 2 now, so the bit-2 test
+  (rule 4) holds; `eval` still clears `configerrors`.
+- The deep red, live: a `hyprctl reload` posts one `configreloaded` (up to
+  four on 4.5) and a theme switch two; each drops the shader and Locus had it
+  back within a quarter of a second. Its handling is a flag, not a count.
+- For the tests only: `PanelKeyCatcher.activateRequested` takes the modifiers
+  (emitted without them it does nothing), and Omarchy's Style reads its
+  options in one `hyprctl -j --batch getoption` call.
 
 - **Locus talks to hyprsunset over its socket**,
   `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.hyprsunset.sock`, the
@@ -663,7 +680,11 @@ Quickshell 0.3.2.
     hyprsunset can hang, close a connection without answering, and start at
     a profile's value; the stand-in `hyprctl` answers `[[EMPTY]]` for a
     screen shader never set, as Hyprland does, and can drop a shader with a
-    reload right after an `eval`. Two limits of the fakes: the fake
+    reload right after an `eval`. The fake hyprsunset reads an empty state
+    file again: the tests set the temperature with a plain `echo 4000 >`,
+    which empties the file first, and a look in that instant read as a
+    restarted hyprsunset's 6000 (R5-F2 failed about 1 try in 30 under load;
+    a real hyprsunset has no such moment). Two limits of the fakes: the fake
     hyprsunset answers each connection on its own thread (the real one
     serves one at a time), and its `slowreply` slows only its socket, not
     the stand-in `hyprctl`, so the removal's own look is answered at once
@@ -825,7 +846,12 @@ fixed in 2.0.2), 2.0.2 (commands taken from the synced file, fixed in
 2.0.3), 2.0.3 (Sundown's import copying commands, fixed in 2.0.4 by
 removing commands and the import) and 2.0.4 (its new cleanup of old deep-red
 files could delete another session's shader, fixed in 2.0.5 by removing
-it); the request's target commit moved with each.
+it); the request's target commit moved with each. **Closed
+approved-and-verified at e170fd7 (2.0.5) on 2026-12-05.**
+- The listing follows the default branch only (the marketplace's
+  `scripts/build-catalog.mjs`), as `omarchy plugin update` does. So work
+  waiting for the next release goes on the pushed branch `next`, never on
+  `main`, and the listing stays verified.
 - Any commit after the verified one shows as "Update unverified" on the
   listing until a "Plugin verification" request (the issue form, full
   40-character SHA) is approved. Docs-only commits wait for the next release.

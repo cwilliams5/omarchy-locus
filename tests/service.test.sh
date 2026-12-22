@@ -331,7 +331,7 @@ ShellRoot {
       return "ok"
     }
     // The panel's Enter and a typed letter, as its key catcher reports them.
-    function keyEnter(): string { find(panelLoader.item, "keyCatcher").activateRequested(); return "ok" }
+    function keyEnter(): string { find(panelLoader.item, "keyCatcher").activateRequested(0); return "ok" }
     function keyText(text: string): string { find(panelLoader.item, "keyCatcher").textKey(text, 0); return "ok" }
     // Two saves in one go: the second reads the file while the first lands.
     function saveTwice(): string { svc.setTwilight(!svc.twilight); svc.setTwilight(!svc.twilight); return "ok" }
@@ -2443,7 +2443,7 @@ check "the panel found the service" "$(st .panelReady)" "true"
 # Nothing else, no other
 # hyprctl command (no dispatch, keyword or reload).
 check "nothing else ran" "$(grep -v -E -e '^hyprctl hyprsunset (temperature|identity|gamma)( [0-9]+)?$' -e '^hyprctl getoption decoration:screen_shader -j$' \
-  -e '^hyprctl eval hl\.config\(\{ decoration = \{ screen_shader = \[\[[^]]*\]\] \} \}\)$' -e '^hyprctl -j getoption ' -e '^uwsm-app -- hyprsunset$' \
+  -e '^hyprctl eval hl\.config\(\{ decoration = \{ screen_shader = \[\[[^]]*\]\] \} \}\)$' -e '^hyprctl -j getoption ' -e '^hyprctl -j --batch getoption decoration:rounding ; getoption general:gaps_out ; getoption animations:enabled$' -e '^uwsm-app -- hyprsunset$' \
   -e '^omarchy-shell -q nightlight refresh @[0-9]*$' -e '^notify-send ' -e '^wl-paste --no-newline --type text/plain( --primary)?$' \
   -e '^curl -q -fsS --proto =https --proto-redir =https --max-redirs 0 --max-time 6 --max-filesize 65536 --get --data-urlencode name@- --data count=1 --data language=en --data format=json https://geocoding-api\.open-meteo\.com/v1/search( <<<.*)?$' \
   -e '^curl -q -fsS --proto =https --proto-redir =https --max-redirs 0 --max-time 4 --max-filesize 65536 https://geo\.omarchy\.org/$' -e '^readlink -f ' <(cat "$dir/all-calls.txt" "$dir/calls.txt" 2>/dev/null))" ""

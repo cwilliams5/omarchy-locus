@@ -188,7 +188,7 @@ anything is ever left behind: `hyprctl hyprsunset identity` clears a tint,
 `hyprctl hyprsunset gamma 100` undoes dimming, and `hyprctl reload` drops the
 deep-red shader.
 
-**Tested with** Omarchy 4.5.0, Hyprland 0.56.2, hyprsunset 0.4.0 and
+**Tested with** Omarchy 4.6.1, Hyprland 0.57.2, hyprsunset 0.4.0 and
 Quickshell 0.3.2, on an Intel laptop with a 2x screen. Sundown, which Locus
 builds on, was tested on a MacBook Air (M1, 2020) running Asahi, where the
 tint survived a suspend and resume.
@@ -228,7 +228,7 @@ tint survived a suspend and resume.
   io.github.cwilliams5.locus` before removing it). Starting the shell again
   hands the screen back to Locus; once it's removed, the commands under
   Uninstall clear what's left.
-- **Telling a removal from a reload relies on Omarchy 4.5 handing each
+- **Telling a removal from a reload relies on Omarchy (4.5 and 4.6) handing each
   plugin a view of its own registry entry** (not in Omarchy's plugin docs). If
   a later Omarchy stops doing that, Locus can't tell them apart and leaves the
   screen as it is when disabled or removed (it says so once in the shell's

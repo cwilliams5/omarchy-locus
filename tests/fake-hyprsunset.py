@@ -24,11 +24,19 @@ path, state = sys.argv[1], sys.argv[2]
 
 
 def read(name, default):
-    try:
-        with open(os.path.join(state, name)) as f:
-            return f.read().strip() or default
-    except OSError:
-        return default
+    # The test sets these with a plain `echo 4000 > file`, which empties the
+    # file first: read in that instant, it passed for a restarted hyprsunset's
+    # 6000. An empty file is a write under way, so read again.
+    for _ in range(100):
+        try:
+            with open(os.path.join(state, name)) as f:
+                text = f.read().strip()
+        except OSError:
+            return default
+        if text:
+            return text
+        time.sleep(0.002)
+    return default
 
 
 def write(name, value):
